@@ -41,7 +41,7 @@ try {
   const bgs = await page.evaluate(() => ['.pa-npick', '.pa-npick-list', '.pa-npick-item'].map((q) => getComputedStyle(document.querySelector('.pa-sheet ' + q)).backgroundColor));
   assert.deepEqual(bgs.slice(0, 2), ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'], '列表外层没有外来的底色');
   assert.notEqual(bgs[2], 'rgb(250, 250, 250)', '列表行用配色里的底色');
-  await page.click('.pa-sheet-mask:not(.pa-out) .pa-sheet-x'); await page.waitForTimeout(200);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250); // 2.12.24 起选择器是贴按钮的浮层，没有 ✕，按 Esc 或点外面关
   await page.evaluate(() => {
     document.body.insertAdjacentHTML('beforeend', '<select id="model_custom_select"><option value="m1">m1</option><option value="m2">m2</option></select><input id="custom_model_id">');
     window.__mcdonalds.open('conn');
@@ -52,7 +52,7 @@ try {
   const m = await look(mq);
   assert.notEqual(m.radius, '0px'); assert.equal(m.margin, '0px');
   assert.deepEqual(await wrap('.pa-sheet .pa-mfind'), ['rgba(0, 0, 0, 0)', '0px', '0px']);
-  await page.click('.pa-sheet-mask:not(.pa-out) .pa-sheet-x'); await page.waitForTimeout(200);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(250); // 2.12.24 起选择器是贴按钮的浮层，没有 ✕，按 Esc 或点外面关
   ok('选预设、选择模型的搜索框同样不受影响');
 
   await page.evaluate(() => window.__mcdonalds.open('conn'));

@@ -111,7 +111,8 @@ try {
   await m.fill('.pa-sheet [data-f=name]', '新站点');
   await m.locator('.pa-sheet .pa-sheet-x').first().tap(); await m.waitForTimeout(350);
   assert.equal(await sheets(m), 2, '填过内容：✕ 先确认');
-  await m.locator('.pa-sheet-mask:not(.pa-out)').last().locator('.pa-btn-danger').tap(); await m.waitForTimeout(400);
+  // 2.12.24 起确认窗是「继续编辑 / 放弃 / 保存」三项
+  await m.locator('.pa-sheet-mask:not(.pa-out)').last().locator('.pa-btn', { hasText: /^放弃$/ }).tap(); await m.waitForTimeout(400);
   assert.equal(await sheets(m), 0, '放弃修改后两个窗口都关闭');
   ok('站点窗口：填过内容后点 ✕ 先确认');
   assert.deepEqual(errors, []);

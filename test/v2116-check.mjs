@@ -112,7 +112,7 @@ try {
   assert.equal(await sheetTop(page).locator(".pa-sheet-body input").first().inputValue(), "清除多余内容（改过）", "取消删除后填的字还在");
   await page.keyboard.press("Escape");
   await page.waitForTimeout(250);
-  await answer(page, "放弃修改");
+  await answer(page, "放弃"); // 2.12.24 起确认窗是「继续编辑 / 放弃 / 保存」三项
   ok("正则：点删除后取消不丢字");
   await ctx.close();
 

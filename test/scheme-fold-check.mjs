@@ -37,8 +37,8 @@ assert.equal(await groups(page), "+沈砚 -林栖", "没动过时当前角色那
 await page.locator(".pa-sgroup", { hasText: "沈砚" }).locator(".pa-sghead").click(); await page.waitForTimeout(150);
 await page.locator(".pa-sgroup", { hasText: "林栖" }).locator(".pa-sghead").click(); await page.waitForTimeout(150);
 const g1 = await groups(page);
-// 2.12.17 两个选项在设置页
-await page.evaluate(() => window.__mcdonalds.open("more", "look")); await page.waitForTimeout(200);
+// 2.12.17 两个选项在设置页；2.12.25 搬回方案页
+await page.evaluate(() => window.__mcdonalds.open("more", "schemes")); await page.waitForTimeout(200);
 await page.locator(".pa-opthead").first().locator(".pa-optlabel").click(); await page.waitForTimeout(150);
 const o1 = await opts(page);
 assert.equal(g1, "-沈砚 +林栖");
@@ -49,9 +49,9 @@ await page.close();
 // 重新打开（带着保存的设置）：与最后一次相同，当前角色那组不会自动展开
 page = await openPage(s1);
 assert.equal(await groups(page), g1, "方案分组保持最后一次");
-await page.evaluate(() => window.__mcdonalds.open("more", "look")); await page.waitForTimeout(200);
+await page.evaluate(() => window.__mcdonalds.open("more", "schemes")); await page.waitForTimeout(200);
 assert.equal(await opts(page), o1, "选项保持最后一次");
-ok("方案页分组、设置页选项记住最后一次的展开、收起");
+ok("方案页分组和选项记住最后一次的展开、收起");
 await page.close();
 assert.deepEqual(errs, []);
 await browser.close();

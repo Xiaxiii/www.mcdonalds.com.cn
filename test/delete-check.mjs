@@ -100,12 +100,12 @@ await confirm();
 assert.deepStrictEqual(await books(), [], "勾选的书都删掉");
 console.log("✓ 世界书：详情页双层 ⋯；列表原地多选删除");
 
-// 预设：工具栏不再外露垃圾桶，收进预设选择器居中卡片内
+// 预设：工具栏不再外露垃圾桶，收进预设选择器（2.12.24 起为贴着按钮的浮层）
 await page.evaluate(() => window.__mcdonalds.open("organize"));
 await page.waitForTimeout(400);
 assert.strictEqual(await page.locator("[data-page=organize] [data-tool=delpreset]").count(), 0, "条目页工具栏不再外露删预设垃圾桶");
 await page.click("[data-page=organize] .pa-picker-slot .pa-namebtn");
-await page.waitForSelector(`${top} .pa-sheet-center`);
+await page.waitForSelector(`${top} .pa-sheet-pop`);
 await page.click(`${top} [data-np=delmode]`);
 const rows = await pickRows();
 assert.ok(rows.some((x) => x.startsWith("×")), "正在用的不能勾：" + rows.join());
@@ -117,7 +117,7 @@ assert.deepStrictEqual((await pickRows()).filter((x) => x.startsWith("✓")), ["
 await page.locator(`${top} [data-np=del]`).click();
 await page.waitForTimeout(400);
 assert.deepStrictEqual(deleted, ["旧预设"], "调用酒馆删除接口");
-console.log("✓ 预设：收进预设选择器居中卡片删除，正在用的不能删");
+console.log("✓ 预设：在预设选择浮层里删除，正在用的不能删");
 
 assert.deepStrictEqual(errs, []);
 console.log("删除检查通过");

@@ -13,23 +13,24 @@ try {
   await page.goto("http://127.0.0.1:8765/test/site/index.html");
   await page.waitForFunction(() => window.__mcdonalds?.open, null, { timeout: 15000 });
 
-  // 设置页：两个选项在这里，方案页不再有
-  await page.evaluate(() => window.__mcdonalds.open("more", "schemes"));
-  await page.waitForTimeout(300);
-  assert.equal(await page.locator("[data-page=schemes] .pa-optgroup").count(), 0, "方案页不再放全局选项");
+  // 2.12.25 两个选项搬回方案页，设置页不再有
   await page.evaluate(() => window.__mcdonalds.open("more", "look"));
   await page.waitForTimeout(300);
   const look = page.locator("[data-page=look]");
   // 2.12.19 设置页改为白纸平铺：入口、配色、文字大小、背景图、偏好；版本在页脚
   assert.deepEqual(await look.locator(".pa-set-group").allTextContents(), ["入口", "配色", "文字大小", "背景图", "偏好"]);
-  assert.equal(await look.locator(".pa-optgroup .pa-switch input").count(), 2, "两个选项右边是开关");
-  const sw = look.locator(".pa-optgroup[data-w=chattoast] .pa-switch");
+  assert.equal(await look.locator(".pa-optgroup").count(), 0, "设置页不再放这两个选项");
+  await page.evaluate(() => window.__mcdonalds.open("more", "schemes"));
+  await page.waitForTimeout(300);
+  const plan = page.locator("[data-page=schemes]");
+  assert.equal(await plan.locator(".pa-optgroup .pa-switch input").count(), 2, "两个选项右边是开关");
+  const sw = plan.locator(".pa-optgroup[data-w=chattoast] .pa-switch");
   const was = await sw.locator("input").isChecked();
-  await look.locator(".pa-optgroup[data-w=chattoast] .pa-optlabel").click();
+  await plan.locator(".pa-optgroup[data-w=chattoast] .pa-optlabel").click();
   await page.waitForTimeout(150);
-  assert.equal(await look.locator(".pa-optgroup[data-w=chattoast] .pa-switch input").isChecked(), was, "点标题只展开，不改开关");
-  assert.equal(await look.locator(".pa-optgroup[data-w=chattoast] .pa-sgbody").count(), 1);
-  ok("设置页：换聊天提示和推理格式跟随在「偏好」卡里，右边是开关");
+  assert.equal(await plan.locator(".pa-optgroup[data-w=chattoast] .pa-switch input").isChecked(), was, "点标题只展开，不改开关");
+  assert.equal(await plan.locator(".pa-optgroup[data-w=chattoast] .pa-sgbody").count(), 1);
+  ok("方案页：换聊天提示和推理格式跟随在选项卡里，右边是开关");
 
   // 世界书页：「＋」新建空白世界书
   await page.evaluate(() => window.__mcdonalds.open("books"));
@@ -70,7 +71,7 @@ try {
   assert.ok(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.regex.some((r) => r.scriptName === "测试新正则（副本）")), "复制一条，名字带「副本」");
   ok("正则页「＋」新建到全局；编辑窗里复制一条");
 
-  // 条目：一步新建（光标在名称框）；编辑窗里复制、删除
+  // 条目：一步新建；编辑窗里复制、删除
   await page.evaluate(() => window.__mcdonalds.open("organize"));
   await page.waitForTimeout(400);
   await page.click("[data-page=organize] [data-tool=add]");
@@ -78,7 +79,8 @@ try {
   await page.waitForTimeout(300);
   assert.match(await page.locator(`${top} .pa-sheet-head`).innerText(), /新建条目/, "不先问名称，直接打开编辑窗");
   await page.waitForTimeout(150);
-  assert.ok(await page.evaluate(() => document.activeElement?.matches("[data-f=name]")), "光标在名称框");
+  // 2.12.27 触屏上不自动把光标放进名称框（不弹键盘）
+  assert.equal(await page.evaluate(() => document.activeElement?.matches("[data-f=name]")), false, "触屏不自动聚焦名称框");
   await page.fill(`${top} [data-f=name]`, "一步新建");
   await page.fill(`${top} [data-f=content]`, "正文");
   await page.locator(`${top} .pa-btn-primary`).click();
