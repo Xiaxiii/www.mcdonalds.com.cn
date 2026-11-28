@@ -13,3 +13,4 @@ test/site/st/
 .taste-skill/
 __pycache__/
 dogfood-output/
+.claude/skills/interaction-design/
