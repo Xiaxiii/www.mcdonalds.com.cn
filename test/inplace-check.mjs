@@ -59,7 +59,7 @@ try {
     ["组里的一条", ".pa-dst-list .pa-group .pa-row >> nth=5"],
     ["组头（放在组后）", ".pa-dst-list .pa-group >> nth=2 >> .pa-gname"],
     ["组内最前", ".pa-dst-list .pa-slot-in >> nth=1"],
-    ["最前面", '.pa-dst-list .pa-slot[data-act="top"]'],
+    ["最前面", '.pa-dst-list [data-act="top"]:visible'],
     ["另一组的最后一条", ".pa-dst-list .pa-group .pa-row >> nth=-1"],
     ["组外的一条", ".pa-dst-list .pa-loose .pa-row"],
     ["再点组内最前", ".pa-dst-list .pa-slot-in >> nth=0"]
@@ -117,7 +117,7 @@ try {
   await page.waitForTimeout(80);
   assert.ok(await kept(), "世界书目标没有整个重画");
   assert.equal(await page.locator(".pa-dst-list .pa-insert-mark").count(), 1);
-  await page.locator('.pa-dst-list .pa-slot[data-act="top"]').click();
+  await page.locator('.pa-dst-list [data-act="top"]:visible').click();
   await page.waitForTimeout(80);
   assert.equal(await page.locator(".pa-dst-list .pa-insert-mark").count(), 1);
   assert.ok(await page.locator(".pa-dst-list .pa-row").first().isVisible());

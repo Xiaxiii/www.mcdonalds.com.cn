@@ -42,7 +42,7 @@ function replyForm(name, { onSaved } = {}) {
       <header class="pa-rcard-head"><div class="pa-rcard-t-wrap"><b class="pa-rcard-t" data-r="target">检查回复</b><label class="pa-floor-pill" data-rm="latest" title="可自行输入楼层号">第 <input type="number" class="pa-floor-in" data-r="floor" min="1" inputmode="numeric" aria-label="审查楼层"> 楼</label></div><div class="pa-seg pa-seg-s pa-rmode" role="tablist" aria-label="检查哪段文字"><button type="button" role="tab" data-r="mode" data-m="latest" class="on" aria-selected="true">最近回复</button><button type="button" role="tab" data-r="mode" data-m="paste" aria-selected="false">粘贴</button></div></header>
       <button class="pa-raux-card" data-r="aux" type="button" title="语义审查用的 API，点这里更改"><span class="pa-raux-meta"><small>审查模型 · 点击切换</small><span class="pa-raux-val" data-r="auxname">${esc(auxLabel(auxTarget("review")))}</span></span><span class="pa-raux-chev" aria-hidden="true">›</span></button>
       <div class="pa-rpreview" data-rm="latest" data-r="preview-wrap"><button type="button" class="pa-rpreview-head" data-r="preview-toggle" aria-expanded="false"><span class="pa-rpreview-meta" data-r="preview-meta">正在读取楼层…</span>${CARET_SVG}</button><div class="pa-rpreview-body"><div class="pa-rpreview-inner"><pre class="pa-pre pa-rpreview-text" data-r="preview-text"></pre></div></div></div>
-      <div class="pa-rcheck pa-racts" data-rm="latest"><button class="pa-btn pa-btn-primary" data-r="latest">检查格式</button><button class="pa-btn" data-r="ai-latest" ${aiOff}>AI 语义审查</button><button class="pa-btn pa-btn-soft pa-rfix-quick" data-r="fix" hidden>一键修复</button></div>
+      <div class="pa-rcheck pa-racts" data-rm="latest"><button class="pa-btn pa-btn-primary" data-r="latest">检查格式</button><button class="pa-btn" data-r="ai-latest" ${aiOff}>AI 语义审查</button><button class="pa-btn pa-btn-soft pa-rfix-quick" data-r="fixquick" hidden>一键修复</button></div>
       <div class="pa-rpaste" data-rm="paste" hidden>
         <textarea class="pa-input" data-r="sample" rows="3" aria-label="粘贴一条 AI 回复" placeholder="粘贴一条 AI 回复检查格式；粘贴格式正确的回复，点「按范本校准」（只在本页检测，不保存）"></textarea>
         <div class="pa-rcheck pa-racts"><button class="pa-btn pa-btn-primary" data-r="paste">检查格式</button><button class="pa-btn" data-r="diagnose">按范本校准</button><button class="pa-btn" data-r="ai-paste" ${aiOff}>AI 审查</button></div>
@@ -286,6 +286,7 @@ function replyForm(name, { onSaved } = {}) {
     pending = plan && latest ? { index: latest.index, plan, snapshot: replyMessageSnapshot(latest.index) } : null;
     if (quickFixBtn) {
       quickFixBtn.hidden = !pending;
+      quickFixBtn.disabled = false;
       if (pending) quickFixBtn.textContent = `修复第 ${latest.index + 1} 楼`;
     }
     const left = plan ? plan.after.issues : [];
@@ -304,7 +305,7 @@ function replyForm(name, { onSaved } = {}) {
       ${n ? `<div class="pa-rres-acts"><button type="button" class="pa-link pa-rres-more" data-r="fixinfo" aria-expanded="false" aria-controls="${fixId}">查看修正说明${CARET_SVG}</button>${pending ? '<button class="pa-btn pa-btn-primary pa-btn-s" data-r="fix">修正这楼</button>' : ""}</div>${accBox(`<div class="pa-rres-det">${detail}</div>`, false, fixId)}` : ""}</div>`;
   };
   body.addEventListener("click", async (e) => {
-    const button = e.target.closest('[data-r="latest"], [data-r="paste"], [data-r="fix"], [data-r="undo-fix"], [data-r="undo-auto"], [data-r="diagnose"], [data-r="diag-apply"], [data-r="sample-save"], [data-r="sample-clear"]');
+    const button = e.target.closest('[data-r="latest"], [data-r="paste"], [data-r="fix"], [data-r="fixquick"], [data-r="undo-fix"], [data-r="undo-auto"], [data-r="diagnose"], [data-r="diag-apply"], [data-r="sample-save"], [data-r="sample-clear"]');
     if (!button) return;
     try {
       if (button.dataset.r === "diagnose") {
@@ -328,7 +329,8 @@ function replyForm(name, { onSaved } = {}) {
         saveNow();
         return;
       }
-      if (button.dataset.r === "fix") {
+      // 2.13.0 检查按钮旁的「修复第 N 楼」和结果里的「修正这楼」做同一件事
+      if (button.dataset.r === "fix" || button.dataset.r === "fixquick") {
         if (!pending) return;
         button.disabled = true;
         undo = await applyReplyFix(pending.index, pending.plan, pending.snapshot);

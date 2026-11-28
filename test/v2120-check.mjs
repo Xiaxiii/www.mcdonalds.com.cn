@@ -83,7 +83,7 @@ try {
     await page.waitForTimeout(350);
     const det = await page.evaluate(() => { const a = document.querySelector(".pa-review .pa-target-card > .pa-acc"); return { open: a.classList.contains("open"), inert: a.firstElementChild.inert, h: a.firstElementChild.getBoundingClientRect().height, exp: document.querySelector(".pa-review [data-g=more]").getAttribute("aria-expanded") }; });
     assert.ok(det.open && !det.inert && det.exp === "true" && det.h > mid, "点「详情」呼吸展开：" + JSON.stringify({ mid, det }));
-    assert.ok(await page.locator(".pa-review [data-g=grp]").isVisible() && await page.locator(".pa-review [data-g=from]").isVisible(), "详情里有归入分组和注明来源");
+    assert.ok(await page.locator(".pa-review .pa-grp-seg").isVisible() && await page.locator(".pa-review [data-g=from]").isVisible(), "详情里有归入分组和注明来源");
     await page.locator(".pa-review .pa-item-head").first().click();
     await page.waitForTimeout(350);
     assert.equal(await page.locator(".pa-review .pa-item").first().evaluate((a) => a.classList.contains("open") && !a.querySelector(":scope > .pa-acc > .pa-acc-in").inert), true, "点条目展开");

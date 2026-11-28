@@ -49,6 +49,7 @@ try {
   await page.evaluate(() => window.__mcdonalds.open('conn'));
   await page.locator('.pa-live [data-a="livemodel"]').click();
   const item = page.locator('.pa-sheet .pa-mpick-item[data-m^="「甲站」"]');
+  await page.waitForFunction(() => !document.querySelector('.pa-sheet')?.getAnimations({ subtree: true }).some((x) => x.playState === 'running')); // 2.13.0 下拉弹出有缩放动画，量完再测
   const box = await item.evaluate((e) => { const b = e.getBoundingClientRect(), l = e.querySelector('.pa-mlabel').getBoundingClientRect(); return { top: l.top - b.top, bottom: b.bottom - l.bottom }; });
   assert.ok(box.top >= 8 && box.bottom >= 8, `模型行上下留白（${JSON.stringify(box)}）`);
   await page.keyboard.press('Escape'); await page.waitForTimeout(300); // 2.12.30 起从模型框打开的是下拉，没有 ✕

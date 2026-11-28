@@ -31,7 +31,8 @@ try {
   assert.deepEqual(await wrap('#mcd-root [data-page=organize] .pa-findrow'), ['rgba(0, 0, 0, 0)', '0px', '0px'], '外面那层没有外来的底色、下边距');
   ok('整理页搜索框不受别处按类型、类名、搜索键改的样式影响，键盘照样是搜索键');
 
-  // 选预设的列表、选择模型的搜索框
+  // 选预设的列表、选择模型的搜索框（2.13.0 搜索框原位展开盖住工具栏，先收起）
+  await page.click('#mcd-root [data-page=organize] [data-tool=searchclose]'); await page.waitForTimeout(250);
   await page.click('#mcd-root .pa-toolbar .pa-namebtn');
   const nq = page.locator('.pa-sheet .pa-npick-q');
   await nq.waitFor();

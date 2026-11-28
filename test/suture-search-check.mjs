@@ -67,9 +67,10 @@ assert.equal(await page.locator(srcQ).isVisible(), false);
 assert.equal(await page.locator(".pa-src-list .pa-row").count(), before, "清除后恢复原样");
 assert.equal(await page.inputValue(srcQ), "");
 await page.click('[data-sw="dst"]'); await page.waitForTimeout(200);
-await page.click("[data-st=dstsearch]"); await page.waitForTimeout(300);
-assert.equal(await page.locator(dstQ).isVisible(), false, "再点放大镜收起");
-ok("✕ 或再点放大镜：清除并收起");
+// 2.13.0 搜索框原位展开盖住页头，放大镜被盖住；用框右边的「取消」收起
+await page.click(".pa-qrow[data-qside=dst] .pa-qx"); await page.waitForTimeout(300);
+assert.equal(await page.locator(dstQ).isVisible(), false, "点「取消」收起");
+ok("「取消」：清除并收起");
 
 // 关掉面板再打开：搜的词清空，列表不再按旧词筛
 await page.click('[data-sw="src"]'); await page.waitForTimeout(150);

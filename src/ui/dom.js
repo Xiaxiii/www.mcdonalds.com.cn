@@ -824,6 +824,13 @@ function replay(node, cls, ms = 700) {
   clearTimeout(node[`_rp_${cls}`]);
   node[`_rp_${cls}`] = setTimeout(() => node.classList.remove(cls), ms);
 }
+// 刚从隐藏变成显示的元素：CSS 动画本来就会从头播，加上类名即可，不必强制排版
+function replayShown(node, cls, ms = 700) {
+  if (!node) return;
+  node.classList.add(cls);
+  clearTimeout(node[`_rp_${cls}`]);
+  node[`_rp_${cls}`] = setTimeout(() => node.classList.remove(cls), ms);
+}
 // 三态叠化图标：idle / busy（转圈）/ ok（勾），三层常驻，切状态只改 data-st，不重建按钮
 var SPIN_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-8-8"/></svg>';
 const icoMorph = (idle, st = "idle") => `<span class="ico-morph" data-st="${st}" aria-hidden="true"><i class="im-idle">${idle}</i><i class="im-busy">${SPIN_SVG}</i><i class="im-ok">${ICON.check}</i></span>`;

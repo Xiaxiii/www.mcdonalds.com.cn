@@ -596,6 +596,10 @@ function mountSuture(page, app) {
     st.wbDraft = dd;
     st.wbMarker = fixPlace(dd, st.wbMarker);
   }
+  // 2.13.0 目标列表顶部的「放到最前」（列表里原来的「↑ 最前面」槽位只留作标记的落点，样式里藏起来）
+  function topChip(marker) {
+    return `<div class="pa-dst-quick pa-dst-quick-1"><button type="button" class="pa-dst-chip${marker?.at === "top" ? " on" : ""}" data-act="top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg><span>放到最前</span></button></div>`;
+  }
   async function renderDstWorld() {
     const slot = page.querySelector(".pa-dst-wbslot");
     try {
@@ -612,7 +616,7 @@ function mountSuture(page, app) {
     }
     const top = dstList.scrollTop;
     dstList.classList.add("pa-placing");
-    dstList.innerHTML = qBar("dst") + renderList(d, { mode: "target", place: true, inside: false, collapsed: new Set(), marker: st.wbMarker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
+    dstList.innerHTML = qBar("dst") + (qOf("dst") ? "" : topChip(st.wbMarker)) + renderList(d, { mode: "target", place: true, inside: false, collapsed: new Set(), marker: st.wbMarker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
     bar.hidden = false;
     ngbar.hidden = true;
     dstList.scrollTop = top;
@@ -640,6 +644,9 @@ function mountSuture(page, app) {
     renderDst();
   });
   function renderDst() {
+    // 新建分组只对预设目标有意义
+    const ngBtn = page.querySelector('.pa-pane [data-st="newgroup"]');
+    if (ngBtn) ngBtn.hidden = st.dstType === "world";
     if (st.dstType === "world") return renderDstWorld();
     let d;
     try {
@@ -659,7 +666,7 @@ function mountSuture(page, app) {
     st.dstCollapsed = collapsedFrom(d, openSetFor(st.dstFoldKey));
     const top = dstList.scrollTop;
     dstList.classList.add("pa-placing");
-    const dstQuick = st.newName || qOf("dst") ? "" : `<div class="pa-dst-quick pa-dst-quick-1"><button type="button" class="pa-dst-chip${st.marker?.at === "top" ? " on" : ""}" data-act="top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg><span>放到最前</span></button></div>`;
+    const dstQuick = st.newName || qOf("dst") ? "" : topChip(st.marker);
     dstList.innerHTML = qBar("dst") + dstQuick + renderList(d, { mode: "target", place: true, inside: !st.newName, collapsed: st.dstCollapsed, marker: st.newName ? null : st.marker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
     bar.hidden = !!st.newName;
     ngbar.hidden = !st.newName;
@@ -749,6 +756,7 @@ function mountSuture(page, app) {
       anchor.classList.add("pa-after-at");
       anchor.after(mark);
     }
+    dstList.querySelectorAll('.pa-dst-chip[data-act="top"]').forEach((c) => c.classList.toggle("on", m.at === "top"));
     return true;
   }
   // ---- 🔍 搜索：点放大镜在栏头下方展开输入框，边打边在「从」「到」的列表里筛出来（和预设页一样）；

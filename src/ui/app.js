@@ -324,7 +324,7 @@ function show(key, sub) {
     if (on) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
-  placeTabsInk(rootEl2.dataset.paShown === "1");
+  const inkAnimate = rootEl2.dataset.paShown === "1";
   const subnav = rootEl2.querySelector(".pa-subnav");
   const subs = SUBNAV[sec];
   subnav.hidden = !subs;
@@ -345,8 +345,13 @@ function show(key, sub) {
         b.setAttribute("aria-selected", String(on));
       });
     }
-    placeSubnavInk(subnav);
   }
+  // 2.13.0 底栏、页签的墨线等这一帧的页面画完后再一起量、一起放：换页时只排一次版，不再中途强制排版三次
+  cancelAnimationFrame(rootEl2._inkRaf);
+  rootEl2._inkRaf = requestAnimationFrame(() => {
+    placeTabsInk(inkAnimate);
+    if (subs) placeSubnavInk(subnav);
+  });
   // token 合计只在条目页、世界书页，由页面填数字时再显示
   rootEl2.querySelector(".pa-tkbar").hidden = true;
   rootEl2.querySelector(".pa-title").textContent = PAGE_TITLE[k];
@@ -355,15 +360,17 @@ function show(key, sub) {
   const prevKey = rootEl2.dataset.paPageKey || "";
   rootEl2.dataset.paPageKey = k;
   const nextPage = rootEl2.querySelector(`.pa-page[data-page="${pk}"]`);
+  const pageWasHidden = !!nextPage?.hidden;
   rootEl2.querySelectorAll(".pa-page").forEach((p) => {
     p.hidden = p.dataset.page !== pk;
   });
-  if (wasVisible && nextPage && prevKey !== k) replay(nextPage, "pa-subenter", 230);
+  const enter = pageWasHidden ? replayShown : replay;
+  if (wasVisible && nextPage && prevKey !== k) enter(nextPage, "pa-subenter", 230);
   // 2.12.27 换主栏目：新内容从点的方向滑入（往右边的栏目点，内容从右边进来）
   else if (!wasVisible && nextPage && rootEl2.dataset.paShown === "1" && prevSec && prevSec !== sec) {
     const order = NAV.map((x) => x[0]);
     nextPage.style.setProperty("--pa-sec-dx", order.indexOf(sec) < order.indexOf(prevSec) ? "-14px" : "14px");
-    replay(nextPage, "pa-secenter", 320);
+    enter(nextPage, "pa-secenter", 320);
   }
   try {
     const subLabel = SUBNAV[sec]?.find(([x]) => x === k)?.[1];

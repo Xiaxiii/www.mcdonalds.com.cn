@@ -151,33 +151,41 @@ assert.strictEqual(await page.locator(".pa-sheet-mask:not(.pa-out) .pa-pick-item
 await page.keyboard.press("Escape");
 console.log("✓ 酒馆没有分词器时不显示");
 
-// 文字大小：七档滑杆，拖动时面板立即变；旧设置「大」对应第六档
+// 文字大小：2.13.0 起 85%–125% 无级滑杆，拖动时面板立即变；旧设置「大」是 112%，旧的档位号照旧换算
 await boot();
 await page.evaluate(() => window.__mcdonalds.open("more", "look"));
 await page.waitForTimeout(300);
 const range = page.locator('.pa-fs input[type="range"]');
-assert.strictEqual(await range.inputValue(), "3", "默认第四档（标准）");
+assert.strictEqual(await range.inputValue(), "100", "默认 100%（标准）");
 const k = () => page.evaluate(() => getComputedStyle(document.getElementById("mcd-root")).getPropertyValue("--pa-k").trim());
 const fsPx = () => page.evaluate(() => parseFloat(getComputedStyle(document.getElementById("mcd-root")).fontSize));
 const std = await fsPx();
-await range.fill("1");
-assert.strictEqual(await k(), "0.9");
+await range.fill("90");
+assert.strictEqual(await k(), "0.90");
 assert.ok(await fsPx() < std, "调小后面板字号变小");
-assert.strictEqual(await page.evaluate(() => localStorage.getItem("mcdonalds:fontSize")), "1");
+assert.strictEqual(await page.evaluate(() => localStorage.getItem("mcdonalds:fontSize")), "90");
 assert.strictEqual(await range.getAttribute("aria-valuetext"), "90%");
 assert.match(await page.$eval(".pa-fs-note", (x) => x.textContent), /^90%/);
+assert.strictEqual(await page.locator(".pa-fs-reset").isVisible(), true, "不是标准时显示「恢复标准」");
 await page.screenshot({ path: S + "tk-2-fontsize.png" });
 await range.focus();
 await page.keyboard.press("ArrowRight");
-assert.strictEqual(await k(), "0.95", "键盘左右键一档一档调");
+assert.strictEqual(await k(), "0.91", "键盘左右键一次 1%");
+await page.click(".pa-fs-reset");
+assert.strictEqual(await range.inputValue(), "100");
 await page.evaluate(() => localStorage.setItem("mcdonalds:fontSize", "l"));
 await boot();
 await page.evaluate(() => window.__mcdonalds.open("more", "look"));
 await page.waitForTimeout(300);
-assert.strictEqual(await range.inputValue(), "5", "旧设置「大」是第六档");
+assert.strictEqual(await range.inputValue(), "112", "旧设置「大」是 112%");
 assert.strictEqual(await k(), "1.12");
+await page.evaluate(() => localStorage.setItem("mcdonalds:fontSize", "1"));
+await boot();
+await page.evaluate(() => window.__mcdonalds.open("more", "look"));
+await page.waitForTimeout(300);
+assert.strictEqual(await range.inputValue(), "90", "旧的第二档是 90%");
 await page.evaluate(() => localStorage.removeItem("mcdonalds:fontSize"));
-console.log("✓ 文字大小七档滑杆，拖动即变，旧设置照旧");
+console.log("✓ 文字大小无级滑杆，拖动即变，旧设置照旧");
 
 assert.deepStrictEqual(errs, []);
 console.log("token 数、文字大小检查通过");

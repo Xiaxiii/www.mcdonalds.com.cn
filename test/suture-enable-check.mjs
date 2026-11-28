@@ -132,7 +132,7 @@ try {
     await chooseDstType(page, 'world');
     await choose(page, '.pa-dst-wb', '示例世界书');
     const before = await page.evaluate(() => structuredClone(window.__wiStore['示例世界书']));
-    await page.locator('.pa-dst-list [data-act=top]').click();
+    await page.locator('.pa-dst-list [data-act=top]:visible').click();
     await page.click('[data-st=go]');
     await page.waitForSelector('.pa-review .pa-item');
     await count(page, 2);

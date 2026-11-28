@@ -3581,19 +3581,14 @@ html.mcd-open #toast-container > .toast { animation: pa-toast-in 360ms cubic-bez
 /* ==================== 2.13.0 性能优化与 10 项 UI/交互重做 ==================== */
 
 /* 0. 性能止血：移除高开销滚动区 backdrop-filter、clip-path 与 filter:blur 动画 */
+/* 玻璃配色的页头、底栏压在滚动列表上，手机 GPU 每帧都要重算背景模糊：改成配色本身的半透明底 */
 #mcd-root.pa-glass .pa-top,
 #mcd-root.pa-glass .pa-tabs,
 #mcd-root.pa-glass .pa-subnav,
 #mcd-root.pa-glass .pa-savebar {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-  background: rgba(255, 251, 249, 0.86) !important;
-}
-#mcd-root.pa-dark.pa-glass .pa-top,
-#mcd-root.pa-dark.pa-glass .pa-tabs,
-#mcd-root.pa-dark.pa-glass .pa-subnav,
-#mcd-root.pa-dark.pa-glass .pa-savebar {
-  background: rgba(34, 34, 42, 0.90) !important;
+  background: color-mix(in srgb, var(--pa-tint) 86%, transparent) !important;
 }
 #mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop {
   animation: pa-drop-gpu-in 210ms cubic-bezier(0.16, 1, 0.3, 1) backwards !important;

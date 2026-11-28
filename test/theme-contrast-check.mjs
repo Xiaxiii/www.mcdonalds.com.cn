@@ -29,7 +29,7 @@ function actualSurfaces() {
   };
   const mix = (fg, bg, alpha = fg[3]) => [0, 1, 2].map(i => fg[i] * alpha + bg[i] * (1 - alpha));
   const root = document.getElementById('mcd-root');
-  return [...root.querySelectorAll('.pa-sheet .pa-item-on,.pa-sheet .pa-item-name,.pa-sheet .pa-hint,.pa-sheet .pa-mode.on b,.pa-sheet .pa-mode.on small,.pa-sheet .pa-snip,.pa-sheet .pa-input,.pa-sheet .pa-select')].filter(node => getComputedStyle(node).visibility !== 'hidden').map(node => { // 2.12.20 收起的抽屉里看不见的字不算
+  return [...root.querySelectorAll('.pa-sheet .pa-item-on,.pa-sheet .pa-item-name,.pa-sheet .pa-hint,.pa-sheet .pa-mode.on b,.pa-sheet .pa-mode.on small,.pa-sheet .pa-snip,.pa-sheet .pa-input,.pa-sheet .pa-select,.pa-sheet .pa-grp-seg button')].filter(node => getComputedStyle(node).visibility !== 'hidden').map(node => { // 2.12.20 收起的抽屉里看不见的字不算
     const chain = [];
     for (let current = node; current; current = current.parentElement) chain.unshift(current);
     let bg = [255, 255, 255];
@@ -119,7 +119,7 @@ try {
       assert.equal(colors.pseudo, 'none');
       assert.equal(colors.shellBlur, 'none'); assert.equal(colors.sheetBlur, 'none');
       const actual = await page.evaluate(actualSurfaces);
-      assert.ok(actual.some(x => x.name.includes('/SELECT/')), '真实预览包含分组下拉框');
+      assert.ok(actual.some(x => x.name.includes('/BUTTON/') && x.name !== ''), '真实预览包含「归入分组」分段按钮'); // 2.13.0 下拉框改成分段按钮
       assert.ok(actual.some(x => x.name.includes('/INPUT/')), '展开条目包含标题输入框');
       assert.ok(actual.some(x => x.name.includes('/TEXTAREA/')), '展开完整正文包含文本框');
       for (const surface of actual) assert.ok(ratio(surface.painted, surface.bg) >= 4.5, `${theme.name}: ${surface.name} 在实际叠加表面上的对比度 ${ratio(surface.painted, surface.bg).toFixed(3)}`);

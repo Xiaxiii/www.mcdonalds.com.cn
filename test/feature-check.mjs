@@ -73,7 +73,7 @@ await page.locator(".pa-picked-row button").first().click(); await page.waitForT
 assert.equal(await page.locator(".pa-picked-row").count(), 1);
 await page.click(".pa-sheet-actions .pa-btn-primary"); await page.waitForTimeout(200);
 assert.match(await page.$eval(".pa-picked-n", (x) => x.textContent), /已选 1 条/);
-assert.equal(await page.locator(".pa-dst-list [data-st=newgroup]").count(), 1);
+assert.equal(await page.locator(".pa-pane [data-st=newgroup]:visible").count(), 1); // 2.13.0 新建分组在目标栏搜索旁
 ok("已选清单逐条去掉；新建分组在目标列表里");
 
 // 4) 缝进世界书后可以撤销
