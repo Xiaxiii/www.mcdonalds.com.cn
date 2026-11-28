@@ -212,11 +212,15 @@ function sheet(opt) {
     if (typeof opt.body === "string") body.innerHTML = opt.body;
     else if (opt.body) body.append(opt.body);
     const acts = wrap.querySelector(".pa-sheet-actions");
+    // 选择框打开时的文字：关窗后它变了，就把新值滚进来（选中时文字可能在关窗前就已换好）
+    const anchorText0 = place === "pop" ? opt.anchor?.textContent : null;
     const done = (v) => {
       if (wrap.classList.contains("pa-out")) return;
       // 2.12.19 贴边菜单先播 130ms 柔退（.is-closing），再卸载
       wrap.classList.add("pa-out", "is-closing");
-      setTimeout(() => wrap.remove(), 150);
+      // 下拉缩回选择框 240ms，菜单柔退 130ms
+      setTimeout(() => wrap.remove(), wrap.querySelector(".pa-pop-drop") ? 260 : 150);
+      if (place === "pop") rollTrigger(opt.anchor, anchorText0);
       document.removeEventListener("keydown", onKey, true);
       wrap.dispatchEvent(new Event("pa-closed"));
       resolve(v);
@@ -317,6 +321,7 @@ function sheet(opt) {
     (rootEl || document.body).append(wrap);
     if (place === "pop") placePop(wrap, opt.anchor, opt.popWidth);
     opt.onMount?.(wrap);
+    if (place === "pop") popHighlight(wrap.querySelector(".pa-sheet"));
     if (opt.guardDirty) snap0 = snap();
     const first = wrap.querySelector("input:not([type=checkbox]):not([type=radio]), textarea");
     // 2.12.27 focusInput 也不再在触屏上弹键盘（硬性要求）：只有精确指针才把光标放进第一个框
@@ -376,8 +381,78 @@ function inlineEdit(target, value, { placeholder = "", selectAll = true, wrap = 
 // 贴着按钮放菜单：宽度按内容（样式里限定 184–300px）；按钮在左半边时左对齐、右半边时右对齐，不出边；
 // 下面放得下就放下面，否则放上面。2.11.25 弹出动画从按钮那一角长出来
 // 2.12.19 popWidth：与选框等宽的下拉（如副 API 功能卡的模型框），宽度跟着 anchor
+// 2.12.30 选择框（预设名、来源类型、模型框）弹出的是下拉，不是菜单：
+// 宽度不小于选择框、内容更宽时按内容（不超过内容区）；左边和选择框对齐；盖在选择框上展开，
+// 从选择框的形状长出来（clip-path），关时缩回去。标题行和选择框说的是一回事，不显示
+var DROP_TRIGGER = ".pa-namebtn, .pa-typebtn, .pa-model-btn";
+function placeDropdown(wrap, box, anchor) {
+  box.classList.add("pa-pop-drop", "pa-pop-plain");
+  const host = (rootEl || document.body).getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  const edge = 8;
+  box.style.minWidth = "0";
+  box.style.maxWidth = "none";
+  box.style.width = "max-content";
+  const natural = box.offsetWidth;
+  const w = Math.min(Math.max(natural, a.width, 140), host.width - edge * 2);
+  const left = Math.min(Math.max(a.left - host.left, edge), host.width - edge - w);
+  box.style.width = box.style.maxWidth = w + "px";
+  box.style.left = left + "px";
+  const roomDown = host.bottom - a.top - edge, roomUp = a.bottom - host.top - edge;
+  const down = box.offsetHeight <= roomDown || roomDown >= roomUp;
+  if (down) { box.style.top = a.top - host.top + "px"; box.style.maxHeight = roomDown + "px"; }
+  else { box.style.bottom = host.bottom - a.bottom + "px"; box.style.maxHeight = roomUp + "px"; }
+  const b = box.getBoundingClientRect();
+  const r = parseFloat(getComputedStyle(anchor).borderTopLeftRadius) || 8;
+  const ins = [a.top - b.top, b.right - a.right, b.bottom - a.bottom, a.left - b.left].map((x) => Math.max(0, Math.round(x)) + "px");
+  box.style.setProperty("--pa-clip-from", `inset(${ins.join(" ")} round ${r}px)`);
+}
+// 2.12.30 下拉、菜单里的选项：一块底色跟着手指 / 鼠标 / 键盘焦点在选项间滑动，离开后回到当前选中的那项
+var POP_ITEMS = ".pa-pick-item, .pa-npick-item, .pa-mpick-item";
+function popHighlight(box) {
+  if (!box.querySelector(POP_ITEMS)) return;
+  box.classList.add("pa-pop-hlon");
+  const selected = () => [...box.querySelectorAll(POP_ITEMS)].find((x) => x.classList.contains("on") || x.getAttribute("aria-selected") === "true" || x.getAttribute("aria-current") === "true");
+  const moveTo = (item, instant = false) => {
+    const list = item?.parentElement;
+    box.querySelectorAll(".pa-pop-hl").forEach((h) => { if (h.parentElement !== list) h.style.opacity = "0"; });
+    if (!item || !list) return;
+    let hl = list.querySelector(":scope > .pa-pop-hl");
+    if (!hl) {
+      if (getComputedStyle(list).position === "static") list.style.position = "relative";
+      hl = el('<i class="pa-pop-hl" aria-hidden="true"></i>');
+      list.prepend(hl);
+      instant = true;
+    }
+    if (instant) hl.style.transition = "none";
+    hl.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
+    hl.style.width = item.offsetWidth + "px";
+    hl.style.height = item.offsetHeight + "px";
+    hl.style.opacity = "1";
+    if (instant) { void hl.offsetWidth; hl.style.transition = ""; }
+  };
+  requestAnimationFrame(() => moveTo(selected(), true));
+  const follow = (e) => { const it = e.target.closest?.(POP_ITEMS); if (it && box.contains(it)) moveTo(it); };
+  box.addEventListener("pointerover", follow);
+  box.addEventListener("pointerdown", follow);
+  box.addEventListener("focusin", follow);
+  box.addEventListener("pointerleave", (e) => { if (e.pointerType === "mouse") moveTo(selected()); });
+}
+// 2.12.30 选完以后，选择框里的字换成新值时从下方滚进来（带一点模糊），像模型选择器那样
+function rollTrigger(anchor, before) {
+  if (!anchor?.matches?.(DROP_TRIGGER) || before == null) return;
+  const r = anchor.getBoundingClientRect();
+  const t0 = Date.now();
+  const tick = () => {
+    const t = anchor.isConnected ? anchor : document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(DROP_TRIGGER);
+    if (t && t.textContent !== before) return replay(t.querySelector("span") || t, "pa-valroll", 520);
+    if (Date.now() - t0 < 1500) setTimeout(tick, 60);
+  };
+  setTimeout(tick, 200); // 等下拉缩回选择框后再滚，免得被盖住
+}
 function placePop(wrap, anchor, popWidth = false) {
   const box = wrap.querySelector(".pa-sheet");
+  if (anchor.matches?.(DROP_TRIGGER)) return placeDropdown(wrap, box, anchor);
   if (popWidth) { box.classList.add("pa-pop-match"); box.style.width = Math.max(220, anchor.getBoundingClientRect().width) + "px"; }
   // 2.11.26 标题和点的那一行、那个按钮说的一样（如「推荐缝合位置」「新建」）就不显示；说的是哪一组、哪个方案时留着
   const title = (box.querySelector(".pa-sheet-head b")?.textContent || "").trim();

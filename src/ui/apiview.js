@@ -198,7 +198,10 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
   onSearchInput(input, () => paint(), all.length > 150 ? 120 : 0);
   paint();
   // 列表长时窗口固定高度，只滚列表，搜索框和工具条一直在上面
-  await sheet({ title: `${title}（${all.length}）`, body, noFocus: true, cls: `pa-sheet-picker${all.length > 10 ? " pa-sheet-tall" : ""}`, actions: [], onMount: (w) => {
+  // 2.12.30 从模型框点开时是贴着模型框的下拉（从框里长出来），其他入口仍是底部弹窗
+  const anchor = recentAnchor();
+  const drop = !!anchor?.matches?.(".pa-model-btn");
+  await sheet({ title: `${title}（${all.length}）`, body, noFocus: true, place: drop ? "pop" : "", anchor: drop ? anchor : null, cls: `pa-sheet-picker${drop ? " pa-pop-model" : all.length > 10 ? " pa-sheet-tall" : ""}`, actions: [], onMount: (w) => {
     body.querySelector(".pa-kview")?.addEventListener("click", (e) => {
       const b = e.target.closest("[data-v]");
       if (!b || b.dataset.v === mode) return;
@@ -769,8 +772,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     if (tot && lastBalTotal && tv !== lastBalTotal) replay(tot, "bal-fresh", 900);
     lastBalTotal = tv;
     if (pendingSwap) {
+      if (pendingSwap !== "model") replay(liveBox.querySelector(".live-swap-body"), "is-breathing", 260);
       pendingSwap = false;
-      replay(liveBox.querySelector(".live-swap-body"), "is-breathing", 260);
       replay(liveBox.querySelector(".live-card"), "just-switched", 600);
     }
   }
@@ -1763,7 +1766,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       const m = await pickModel(list, a === "livemodel" ? live.model : target?.model, { site: target || null });
       if (!m) return;
       if (target) siteKey(target).model = m;
-      if (a === "livemodel" || target?.id === settings().activeSiteId) { setLiveModel(m); pendingSwap = true; }
+      // 2.12.30 只换模型：模型框里的新名字会滚进来，整张卡不再一起模糊闪一下
+      if (a === "livemodel" || target?.id === settings().activeSiteId) { setLiveModel(m); pendingSwap = "model"; }
       saveSettings();
       toast(`模型已切换为 ${m}`, "success");
       return render();

@@ -57,6 +57,8 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
 #toast-container > .toast.pa-chat-toast .toast-message { white-space: pre-line; overflow-wrap: anywhere; opacity: .85; }
 
 #mcd-root *, #mcd-root *::before, #mcd-root *::after { box-sizing: border-box; }
+/* 2.12.30 安卓、iOS 点按时浏览器自带的蓝 / 灰色点击高亮会闪一下（下拉关掉后还会落在下面那行上）；按下反馈由各控件自己的 :active 和下拉里的滑动高亮负责 */
+#mcd-root, #mcd-root * { -webkit-tap-highlight-color: transparent; }
 #mcd-root :where(b, strong, p, span, label, small, em, details, summary) { color: inherit; }
 #mcd-root button, #mcd-root input, #mcd-root select, #mcd-root textarea { font: inherit; color: inherit; }
 #mcd-root [hidden] { display: none !important; }
@@ -3539,3 +3541,39 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 html.mcd-open #toast-container > .toast { animation: pa-toast-in 360ms cubic-bezier(.22, 1.25, .36, 1); }
 @keyframes pa-toast-in { from { opacity: 0; transform: translateY(-10px) scale(.96); } }
 @media (prefers-reduced-motion: reduce) { html.mcd-open #toast-container > .toast { animation: none; } }
+
+/* ---------- 2.12.30 下拉：跟着选择框走，从框里长出来 ---------- */
+/* 尺寸由 placeDropdown 算：不窄于选择框，内容更宽时按内容；列表限高、在里面滚 */
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop { animation: pa-drop-in 420ms cubic-bezier(.32, .72, 0, 1) backwards; }
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop > .pa-sheet-body { animation: pa-drop-body 260ms 90ms ease-out backwards; }
+@keyframes pa-drop-in { from { clip-path: var(--pa-clip-from); } to { clip-path: inset(0 round 14px); } }
+@keyframes pa-drop-body { from { opacity: 0; transform: translateY(-4px); } }
+#mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop { animation: pa-drop-out 240ms cubic-bezier(.32, .72, 0, 1) forwards; }
+#mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop > .pa-sheet-body { animation: pa-drop-body-out 110ms ease-in forwards; }
+@keyframes pa-drop-out { from { clip-path: inset(0 round 14px); } to { clip-path: var(--pa-clip-from); } }
+@keyframes pa-drop-body-out { to { opacity: 0; } }
+#mcd-root .pa-sheet-pop.pa-pop-drop .pa-npick-list { max-height: min(40vh, 320px); }
+#mcd-root .pa-sheet-pop.pa-pop-drop .pa-sheet-body { padding: 6px; }
+/* 模型下拉：搜索、工具条固定，列表在里面滚 */
+#mcd-root .pa-sheet-pop.pa-pop-model { display: flex; flex-direction: column; }
+#mcd-root .pa-sheet-pop.pa-pop-model .pa-sheet-body { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+#mcd-root .pa-sheet-pop.pa-pop-model .pa-mpick-list { max-height: min(46vh, 380px); overflow-y: auto; overscroll-behavior: contain; }
+/* 选项高亮块：跟着手指、鼠标、键盘焦点滑动 */
+#mcd-root .pa-sheet-pop.pa-pop-hlon :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item) { --pa-row-bg: transparent !important; background: transparent !important; position: relative; z-index: 1; }
+#mcd-root .pa-pop-hl {
+    position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0; pointer-events: none;
+    border-radius: 8px; background: var(--pa-card-2); opacity: 0;
+    transition: transform 200ms cubic-bezier(.22, 1, .36, 1), width 200ms cubic-bezier(.22, 1, .36, 1), height 200ms cubic-bezier(.22, 1, .36, 1), opacity 120ms ease-out;
+}
+/* 选完：选择框里的新值从下方滚进来 */
+#mcd-root .pa-valroll { animation: pa-valroll 460ms cubic-bezier(.32, .72, 0, 1); }
+@keyframes pa-valroll { from { opacity: 0; transform: translateY(.7em); filter: blur(3px); } }
+@media (prefers-reduced-motion: reduce) {
+    #mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop, #mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop > .pa-sheet-body, #mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop, #mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop > .pa-sheet-body, #mcd-root .pa-valroll { animation: none !important; }
+    #mcd-root .pa-pop-hl { transition: none; }
+}
+/* 模型下拉里的行：去掉底部弹窗那套逐行描边，选中项靠右侧的勾和加粗，悬停 / 按下由滑动高亮表示 */
+#mcd-root .pa-sheet-pop.pa-pop-model .pa-mpick-item { border-color: transparent !important; box-shadow: none !important; }
+#mcd-root .pa-sheet-pop.pa-pop-model .pa-mpick-item.on { font-weight: 600; }
+#mcd-root .pa-sheet-pop.pa-pop-model .pa-mpick-list:not(.pa-kpick) > .pa-mpick-item + .pa-mpick-item { margin-top: 0; }
+
