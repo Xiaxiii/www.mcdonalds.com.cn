@@ -169,6 +169,17 @@ var ROW_STYLE = "background-color:var(--pa-row-bg,var(--pa-card))!important;back
 var LIST_STYLE = "background:transparent!important;background-image:none!important;box-shadow:none!important";
 // 2.5.15 复制文字。http 打开的酒馆（不是 https）里浏览器不给 navigator.clipboard，退回选中再复制；
 // 传了输入框就选中框里的字，复制不了时选区还在，可以长按手动复制
+// 2.12.27 触屏（pointer: coarse）上不自动把光标放进输入框：程序里的 .focus() 会直接拉起键盘，挡住半个面板。
+// 只在鼠标、触控板这类精确指针下聚焦；触屏上只把框滚到看得见的地方，要打字时自己点一下。返回是否真的聚焦了
+function canAutoFocus() {
+  return typeof matchMedia !== "function" || !matchMedia("(pointer: coarse)").matches;
+}
+function softFocus(node, opt) {
+  if (!node) return false;
+  if (canAutoFocus()) { node.focus(opt); return true; }
+  try { node.scrollIntoView({ block: "nearest" }); } catch {}
+  return false;
+}
 async function copyText(text, input = null) {
   if (navigator.clipboard?.writeText && window.isSecureContext) {
     try { await navigator.clipboard.writeText(text); return true; } catch {}
@@ -176,6 +187,7 @@ async function copyText(text, input = null) {
   const box = input || Object.assign(document.createElement("textarea"), { value: text });
   if (!input) {
     box.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;";
+    box.readOnly = true; // 只读：选中复制时触屏不弹键盘
     (rootEl || document.body).append(box);
   }
   let ok = false;
@@ -307,8 +319,8 @@ function sheet(opt) {
     opt.onMount?.(wrap);
     if (opt.guardDirty) snap0 = snap();
     const first = wrap.querySelector("input:not([type=checkbox]):not([type=radio]), textarea");
-    // focusInput：触屏上也直接把光标放进输入框（弹出键盘），用于点了就要打字的搜索窗
-    if (first && !opt.noFocus && (opt.focusInput || matchMedia("(pointer:fine)").matches)) first.focus();
+    // 2.12.27 focusInput 也不再在触屏上弹键盘（硬性要求）：只有精确指针才把光标放进第一个框
+    if (first && !opt.noFocus && canAutoFocus() && (opt.focusInput || matchMedia("(pointer:fine)").matches)) first.focus();
     else wrap.querySelector(".pa-sheet")?.focus({ preventScroll: true });
     if (docEl.scrollTop !== docY) docEl.scrollTop = docY;
   });
@@ -334,9 +346,11 @@ function inlineEdit(target, value, { placeholder = "", selectAll = true, wrap = 
     target.append(input);
     target.classList.add("pa-inline-editing");
     let finished = false;
+    let offTap = null;
     const finish = (v) => {
       if (finished) return;
       finished = true;
+      if (offTap) document.removeEventListener("pointerdown", offTap, true);
       target.classList.remove("pa-inline-editing");
       target.innerHTML = old;
       resolve(v && v !== value ? v : null);
@@ -348,7 +362,12 @@ function inlineEdit(target, value, { placeholder = "", selectAll = true, wrap = 
     input.addEventListener("blur", () => finish(input.value.trim()));
     for (const t of ["click", "pointerdown"]) input.addEventListener(t, (e) => e.stopPropagation());
     setTimeout(() => {
-      input.focus();
+      if (!softFocus(input)) {
+        // 触屏没聚焦就不会有 blur：点到框外面时按「没改」收起
+        offTap = (e) => { if (!target.contains(e.target) && document.activeElement !== input) finish(null); };
+        document.addEventListener("pointerdown", offTap, true);
+        return;
+      }
       if (selectAll) input.select();
       else input.setSelectionRange(input.value.length, input.value.length);
     }, 40);
@@ -367,9 +386,15 @@ function placePop(wrap, anchor, popWidth = false) {
   const host = (rootEl || document.body).getBoundingClientRect();
   const a = anchor.getBoundingClientRect();
   const gap = 6, edge = 8;
-  const w = Math.min(box.offsetWidth, host.width - edge * 2);
+  let w = Math.min(box.offsetWidth, host.width - edge * 2);
   const leftSide = (a.left + a.right) / 2 - host.left < host.width / 2;
-  const left = Math.min(Math.max(leftSide ? a.left - host.left : a.right - host.left - w, edge), host.width - w - edge);
+  let left = Math.min(Math.max(leftSide ? a.left - host.left : a.right - host.left - w, edge), host.width - w - edge);
+  // 2.12.27 手机上：右半边按钮弹出的菜单一律贴内容区右缘（不再随按钮位置各停一处）；
+  // 比屏宽八成还宽的直接铺满内容区，左右留白一样
+  if (host.width < 600 && !popWidth) {
+    if (w >= host.width * .8) { w = host.width - edge * 2; box.style.width = box.style.maxWidth = w + "px"; left = edge; }
+    else if (!leftSide) left = host.width - edge - w;
+  }
   box.style.left = left + "px";
   const below = host.bottom - a.bottom - gap - edge;
   const above = a.top - host.top - gap - edge;
@@ -382,7 +407,9 @@ function placePop(wrap, anchor, popWidth = false) {
     box.style.bottom = host.bottom - a.top + gap + "px";
     box.style.maxHeight = above + "px";
   }
-  box.style.transformOrigin = `${leftSide ? "left" : "right"} ${down ? "top" : "bottom"}`;
+  // 从按钮所在的位置长出来
+  const ox = Math.min(Math.max((a.left + a.right) / 2 - host.left - left, 12), w - 12);
+  box.style.transformOrigin = `${Math.round(ox)}px ${down ? "top" : "bottom"}`;
   box.style.setProperty("--pa-pop-dy", down ? "-6px" : "6px");
 }
 async function confirmBox(title, text, okLabel = "确定", danger = false, cancelLabel = "取消") {
@@ -455,10 +482,7 @@ async function promptBox(title, value = "", placeholder = "") {
       i.addEventListener("keydown", (e) => {
         if (e.key === "Enter" && !imeEnter(e)) w.querySelector(".pa-btn-primary").click();
       });
-      setTimeout(() => {
-        i.focus();
-        i.select();
-      }, 60);
+      setTimeout(() => { if (softFocus(i)) i.select(); }, 60);
     }
   });
 }

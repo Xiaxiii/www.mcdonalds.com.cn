@@ -980,9 +980,9 @@ function mountBooks(page) {
       const open = act === "search" && qbox.hidden;
       qbox.hidden = !open;
       detail.querySelector("[data-e=search]").setAttribute("aria-expanded", String(open));
-      if (open) return q.focus();
+      if (open) return softFocus(q);
       if (q.value || st.equery) { q.value = ""; st.equery = ""; paintEntries(); }
-      detail.querySelector("[data-e=search]").focus({ preventScroll: true });
+      softFocus(detail.querySelector("[data-e=search]"), { preventScroll: true });
       return;
     }
     if (act === "new") return newEntry();
@@ -1038,7 +1038,7 @@ function mountBooks(page) {
       if (r.hidden) {
         search.value = "";
         if (st.query) { st.query = ""; render(); }
-      } else search.focus();
+      } else softFocus(search);
       return;
     }
     if (b === "char") {

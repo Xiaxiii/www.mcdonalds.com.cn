@@ -228,7 +228,7 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
     // 新建分类：名字就在工具条里填
     const makeCat = () => {
       const name = newInput.value.trim();
-      if (!name) return newInput.focus();
+      if (!name) return softFocus(newInput);
       if (!site.modelCats) site.modelCats = [];
       const c = { id: uid(), name, models: all.filter((m) => sel.has(m)) };
       site.modelCats.push(c);
@@ -268,7 +268,7 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
       if (!sel.size) return toast("先勾选模型", "info");
       if (act === "newcat") {
         newBox.hidden = false;
-        newInput.focus();
+        softFocus(newInput);
         return;
       }
       if (act === "addto") {
@@ -1218,7 +1218,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
           }
           if (v.source === "custom" && v.uid && !v.token && !s.acct && !v.acctOff) {
             toast("请粘贴系统访问令牌，或清空用户 ID", "warning");
-            w.querySelector("[data-f=token]")?.focus();
+            softFocus(w.querySelector("[data-f=token]"));
             return false;
           }
           if (v.bal && !balParseAmount(v.bal)) {

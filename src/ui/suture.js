@@ -140,6 +140,7 @@ function mountSuture(page, app) {
     sutureEl.classList.toggle("pa-sw", sw);
     sutureEl.dataset.sw = side;
     swbar.hidden = !sw;
+    swbar.dataset.side = side;
     swbar.querySelectorAll("[data-sw]").forEach((b) => {
       const on = b.dataset.sw === side;
       b.classList.toggle("on", on);
@@ -147,8 +148,15 @@ function mountSuture(page, app) {
     });
   }
   function setSide(v) {
+    const was = side;
     side = v;
     paintLayout();
+    // 2.12.27 从 ⇄ 到：新的一栏从点的那一侧滑入
+    if (was !== v && layout() === "switch") {
+      const pane = (v === "src" ? srcList : dstList).closest(".pa-src, .pa-dst") || (v === "src" ? srcList : dstList);
+      pane.style.setProperty("--pa-sec-dx", v === "dst" ? "14px" : "-14px");
+      replay(pane, "pa-swenter", 320);
+    }
   }
   swbar.addEventListener("click", (e) => {
     const b = e.target.closest("[data-sw]");
@@ -428,7 +436,7 @@ function mountSuture(page, app) {
   }
   srcList.addEventListener("click", async (e) => {
     const qa = e.target.closest("[data-act=qedit],[data-act=qclear],[data-act=qbody]")?.dataset.act;
-    if (qa === "qedit") return qRow("src").querySelector("input").focus();
+    if (qa === "qedit") return softFocus(qRow("src").querySelector("input"));
     if (qa === "qclear") { setQuery("src", ""); return saveSettings(); }
     if (qa === "qbody") { st.srcBody = !st.srcBody; return renderSrc(); }
     const kind = srcList.dataset.kind;
@@ -659,7 +667,7 @@ function mountSuture(page, app) {
   }
   dstList.addEventListener("click", (e) => {
     const qa = e.target.closest("[data-act=qedit],[data-act=qclear],[data-act=qbody]")?.dataset.act;
-    if (qa === "qedit") return qRow("dst").querySelector("input").focus();
+    if (qa === "qedit") return softFocus(qRow("dst").querySelector("input"));
     if (qa === "qclear") { setQuery("dst", ""); return saveSettings(); }
     if (qa === "qbody") { st.dstBody = !st.dstBody; return renderDst(); }
     if (st.dstType === "world") {
@@ -779,7 +787,7 @@ function mountSuture(page, app) {
     if (!qRow(side).hidden) return closeSearch(side);
     qOpen[side] = true;
     paintQBtns();
-    qRow(side).querySelector("input").focus();
+    softFocus(qRow(side).querySelector("input"));
   }
   function searchSrc() { if (st.srcType !== "paste") return searchBox("src"); }
   function searchDst() { return searchBox("dst"); }
@@ -1500,7 +1508,7 @@ function mountSuture(page, app) {
     body.addEventListener("pa-enable-change", () => paintHookBar());
     grpSel?.addEventListener("change", () => {
       grpName.hidden = grpSel.value !== "new";
-      if (!grpName.hidden) grpName.focus();
+      if (!grpName.hidden) softFocus(grpName);
       paintSum();
     });
     grpName?.addEventListener("input", paintSum);
@@ -1565,8 +1573,7 @@ function mountSuture(page, app) {
         if (grpSel?.value === "new" && !grpName.value.trim()) {
           const det = grpName.closest(".pa-acc[data-acc]");
           if (det && !det.classList.contains("open")) accSet(det, true, body.querySelector("[data-g=more]"));
-          grpName.focus();
-          requestAnimationFrame(() => grpName.focus());
+          if (softFocus(grpName)) requestAnimationFrame(() => grpName.focus());
           toast("请填写新分组名称");
           return false;
         }

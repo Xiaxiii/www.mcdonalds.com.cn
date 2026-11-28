@@ -107,7 +107,7 @@ function regexEditForm(rule) {
     if (findErr) errs.push(q("find"));
     setErr("find", findErr);
     setErr("place", v.placement.length ? "" : (errs.push(body.querySelector("[data-place]")), "至少选一处，不然这条正则不会运行"));
-    errs[0]?.focus();
+    softFocus(errs[0]);
     return !errs.length;
   };
   return { body, read, validate };
@@ -549,7 +549,7 @@ function mountRegexPage(page) {
     if (r.hidden) {
       search.value = "";
       if (st.query) { st.query = ""; render(); }
-    } else search.focus();
+    } else softFocus(search);
   });
   onSearchInput(search, () => { st.query = search.value; render(); });
   const off = onDraftChange((name, kind) => {

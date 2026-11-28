@@ -86,7 +86,7 @@ async function editEntrySheet(p, { marker = false, promptOnly = false, hint = ""
     title, body: f.body, wide: true, noFocus: true, guardDirty: true,
     onMount: (w) => {
       if (!marker) w.querySelector(".pa-sheet").classList.add("pa-sheet-edit");
-      if (focusName) setTimeout(() => { const n = w.querySelector("[data-f=name]"); n?.focus(); n?.select(); }, 60);
+      if (focusName) setTimeout(() => { const n = w.querySelector("[data-f=name]"); if (softFocus(n)) n.select(); }, 60);
     },
     actions: [
       ...onDelete ? [{ label: "删除", kind: "danger-soft", value: "delete", validate: async () => !!await onDelete() }] : [],
@@ -572,7 +572,7 @@ function mountOrganize(page) {
           render();
         }
       }
-      if (!row.hidden) search.focus();
+      if (!row.hidden) softFocus(search);
       return;
     }
     if (t === "add") {

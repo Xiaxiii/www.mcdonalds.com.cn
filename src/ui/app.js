@@ -81,6 +81,7 @@ function buildRoot() {
                 ${NAV.filter((x) => x[2] !== "tool").map(navBtn).join("")}
                 <span class="pa-navgl">工具</span>
                 ${NAV.filter((x) => x[2] === "tool").map(navBtn).join("")}
+                <i class="pa-tabs-ink" aria-hidden="true"></i>
             </nav>
             <header class="pa-top">
                 <div class="pa-head-t"><small class="pa-kicker"><span class="pa-appname">${esc(appName())}</span><span class="pa-by">by EC</span></small><h2 class="pa-title"></h2></div>
@@ -172,6 +173,13 @@ function buildRoot() {
     // 2.12.19 主动点页签换页：内容区轻轻浮入（160ms）；首屏、状态小刷新不播
     if (current !== was) replay(rootEl2.querySelector(`.pa-page[data-page="${PAGE_EL[current] || current}"]`), "pa-subenter", 200);
   });
+  // 2.12.27 底部导航的选中块：宽度变化时跟着重新落位（不播动画）
+  if (typeof ResizeObserver === "function") {
+    const nav = rootEl2.querySelector(".pa-tabs");
+    const navObs = new ResizeObserver(() => placeTabsInk(false));
+    navObs.observe(nav);
+    cleanups.push(() => navObs.disconnect());
+  }
   // 页签墨线：字号、宽度变化时跟着重新落位
   if (typeof ResizeObserver === "function") {
     const sn = rootEl2.querySelector(".pa-subnav");
@@ -301,6 +309,7 @@ function show(key, sub) {
   const k = resolvePage(key, sub);
   const sec = SECTION_OF[k];
   const wasVisible = !rootEl2.hidden && (PAGE_EL[current] || current) === (PAGE_EL[k] || k) && rootEl2.dataset.paShown === "1";
+  const prevSec = rootEl2.dataset.paSec || "";
   current = k;
   if (k !== "organize") rootEl2.classList.remove("pa-selecting");
   if (sec === "check") lastCheckPage = k;
@@ -315,6 +324,7 @@ function show(key, sub) {
     if (on) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   });
+  placeTabsInk(rootEl2.dataset.paShown === "1");
   const subnav = rootEl2.querySelector(".pa-subnav");
   const subs = SUBNAV[sec];
   subnav.hidden = !subs;
@@ -349,6 +359,12 @@ function show(key, sub) {
     p.hidden = p.dataset.page !== pk;
   });
   if (wasVisible && nextPage && prevKey !== k) replay(nextPage, "pa-subenter", 230);
+  // 2.12.27 换主栏目：新内容从点的方向滑入（往右边的栏目点，内容从右边进来）
+  else if (!wasVisible && nextPage && rootEl2.dataset.paShown === "1" && prevSec && prevSec !== sec) {
+    const order = NAV.map((x) => x[0]);
+    nextPage.style.setProperty("--pa-sec-dx", order.indexOf(sec) < order.indexOf(prevSec) ? "-14px" : "14px");
+    replay(nextPage, "pa-secenter", 320);
+  }
   try {
     const subLabel = SUBNAV[sec]?.find(([x]) => x === k)?.[1];
     jankTime(`显示页面：${sec === "more" ? subLabel : PAGE_TITLE[k] + (subLabel ? " · " + subLabel : "")}`, () => pages[pk].render(k, !wasVisible));
@@ -357,6 +373,25 @@ function show(key, sub) {
     toast("出错：" + e.message, "error");
   }
   updateSavebar();
+}
+// 2.12.27 底部导航（手机、平板）的选中块：一块底色在栏目之间滑动。前沿先到、后沿跟上，
+// 移动途中块被拉长、略微压扁，到位后收回原样（参考 gooey nav 的手感，不回弹）
+function placeTabsInk(animate = true) {
+  const nav = rootEl2?.querySelector(".pa-tabs");
+  const ink = nav?.querySelector(".pa-tabs-ink");
+  const on = nav?.querySelector('[data-nav][aria-current="page"]');
+  if (!ink || !on || !on.offsetWidth || !nav.offsetWidth) return;
+  const l = on.offsetLeft, r = nav.clientWidth - (on.offsetLeft + on.offsetWidth);
+  const prevL = parseFloat(nav.style.getPropertyValue("--pa-ink-l"));
+  const move = animate && nav.classList.contains("pa-ink-on") && Number.isFinite(prevL) && Math.abs(prevL - l) > 1;
+  if (!move) nav.classList.remove("pa-ink-on");
+  nav.dataset.inkDir = Number.isFinite(prevL) && l < prevL ? "l" : "r";
+  nav.style.setProperty("--pa-ink-l", l + "px");
+  nav.style.setProperty("--pa-ink-r", r + "px");
+  nav.style.setProperty("--pa-ink-t", on.offsetTop + "px");
+  nav.style.setProperty("--pa-ink-h", on.offsetHeight + "px");
+  if (move) replay(ink, "pa-ink-squash", 420);
+  else { void ink.offsetWidth; nav.classList.add("pa-ink-on"); }
 }
 // 2.12.19 二级页签底部 2px 墨线：挂载首帧直接落位，之后换页签时滑过去（transform + width）
 function placeSubnavInk(sn, animate = true) {
@@ -398,8 +433,11 @@ function open(tab, sub) {
   document.documentElement.classList.add("mcd-open");
   document.getElementById("mcd-ball")?.setAttribute("hidden", "");
   rootEl2.dataset.paShown = "";
+  const shell = rootEl2.querySelector(".pa-shell");
+  shell.classList.remove("pa-shell-out");
   show(tab || current, sub);
   rootEl2.dataset.paShown = "1";
+  replay(shell, "pa-shell-in", 360);
   pushBackState();
   setTimeout(flushAsks, 0);
 }
@@ -537,6 +575,15 @@ async function close({ fromBack = false } = {}) {
   }
   endDraftBatches();
   pages.suture?.clearQuery?.();
+  // 2.12.27 关面板：先淡出、略往下沉（160ms），再隐藏；减少动态效果时直接隐藏
+  const shell = rootEl2.querySelector(".pa-shell");
+  if (!rootEl2.hidden && !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
+    shell.classList.remove("pa-shell-in");
+    shell.classList.add("pa-shell-out");
+    await new Promise((r) => setTimeout(r, 160));
+    if (!shell.classList.contains("pa-shell-out")) return; // 淡出途中又被打开了
+  }
+  shell.classList.remove("pa-shell-out");
   rootEl2.hidden = true;
   document.documentElement.classList.remove("mcd-open");
   document.getElementById("mcd-ball")?.removeAttribute("hidden");
@@ -690,8 +737,7 @@ function addSettingsEntry() {
         if (ev.key === "Enter" && !imeEnter(ev)) { ev.preventDefault(); act("rename-ok", null); }
         if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); act("rename-cancel", null); }
       });
-      input.focus();
-      input.select();
+      if (softFocus(input)) input.select();
       return;
     }
     if (a === "rename-ok" || a === "rename-cancel") {

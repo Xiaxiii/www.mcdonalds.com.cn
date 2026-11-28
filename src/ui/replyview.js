@@ -145,7 +145,7 @@ function replyForm(name, { onSaved } = {}) {
     if (fieldError(e.field, e.message)) {
       const input = body.querySelector(`[data-r="${e.field}"]`);
       scrollToView(input);
-      input.focus({ preventScroll: true });
+      softFocus(input, { preventScroll: true });
     } else target.innerHTML = `<p class="pa-warn">${esc(e.message)}</p>`;
   };
   body.addEventListener("input", (e) => { if (e.target.dataset?.r) fieldError(e.target.dataset.r, ""); });

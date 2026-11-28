@@ -173,7 +173,7 @@ async function varHookDialog(d, id, { cotId = null } = {}) {
     const bad = plan.mode === "own" && !st.v ? "填写变量名" : plan.clash ? `变量「${plan.varName}」在预设中已有其他用途，请换一个名称` : "";
     verr.textContent = bad;
     verr.hidden = !bad;
-    if (bad) vIn.focus();
+    if (bad) softFocus(vIn);
     return !bad;
   };
   const ok = await sheet({ title: `将「${p.name}」用变量接入思维链`, place: "center", body, wide: true, noFocus: true, guardDirty: true, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: check }] });
