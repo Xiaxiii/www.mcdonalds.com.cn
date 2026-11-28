@@ -831,6 +831,14 @@ async function backupList(preset) {
 async function backupGet(id) {
   return tx("backups", "readonly", (s) => s.get(id));
 }
+// 2.13.0 备份可起名（最多 60 字，留空恢复显示原因）。写不进去时抛错，由调用方提示
+async function backupRename(id, customName) {
+  const b = await backupGet(id);
+  if (!b) throw new Error("这份备份已不在");
+  b.customName = String(customName || "").trim().slice(0, 60);
+  await tx("backups", "readwrite", (s) => s.put(b));
+  return b;
+}
 async function assetPut(key, blob) {
   await tx("assets", "readwrite", (s) => s.put(blob, key));
 }

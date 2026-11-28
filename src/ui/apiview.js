@@ -85,7 +85,7 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
   let editing = null;
   const sel = new Set();
   const body = el(`<div class="pa-mpick" style="${LIST_STYLE}">${viewSeg(views)}
-      <div class="pa-mfind" style="${BOX_STYLE}"><input class="pa-input" style="${FIELD_STYLE}" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="搜索，或输入模型名称" autocapitalize="off" autocomplete="off">${site ? '<button type="button" class="pa-swpill pa-edit-pill pa-selbtn">多选</button>' : ""}</div>
+      <div class="pa-mfind pa-mfind-ghost"><div class="pa-mfind-box"><svg class="pa-mfind-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-mfind-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="搜索或输入模型名" autocapitalize="off" autocomplete="off"></div>${site ? '<button type="button" class="pa-swpill pa-edit-pill pa-selbtn">多选</button>' : ""}</div>
       <div class="pa-mseltools" hidden><span class="pa-selcnt"></span><button type="button" class="pa-link pa-selall"></button><button type="button" class="pa-link pa-selnone">清空</button><span class="pa-selacts"></span>
         <div class="pa-newcat" hidden><input class="pa-input" placeholder="分类名，如 Gemini 逆向、0.07/次" maxlength="60" aria-label="新分类名"><button type="button" class="pa-swpill pa-edit-pill" data-act="newcancel">取消</button><button type="button" class="pa-swpill" data-act="newok">确定</button></div></div>
       ${!multi && cur && list.length && !allSet.has(cur) ? `<p class="pa-hint pa-mcur-miss">当前模型「${esc(cur)}」不在此站点的列表中</p>` : ""}
@@ -1366,7 +1366,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   // 选文件的输入框常驻在站点区里，菜单关掉也不打断系统的选文件窗口
   async function sitesMore(anchor) {
     const n = n0();
-    const body = el(`<div class="pa-pick pa-sitesmore">${n ? '<button type="button" class="pa-pick-item" data-a="sitesedit"><span class="pa-pick-label">排序与删除</span><small>拖动调整顺序或移除站点</small></button>' : ""}<div class="pa-pick-pair"><button type="button" class="pa-pick-item" data-a="importsites" title="从 JSON 文件导入站点和密钥"><span class="pa-pick-label">导入</span></button><button type="button" class="pa-pick-item" data-a="exportsites"${n ? "" : " disabled"} title="存成 JSON 文件"><span class="pa-pick-label">导出</span></button></div></div>`);
+    const body = el(`<div class="pa-pick pa-sitesmore pa-sitesmore-v2">${n ? '<button type="button" class="pa-pick-item pa-sm-main" data-a="sitesedit"><svg class="pa-sm-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h12M3 18h6"/></svg><span class="pa-sm-txt"><span class="pa-pick-label">排序与删除</span><small>拖动调整顺序或移除站点</small></span></button><div class="pa-sm-sep" aria-hidden="true"></div>' : ""}<div class="pa-sm-pair"><button type="button" class="pa-sm-pill" data-a="importsites" title="从 JSON 文件导入站点和密钥"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>导入</span></button><button type="button" class="pa-sm-pill" data-a="exportsites"${n ? "" : " disabled"} title="存成 JSON 文件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>导出</span></button></div></div>`);
     let pick = null;
     await sheet({ title: "站点", body, place: "pop", anchor, actions: [], onMount: (w) => {
       body.addEventListener("click", (e) => {

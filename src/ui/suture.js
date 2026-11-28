@@ -105,7 +105,7 @@ function mountSuture(page, app) {
                 <button class="pa-icon-btn pa-qbtn" data-st="srcsearch" aria-label="搜索来源条目" title="搜索条目">${ICON.search}</button>
                 <button class="pa-icon-btn pa-src-menu" data-st="srcmenu" aria-label="更多操作" title="更多操作">${ICON.more}</button>
             </div>
-            <div class="pa-findrow pa-qrow" data-qside="src" style="${BOX_STYLE.replace("padding:0!important;", "")}" hidden><input class="pa-input pa-find" style="${FIELD_STYLE}" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜名称、分组名、标签或正文" aria-label="搜索来源条目"><button type="button" class="pa-icon-btn pa-qx" data-qx="src" aria-label="关闭搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+            <div class="pa-findrow pa-qrow pa-morph-q" data-qside="src" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜索来源条目名称或关键字" aria-label="搜索来源条目"><button type="button" class="pa-morph-clr" data-qclr="src" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-qx="src">取消</button></div>
             <div class="pa-scroll pa-src-list"></div>
         </div>
         <div class="pa-splitter" role="separator" tabindex="0" aria-label="拖动调整两栏大小" title="拖动调整大小"><span></span></div>
@@ -114,9 +114,10 @@ function mountSuture(page, app) {
                 <button class="pa-typebtn" data-st="dsttype" type="button" aria-label="目标类型"><span>预设</span><i aria-hidden="true">▾</i></button>
                 <div class="pa-dst-picker"></div>
                 <div class="pa-dst-wbslot" hidden></div>
+                <button class="pa-icon-btn" data-st="newgroup" aria-label="新建分组" title="新建分组">${ICON.plus}</button>
                 <button class="pa-icon-btn pa-qbtn" data-st="dstsearch" aria-label="搜索目标条目" title="搜索条目">${ICON.search}</button>
             </div>
-            <div class="pa-findrow pa-qrow" data-qside="dst" style="${BOX_STYLE.replace("padding:0!important;", "")}" hidden><input class="pa-input pa-find" style="${FIELD_STYLE}" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜名称、分组名、标签或正文" aria-label="搜索目标条目"><button type="button" class="pa-icon-btn pa-qx" data-qx="dst" aria-label="关闭搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+            <div class="pa-findrow pa-qrow pa-morph-q" data-qside="dst" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜索目标条目名称或关键字" aria-label="搜索目标条目"><button type="button" class="pa-morph-clr" data-qclr="dst" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-qx="dst">取消</button></div>
             <div class="pa-scroll pa-dst-list"></div>
         </div>
     </div>
@@ -658,7 +659,8 @@ function mountSuture(page, app) {
     st.dstCollapsed = collapsedFrom(d, openSetFor(st.dstFoldKey));
     const top = dstList.scrollTop;
     dstList.classList.add("pa-placing");
-    dstList.innerHTML = qBar("dst") + (st.newName || qOf("dst") ? "" : '<button class="pa-slot pa-slot-new" data-st="newgroup">＋ 新建分组…</button>') + renderList(d, { mode: "target", place: true, inside: !st.newName, collapsed: st.dstCollapsed, marker: st.newName ? null : st.marker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
+    const dstQuick = st.newName || qOf("dst") ? "" : `<div class="pa-dst-quick pa-dst-quick-1"><button type="button" class="pa-dst-chip${st.marker?.at === "top" ? " on" : ""}" data-act="top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg><span>放到最前</span></button></div>`;
+    dstList.innerHTML = qBar("dst") + dstQuick + renderList(d, { mode: "target", place: true, inside: !st.newName, collapsed: st.dstCollapsed, marker: st.newName ? null : st.marker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
     bar.hidden = !!st.newName;
     ngbar.hidden = !st.newName;
     ngbar.querySelector(".pa-ng-n").textContent = st.newName ? `新分组「${st.newName}」的位置` : "";
@@ -762,9 +764,13 @@ function mountSuture(page, app) {
     for (const side of ["src", "dst"]) {
       const q = qOf(side), row = qRow(side), inp = row.querySelector("input");
       const off = side === "src" && (st.srcType === "paste" || regexSource());
-      row.hidden = off || !(q || qOpen[side]);
+      const open = !off && !!(q || qOpen[side]);
+      row.hidden = !open;
+      row.parentElement?.classList.toggle("pa-pane-q-active", open);
       if (document.activeElement !== inp && inp.value.trim() !== q) inp.value = q;
-      page.querySelector(`[data-st="${side}search"]`).classList.toggle("on", !row.hidden);
+      const clr = row.querySelector(`[data-qclr="${side}"]`);
+      if (clr) clr.hidden = !inp.value;
+      page.querySelector(`[data-st="${side}search"]`).classList.toggle("on", open);
     }
   }
   function setQuery(side, v) {
@@ -777,6 +783,7 @@ function mountSuture(page, app) {
     onSearchInput(inp, () => setQuery(side, inp.value.trim()));
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter" && !imeEnter(e)) { e.preventDefault(); inp.blur(); } });
     qRow(side).querySelector(".pa-qx").addEventListener("click", () => closeSearch(side));
+    qRow(side).querySelector(`[data-qclr="${side}"]`)?.addEventListener("click", () => { const i = qRow(side).querySelector("input"); i.value = ""; setQuery(side, ""); softFocus(i); });
   }
   function closeSearch(side) {
     qOpen[side] = false;
@@ -1092,7 +1099,7 @@ function mountSuture(page, app) {
     if (a === "picked") return pickedSheet();
     if (a === "srcsearch") return searchSrc();
     if (a === "dstsearch") return searchDst();
-    if (a === "srctype") return setSrcType(await pickName({ title: "从哪里缝", current: st.srcType, search: false, items: SRC_TYPES.map(([k, l]) => ({ value: k, label: l, sub: { file: "预设、世界书或正则文件" }[k] || "" })) }));
+    if (a === "srctype") return setSrcType(await pickName({ title: "从哪里缝", current: st.srcType, search: false, items: SRC_TYPES.map(([k, l]) => ({ value: k, label: l, sub: { file: "预设、世界书或正则" }[k] || "" })) }));
     if (a === "dsttype") return setDstType(await pickName({ title: "缝到哪里", current: st.dstType, search: false, items: [{ value: "preset", label: "预设" }, { value: "world", label: "世界书" }] }));
     if (a === "srcmenu") {
       // 2.6.1 缝合正则移到来源类型「正则」；预设文件里的正则从这里缝
@@ -1253,12 +1260,12 @@ function mountSuture(page, app) {
       return acc;
     }, []));
     const grpDefault = groupKeys.length ? "keep" : "none";
+    const grpOpts = [...(groupKeys.length ? [["keep", `保留原分组`]] : []), ["none", "不分组"], ["new", "放入新分组"]];
     const grpRow = gid || !single || spec ? "" : `<div class="pa-tc-field pa-grp-row"><span class="pa-tc-k">归入分组</span>
-                <select class="pa-select pa-select-s" data-g="grp">
-                    ${groupKeys.length ? `<option value="keep">保留原分组（${esc(groupKeys.map((g) => g.name).join("、"))}）</option>` : ""}
-                    <option value="none" ${grpDefault === "none" ? "selected" : ""}>不分组</option>
-                    <option value="new">放入新分组</option>
-                </select>
+                <input type="hidden" data-g="grp" value="${grpDefault}">
+                <div class="pa-seg pa-seg-s pa-grp-seg" role="radiogroup" aria-label="归入分组">
+                    ${grpOpts.map(([val, lbl]) => `<button type="button" role="radio" class="${val === grpDefault ? "on" : ""}" aria-checked="${val === grpDefault}" data-grp-opt="${val}">${esc(lbl)}</button>`).join("")}
+                </div>
                 <input class="pa-input pa-input-s" data-g="gname" placeholder="新分组名称" hidden></div>`;
     const fromLabel = (it) => {
       const f = String(it.src.from || "").replace(/^世界书\s*/, "");

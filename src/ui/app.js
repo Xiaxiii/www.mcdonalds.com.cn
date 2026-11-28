@@ -376,22 +376,78 @@ function show(key, sub) {
 }
 // 2.12.27 底部导航（手机、平板）的选中块：一块底色在栏目之间滑动。前沿先到、后沿跟上，
 // 移动途中块被拉长、略微压扁，到位后收回原样（参考 gooey nav 的手感，不回弹）
+function bindTabsDrag(nav) {
+  if (!nav || nav._dragBound) return;
+  nav._dragBound = true;
+  let ds = null;
+  const mobileBtns = () => [...nav.querySelectorAll('[data-nav].pa-nav-work, [data-nav].pa-nav-phone')].filter((b) => b.offsetWidth > 0);
+  nav.addEventListener("pointerdown", (e) => {
+    if (window.innerWidth >= 1000) return;
+    const btns = mobileBtns();
+    if (btns.length < 2) return;
+    ds = { rect: nav.getBoundingClientRect(), x: e.clientX, moved: false, btns };
+  });
+  nav.addEventListener("pointermove", (e) => {
+    if (!ds) return;
+    if (!ds.moved && Math.abs(e.clientX - ds.x) > 10) {
+      ds.moved = true;
+      nav.classList.add("pa-ink-drag");
+      try { nav.setPointerCapture(e.pointerId); } catch {}
+    }
+    if (!ds.moved) return;
+    const ink = nav.querySelector(".pa-tabs-ink");
+    const pad = 5, inner = Math.max(1, ds.rect.width - pad * 2), bw = inner / ds.btns.length;
+    const x = Math.max(0, Math.min(inner - bw, e.clientX - ds.rect.left - pad - bw / 2));
+    if (ink) {
+      ink.style.width = bw + "px";
+      ink.style.transform = `translate3d(${x}px, 0, 0) scaleX(1.12) scaleY(0.89)`;
+    }
+  });
+  const endDrag = (e) => {
+    if (!ds) return;
+    const { moved, rect, btns } = ds;
+    ds = null;
+    nav.classList.remove("pa-ink-drag");
+    if (!moved) return;
+    const pad = 5, inner = Math.max(1, rect.width - pad * 2);
+    const rel = Math.max(0, Math.min(0.999, (e.clientX - rect.left - pad) / inner));
+    const idx = Math.floor(rel * btns.length);
+    const target = btns[idx]?.dataset.nav;
+    if (target) showPage(target);
+    else placeTabsInk(false);
+  };
+  nav.addEventListener("pointerup", endDrag);
+  nav.addEventListener("pointercancel", endDrag);
+}
 function placeTabsInk(animate = true) {
   const nav = rootEl2?.querySelector(".pa-tabs");
   const ink = nav?.querySelector(".pa-tabs-ink");
   const on = nav?.querySelector('[data-nav][aria-current="page"]');
   if (!ink || !on || !on.offsetWidth || !nav.offsetWidth) return;
-  const l = on.offsetLeft, r = nav.clientWidth - (on.offsetLeft + on.offsetWidth);
-  const prevL = parseFloat(nav.style.getPropertyValue("--pa-ink-l"));
-  const move = animate && nav.classList.contains("pa-ink-on") && Number.isFinite(prevL) && Math.abs(prevL - l) > 1;
-  if (!move) nav.classList.remove("pa-ink-on");
-  nav.dataset.inkDir = Number.isFinite(prevL) && l < prevL ? "l" : "r";
-  nav.style.setProperty("--pa-ink-l", l + "px");
-  nav.style.setProperty("--pa-ink-r", r + "px");
-  nav.style.setProperty("--pa-ink-t", on.offsetTop + "px");
-  nav.style.setProperty("--pa-ink-h", on.offsetHeight + "px");
-  if (move) replay(ink, "pa-ink-squash", 420);
-  else { void ink.offsetWidth; nav.classList.add("pa-ink-on"); }
+  bindTabsDrag(nav);
+  const x = on.offsetLeft - 5, w = on.offsetWidth, h = on.offsetHeight;
+  const prevX = Number(nav.dataset.inkX);
+  const move = animate && !reducedMotion() && nav.classList.contains("pa-ink-on") && Number.isFinite(prevX) && Math.abs(prevX - x) > 1;
+  nav.dataset.inkX = String(x);
+  ink.style.width = w + "px";
+  ink.style.height = h + "px";
+  clearTimeout(nav._jellyT);
+  if (move) {
+    const mid = (prevX + x) / 2;
+    const sx = Math.min(1.36, 1 + Math.abs(x - prevX) / Math.max(1, w * 4));
+    ink.style.transition = "transform 120ms cubic-bezier(0.2, 0, 0.2, 1)";
+    ink.style.transform = `translate3d(${mid}px, 0, 0) scaleX(${sx.toFixed(3)}) scaleY(0.87)`;
+    nav._jellyT = setTimeout(() => {
+      ink.style.transition = "transform 340ms cubic-bezier(0.22, 1.15, 0.36, 1)";
+      ink.style.transform = `translate3d(${x}px, 0, 0) scaleX(1) scaleY(1)`;
+    }, 105);
+  } else {
+    ink.style.transition = "none";
+    ink.style.transform = `translate3d(${x}px, 0, 0) scaleX(1) scaleY(1)`;
+    void ink.offsetWidth;
+    ink.style.transition = "";
+    nav.classList.add("pa-ink-on");
+  }
 }
 // 2.12.19 二级页签底部 2px 墨线：挂载首帧直接落位，之后换页签时滑过去（transform + width）
 function placeSubnavInk(sn, animate = true) {
@@ -1172,13 +1228,59 @@ async function backupsSheet(key, { onChange } = {}) {
   const what = wb ? `世界书「${wb}」` : `「${key}」`;
   if (!list.length) return toast(backupOn() ? `${what}暂无备份` : "自动备份已关闭，可在「清理 → 本地备份」开启");
   const stamp = (t) => new Date(t).toISOString().slice(0, 16).replace(/[-:T]/g, "");
+  let editingId = null;
   const body = el(`<div>
-      <p class="pa-hint">共 ${list.length} 份。${backupOn() ? (wb ? "每次修改这本书前自动备份一次。" : "每批修改前自动备份一次。") : "自动备份已关闭。"}备份只存在本浏览器，换设备或清除数据后丢失，重要版本请下载。</p>
-      <div class="pa-clist pa-bklist">${list.map((b) => `<div class="pa-crow pa-bkrow">
-        <span class="pa-crow-main"><b>${esc(new Date(b.time).toLocaleString())}</b>${b.reason ? `<span class="pa-crow-tags"><span class="pa-chip pa-chip-dim">${esc(b.reason)}</span></span>` : ""}</span>
-        <span class="pa-crow-btns"><button class="pa-btn pa-btn-s" data-bkx="dl" data-id="${b.id}">下载</button><button class="pa-btn pa-btn-s pa-btn-soft" data-bkx="restore" data-id="${b.id}">恢复</button></span>
-      </div>`).join("")}</div>
+      <p class="pa-hint">共 ${list.length} 份。${backupOn() ? (wb ? "每次修改这本书前自动备份一次。" : "每批修改前自动备份一次。") : "自动备份已关闭。"}备份只存在本浏览器，换设备或清除数据后丢失，重要版本请下载。点铅笔可给备份起名。</p>
+      <div class="pa-clist pa-bklist"></div>
     </div>`);
+  const listEl = body.querySelector(".pa-bklist");
+  const paintBk = () => {
+    listEl.innerHTML = list.map((b) => {
+      const title = b.customName || b.reason || "自动备份";
+      const timeStr = new Date(b.time).toLocaleString();
+      const sub = b.customName && b.reason ? `${timeStr} · ${b.reason}` : timeStr;
+      const isEd = editingId === b.id;
+      return `<div class="pa-crow pa-bkrow">
+        <span class="pa-crow-main">
+          <span class="pa-bk-headline">${isEd
+            ? `<input class="pa-input pa-bk-in" data-bk-in="${b.id}" value="${esc(b.customName || "")}" placeholder="${esc(b.reason || "备份名称")}" maxlength="60" aria-label="备份名称" data-esc-local>`
+            : `<b class="pa-bk-name">${esc(title)}</b><button type="button" class="pa-bk-edit" data-bkx="rename" data-id="${b.id}" aria-label="重命名备份" title="自定义命名"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`}</span>
+          <small class="pa-bk-time">${esc(sub)}</small>
+        </span>
+        <span class="pa-crow-btns"><button class="pa-btn pa-btn-s" data-bkx="dl" data-id="${b.id}">下载</button><button class="pa-btn pa-btn-s pa-btn-soft" data-bkx="restore" data-id="${b.id}">恢复</button></span>
+      </div>`;
+    }).join("");
+    if (editingId != null) {
+      const inp = listEl.querySelector(`[data-bk-in="${editingId}"]`);
+      if (inp) {
+        inp.focus(); inp.select();
+        let done = false;
+        const commit = async () => {
+          if (done) return;
+          done = true;
+          const val = inp.value.trim();
+          const item = list.find((x) => x.id === editingId);
+          editingId = null;
+          if (item && val !== (item.customName || "")) {
+            try {
+              await backupRename(item.id, val);
+              item.customName = val;
+            } catch (err) {
+              toast("改名没有保存：" + err.message, "error");
+            }
+          }
+          paintBk();
+          listEl.querySelector(`[data-bkx="rename"][data-id="${item?.id}"]`)?.focus({ preventScroll: true });
+        };
+        inp.addEventListener("blur", commit);
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" && !ev.isComposing) { ev.preventDefault(); inp.blur(); }
+          if (ev.key === "Escape") { ev.preventDefault(); done = true; const id = editingId; editingId = null; paintBk(); listEl.querySelector(`[data-bkx="rename"][data-id="${id}"]`)?.focus({ preventScroll: true }); }
+        });
+      }
+    }
+  };
+  paintBk();
   let restoreId = null;
   await sheet({
     title: `${what}的备份`,
@@ -1189,6 +1291,10 @@ async function backupsSheet(key, { onChange } = {}) {
       const btn = e.target.closest("[data-bkx]");
       if (!btn) return;
       const id = Number(btn.dataset.id);
+      if (btn.dataset.bkx === "rename") {
+        editingId = id;
+        return paintBk();
+      }
       if (btn.dataset.bkx === "restore") {
         restoreId = id;
         return w._close(null);
@@ -1196,7 +1302,8 @@ async function backupsSheet(key, { onChange } = {}) {
       try {
         const b = await backupGet(id);
         if (!b) throw new Error("这份备份已不在");
-        downloadBlob(new Blob([JSON.stringify(b.data, null, 4)], { type: "application/json" }), `${wb ?? key}-备份-${stamp(b.time)}.json`);
+        const safeName = b.customName ? `-${b.customName.replace(/[\\/:*?"<>|]/g, "_")}` : "";
+        downloadBlob(new Blob([JSON.stringify(b.data, null, 4)], { type: "application/json" }), `${wb ?? key}${safeName}-备份-${stamp(b.time)}.json`);
       } catch (err) {
         toast("下载失败：" + err.message, "error");
       }

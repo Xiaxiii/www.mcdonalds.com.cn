@@ -134,16 +134,20 @@ function mountBooks(page) {
       <button class="pa-icon-btn" data-b="add" aria-label="新建或导入世界书" title="新建或导入世界书">${ICON.plus}</button>
       <button class="pa-icon-btn" data-b="search" aria-label="搜索世界书" title="搜索世界书">${ICON.search}</button>
       <button class="pa-icon-btn pa-del" data-b="delmany" aria-label="删除世界书" aria-pressed="false" title="多选删除世界书">${ICON.trash}</button>
-      <div class="pa-findrow pa-qrow" style="${BOX_STYLE}" hidden><input class="pa-input pa-find" style="${FIELD_STYLE}" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜世界书名称" aria-label="搜索世界书"><button type="button" class="pa-icon-btn pa-qx" data-b="searchclose" aria-label="关闭搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="pa-findrow pa-qrow pa-morph-q" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜索世界书名称" aria-label="搜索世界书"><button type="button" class="pa-morph-clr" data-b="searchclear" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-b="searchclose">取消</button></div>
     </div>
     <div class="pa-bk">
       <div class="pa-scroll pa-bk-list" role="list" aria-label="世界书"></div>
-      <div class="pa-selbar pa-delbar pa-bk-delbar" hidden>
-        <b class="pa-selcount"></b>
-        <button class="pa-link" data-bd="all">全选</button>
+      <div class="pa-selbar pa-delbar pa-bk-delbar pa-delpill" hidden>
+        <span class="pa-delpill-ico" aria-hidden="true">0</span>
+        <div class="pa-delpill-txt">
+          <b class="pa-selcount">已选 0 本</b>
+          <small class="pa-delpill-sub">点选下方世界书以删除</small>
+        </div>
         <div class="pa-delbar-acts">
-          <button class="pa-btn pa-btn-s" data-bd="cancel" data-esc-del>取消</button>
-          <button class="pa-btn pa-btn-s pa-btn-danger" data-bd="confirm" disabled>删除</button>
+          <button class="pa-btn pa-btn-s pa-delpill-all" data-bd="all">全选</button>
+          <button class="pa-btn pa-btn-s" data-bd="cancel" data-esc-del hidden>取消</button>
+          <button class="pa-btn pa-btn-s pa-btn-danger" data-bd="confirm" disabled hidden>删除</button>
         </div>
       </div>
       ${splitterHtml("拖动调整世界书列表和条目的宽度")}
@@ -322,11 +326,16 @@ function mountBooks(page) {
     list.querySelectorAll(".pa-bk-row").forEach((r) => r.classList.toggle("pa-sel", st.delSel.has(r.dataset.book)));
     const n = st.delSel.size;
     bkDelBar.querySelector(".pa-selcount").textContent = `已选 ${n} 本`;
+    bkDelBar.classList.toggle("has-sel", n > 0);
+    const ico = bkDelBar.querySelector(".pa-delpill-ico"); if (ico) ico.textContent = String(n);
+    const sub = bkDelBar.querySelector(".pa-delpill-sub"); if (sub) sub.textContent = n ? "删除前会再确认一次" : "点选要删除的世界书";
     const vis = visibleBooks();
     const allSel = vis.length > 0 && vis.every((x) => st.delSel.has(x));
     bkDelBar.querySelector("[data-bd=all]").textContent = allSel ? "取消全选" : "全选";
     const del = bkDelBar.querySelector("[data-bd=confirm]");
     del.disabled = !n;
+    del.hidden = !n;
+    bkDelBar.querySelector("[data-bd=cancel]").hidden = !!n;
     del.textContent = n ? `删除 ${n} 本` : "删除";
   }
   function setBookDelMode(on) {
@@ -525,7 +534,7 @@ function mountBooks(page) {
         <button class="pa-icon-btn" data-e="new" aria-label="新建条目" title="新建条目">${ICON.plus}</button>
         <button class="pa-icon-btn pa-bk-more" data-e="bookmenu" aria-label="世界书操作" title="世界书操作">${ICON.more}</button>
       </div>
-      <div class="pa-bk-q" hidden><div class="pa-findrow pa-qrow" style="${BOX_STYLE}"><input class="pa-input" data-e="q" style="${FIELD_STYLE}" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜条目名称、关键词或正文" aria-label="搜索条目"><button type="button" class="pa-icon-btn pa-qx" data-e="searchclose" aria-label="关闭搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div></div>
+      <div class="pa-bk-q" hidden><div class="pa-findrow pa-qrow pa-morph-q"><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-morph-in" data-e="q" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜索条目名称、关键词或正文" aria-label="搜索条目"><button type="button" class="pa-morph-clr" data-e="searchclear" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-e="searchclose">取消</button></div></div>
       <div class="pa-scroll pa-bk-entries"><div class="pa-bk-scope"></div><div class="pa-bk-rows" role="list" aria-label="条目"><p class="pa-empty">正在读取…</p></div></div>
       <div class="pa-selbar pa-delbar pa-bk-edelbar" hidden>
         <b class="pa-selcount"></b>
@@ -974,6 +983,7 @@ function mountBooks(page) {
     const act = a?.dataset.e;
     if (act === "back") return backToList();
     if (act === "bookmenu") return openBookMenu();
+    if (act === "searchclear") { const q = detail.querySelector("[data-e=q]"); q.value = ""; const c = detail.querySelector("[data-e=searchclear]"); if (c) c.hidden = true; if (st.equery) { st.equery = ""; paintEntries(); } return softFocus(q); }
     if (act === "search" || act === "searchclose") {
       const qbox = detail.querySelector(".pa-bk-q");
       const q = detail.querySelector("[data-e=q]");
@@ -1032,11 +1042,22 @@ function mountBooks(page) {
       if (r?.file) return importFile(r.file, "world");
       return;
     }
+    if (b === "searchclear") {
+      search.value = "";
+      const c = page.querySelector('[data-b="searchclear"]'); if (c) c.hidden = true;
+      if (st.query) { st.query = ""; render(); }
+      softFocus(search);
+      return;
+    }
     if (b === "search" || b === "searchclose") {
-      const r = page.querySelector(".pa-bk-bar .pa-findrow");
-      r.hidden = b === "searchclose" || !r.hidden;
-      if (r.hidden) {
+      const bar = page.querySelector(".pa-bk-bar");
+      const r = bar.querySelector(".pa-findrow");
+      const open = b === "search" && r.hidden;
+      r.hidden = !open;
+      bar.classList.toggle("pa-q-active", open);
+      if (!open) {
         search.value = "";
+        const c = bar.querySelector('[data-b="searchclear"]'); if (c) c.hidden = true;
         if (st.query) { st.query = ""; render(); }
       } else softFocus(search);
       return;

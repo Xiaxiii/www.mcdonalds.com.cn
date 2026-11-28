@@ -136,15 +136,19 @@ function mountRegexPage(page) {
       <button class="pa-icon-btn" data-r="add" aria-label="新建或导入正则" title="新建或导入正则">${ICON.plus}</button>
       <button class="pa-icon-btn" data-r="search" aria-label="搜索正则" title="搜索正则">${ICON.search}</button>
       <button class="pa-icon-btn pa-del" data-r="delmany" aria-label="删除正则" aria-pressed="false" title="多选删除正则">${ICON.trash}</button>
-      <div class="pa-findrow pa-qrow" style="${BOX_STYLE}" hidden><input class="pa-input pa-find" style="${FIELD_STYLE}" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜正则名称或查找内容" aria-label="搜索正则"><button type="button" class="pa-icon-btn pa-qx" data-r="searchclose" aria-label="关闭搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+      <div class="pa-findrow pa-qrow pa-morph-q" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜索正则名称或查找内容" aria-label="搜索正则"><button type="button" class="pa-morph-clr" data-r="searchclear" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-r="searchclose">取消</button></div>
     </div>
     <div class="pa-scroll pa-rx-list" role="list" aria-label="正则"></div>
-    <div class="pa-selbar pa-delbar pa-rx-delbar" hidden>
-      <b class="pa-selcount"></b>
-      <button class="pa-link" data-rd="all">全选</button>
+    <div class="pa-selbar pa-delbar pa-rx-delbar pa-delpill" hidden>
+      <span class="pa-delpill-ico" aria-hidden="true">0</span>
+      <div class="pa-delpill-txt">
+        <b class="pa-selcount">已选 0 条</b>
+        <small class="pa-delpill-sub">点选下方条目以删除</small>
+      </div>
       <div class="pa-delbar-acts">
-        <button class="pa-btn pa-btn-s" data-rd="cancel" data-esc-del>取消</button>
-        <button class="pa-btn pa-btn-s pa-btn-danger" data-rd="confirm" disabled>删除</button>
+        <button class="pa-btn pa-btn-s pa-delpill-all" data-rd="all">全选</button>
+        <button class="pa-btn pa-btn-s" data-rd="cancel" data-esc-del hidden>取消</button>
+        <button class="pa-btn pa-btn-s pa-btn-danger" data-rd="confirm" disabled hidden>删除</button>
       </div>
     </div>
     ${splitterHtml("拖动调整正则列表和编辑栏的宽度")}
@@ -304,11 +308,16 @@ function mountRegexPage(page) {
     });
     const n = st.delSel.size;
     delBar.querySelector(".pa-selcount").textContent = `已选 ${n} 条`;
+    delBar.classList.toggle("has-sel", n > 0);
+    const ico = delBar.querySelector(".pa-delpill-ico"); if (ico) ico.textContent = String(n);
+    const sub = delBar.querySelector(".pa-delpill-sub"); if (sub) sub.textContent = n ? "删除前会再确认一次" : "点选要删除的正则";
     const vis = visibleRules();
     const allSel = vis.length > 0 && vis.every((r) => st.delSel.has(r));
     delBar.querySelector("[data-rd=all]").textContent = allSel ? "取消全选" : "全选";
     const del = delBar.querySelector("[data-rd=confirm]");
     del.disabled = !n;
+    del.hidden = !n;
+    delBar.querySelector("[data-rd=cancel]").hidden = !!n;
     del.textContent = n ? `删除 ${n} 条` : "删除";
   }
   function setDelMode(on) {
@@ -543,11 +552,22 @@ function mountRegexPage(page) {
       if (r?.file) { await importFile(r.file, "regex"); render(); }
       return;
     }
-    if (b !== "search" && b !== "searchclose") return;
-    const r = page.querySelector(".pa-findrow");
-    r.hidden = b === "searchclose" || !r.hidden;
-    if (r.hidden) {
+    if (b === "searchclear") {
       search.value = "";
+      const c = page.querySelector('[data-r="searchclear"]'); if (c) c.hidden = true;
+      if (st.query) { st.query = ""; render(); }
+      softFocus(search);
+      return;
+    }
+    if (b !== "search" && b !== "searchclose") return;
+    const bar = page.querySelector(".pa-toolbar");
+    const r = page.querySelector(".pa-findrow");
+    const open = b === "search" && r.hidden;
+    r.hidden = !open;
+    bar.classList.toggle("pa-q-active", open);
+    if (!open) {
+      search.value = "";
+      const c = page.querySelector('[data-r="searchclear"]'); if (c) c.hidden = true;
       if (st.query) { st.query = ""; render(); }
     } else softFocus(search);
   });

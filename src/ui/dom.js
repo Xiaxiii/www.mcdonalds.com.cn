@@ -151,7 +151,7 @@ function setRoot(el2) {
   watchKbd();
   el2?.addEventListener("click", noteTap, true);
   el2?.addEventListener("click", onTipBtn);
-  if (el2) watchSegs(el2);
+  if (el2) { watchSegs(el2); initDelMorph(el2); }
 }
 function el(html) {
   const t = document.createElement("template");
@@ -203,7 +203,7 @@ async function copyText(text, input = null) {
 function sheet(opt) {
   return new Promise((resolve) => {
     // place：省略时手机上从底部升起、电脑上居中（大窗口）；"center" 屏幕中间偏上的小卡片；"pop" 贴着 anchor 弹出的菜单
-    const place = opt.place === "pop" && opt.anchor ? "pop" : opt.place === "center" ? "center" : "";
+    const place = opt.place === "pop" && opt.anchor ? "pop" : opt.place === "center" ? "center" : (!opt.wide && !opt.cls?.includes("picker") ? "auto" : "");
     const wrap = el(`<div class="pa-sheet-mask${place ? ` pa-mask-${place}` : ""}"><div class="pa-sheet ${opt.wide ? "pa-sheet-wide" : ""}${place ? ` pa-sheet-${place}` : ""}${opt.cls ? ` ${opt.cls}` : ""}" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(opt.title)}">
             <div class="pa-sheet-head"><b>${esc(opt.title)}</b><button class="pa-icon-btn pa-sheet-x" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
             <div class="pa-sheet-body"></div>
@@ -282,6 +282,8 @@ function sheet(opt) {
     const onKey = (e) => {
       if (!isTop()) return;
       if (e.key === "Escape") {
+        // 弹窗里就地编辑的输入框（如备份改名）自己处理 Esc：只取消编辑，不关弹窗
+        if (e.target?.closest?.("[data-esc-local]")) return;
         e.stopImmediatePropagation();
         e.preventDefault();
         dismiss();
@@ -319,6 +321,24 @@ function sheet(opt) {
     const docEl = document.scrollingElement || document.documentElement;
     const docY = docEl.scrollTop;
     (rootEl || document.body).append(wrap);
+    if (place === "auto") {
+      const applyAutoPlace = () => {
+        const sh = wrap.querySelector(".pa-sheet");
+        if (!sh || !wrap.isConnected) return;
+        const vh = rootEl?.clientHeight || window.innerHeight || 700;
+        if (sh.offsetHeight < vh * 0.62) {
+          wrap.classList.add("pa-mask-center");
+          sh.classList.add("pa-sheet-center");
+          sh.classList.remove("pa-sheet-tall-float");
+        } else {
+          wrap.classList.remove("pa-mask-center");
+          sh.classList.remove("pa-sheet-center");
+          sh.classList.add("pa-sheet-tall-float");
+        }
+      };
+      applyAutoPlace();
+      requestAnimationFrame(applyAutoPlace);
+    }
     if (place === "pop") placePop(wrap, opt.anchor, opt.popWidth);
     opt.onMount?.(wrap);
     if (place === "pop") popHighlight(wrap.querySelector(".pa-sheet"));
@@ -972,4 +992,60 @@ function watchSegs(root) {
     if (dirty.size) flush();
   });
   mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "aria-pressed", "aria-selected", "aria-checked", "data-seg-radio"] });
+}
+
+// 2.13.0 正则、世界书的多选删除：垃圾桶按钮开盖变形，右侧伸出 ✓（点一下等于底部胶囊的「删除」，都会先弹确认框）。
+// ✓ 只是指针快捷方式，不进 Tab 顺序；键盘和读屏用底部胶囊里的「删除」「取消」按钮
+function enhanceTrashBtn(btn) {
+  if (!btn || btn._rdbReady) return;
+  btn._rdbReady = true;
+  btn.classList.add("pa-rdb-host");
+  btn.innerHTML = `<span class="pa-rdb-trigger">
+      <svg class="pa-rdb-bin-svg" viewBox="0 0 24 24" aria-hidden="true">
+        <path class="pa-rdb-wall" d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+        <g class="pa-rdb-lid"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></g>
+      </svg>
+    </span>
+    <span class="pa-rdb-drawer" aria-hidden="true"><span class="pa-rdb-notch"></span>
+      <span class="pa-rdb-ok" title="删除选中的项"><svg class="pa-rdb-chk-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="pa-rdb-chk" d="M5.5 12.6 10 17.1 18.8 8.3"/></svg></span>
+    </span>`;
+}
+function initDelMorph(root) {
+  if (!root || root._delMorph) return;
+  root._delMorph = true;
+  const confirmOf = (btn) => {
+    const page = btn.closest(".pa-page");
+    if (!page) return null;
+    if (btn.matches('[data-r="delmany"]')) return page.querySelector('.pa-rx-delbar [data-rd="confirm"]');
+    if (btn.matches('[data-b="delmany"]')) return page.querySelector('.pa-bk-delbar [data-bd="confirm"]');
+    return null;
+  };
+  const sync = (btn) => {
+    enhanceTrashBtn(btn);
+    const open = btn.getAttribute("aria-pressed") === "true";
+    btn.classList.toggle("pa-rdb-open", open);
+    btn.closest(".pa-toolbar, .pa-bk-bar")?.classList.toggle("pa-del-active", open);
+    const c = confirmOf(btn);
+    btn.querySelector(".pa-rdb-ok")?.classList.toggle("is-ready", !!c && !c.disabled);
+  };
+  // 观察器回调合并到下一帧再扫，列表重画时不会一帧扫几十次
+  let queued = 0;
+  const scan = () => { queued = 0; root.querySelectorAll('[data-r="delmany"], [data-b="delmany"]').forEach(sync); };
+  scan();
+  new MutationObserver(() => { if (!queued) queued = requestAnimationFrame(scan); })
+    .observe(root, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "disabled"] });
+  root.addEventListener("click", (e) => {
+    const host = e.target.closest?.(".pa-rdb-host");
+    if (!host || !host.classList.contains("pa-rdb-open")) return;
+    if (e.target.closest(".pa-rdb-drawer")) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      const c = confirmOf(host);
+      if (!c || c.disabled) return toast("先点选要删除的项");
+      c.click();
+      return;
+    }
+    host.classList.add("pa-rdb-kept");
+    setTimeout(() => host.classList.remove("pa-rdb-kept"), 480);
+  }, true);
 }

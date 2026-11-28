@@ -172,7 +172,7 @@ function presetPicker(slot, onPick, { label = "预设", use = false, manage = nu
   });
   btn.addEventListener("click", async () => {
     const using = currentPresetName();
-    const v = await pickName({ title: label ? `选择${label}` : "选择预设", current: current2, items: listPresets().map((n) => ({ value: n, sub: n === using ? "使用中" : "" })), manage });
+    const v = await pickName({ title: label ? `选择${label}` : "选择预设", current: current2, items: listPresets().map((n) => ({ value: n, sub: n === using && n !== current2 ? "使用中" : "" })), manage });
     paintBtn();
     if (!v || v === current2) return;
     current2 = v;

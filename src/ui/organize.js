@@ -137,7 +137,7 @@ function mountOrganize(page) {
             <button class="pa-icon-btn" data-tool="search" aria-label="搜索条目" title="搜索条目">${ICON.search}</button>
             <button class="pa-icon-btn pa-tools-more" data-tool="add" aria-label="新建" title="新建条目或分组">${ICON.plus}</button>
             <button class="pa-icon-btn pa-tools-more" data-tool="menu" aria-label="工具" title="工具">${ICON.more}</button>
-            <div class="pa-findrow pa-qrow" style="${BOX_STYLE}" hidden><input class="pa-input pa-find" style="${FIELD_STYLE}" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜名称、分组名、标签或正文" aria-label="搜索条目"><button type="button" class="pa-icon-btn pa-qx" data-tool="searchclose" aria-label="关闭搜索"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
+            <div class="pa-findrow pa-qrow pa-morph-q" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜索条目名称、分组或关键字" aria-label="搜索条目"><button type="button" class="pa-morph-clr" data-tool="searchclear" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-tool="searchclose">取消</button></div>
             <div class="pa-tools">
                 <button class="pa-btn pa-btn-soft" data-tool="newgroup">＋ 新建分组</button>
                 <button class="pa-btn pa-btn-soft" data-tool="newentry">＋ 新建条目</button>
@@ -147,15 +147,15 @@ function mountOrganize(page) {
                 <button class="pa-btn pa-btn-soft" data-tool="import">导入…</button>
             </div>
         </div>
-        <div class="pa-movebar" hidden><b class="pa-move-n"></b>
-            <button class="pa-btn pa-sq" data-mv="up" aria-label="上移一位">${ICON.arrowUp}</button><button class="pa-btn pa-sq" data-mv="down" aria-label="下移一位">${ICON.arrowDown}</button><button class="pa-btn pa-btn-soft" data-mv="end">移到最后</button>
-            <button class="pa-btn" data-mv="cancel">退出移动</button><small class="pa-move-hint"></small></div>
+        <div class="pa-movebar pa-movebar-v2" hidden>
+            <div class="pa-mv-top"><span class="pa-mv-badge"><b class="pa-move-n"></b></span><div class="pa-mv-acts"><button class="pa-btn pa-btn-s pa-sq" data-mv="up" aria-label="上移一位" title="上移一位">${ICON.arrowUp}</button><button class="pa-btn pa-btn-s pa-sq" data-mv="down" aria-label="下移一位" title="下移一位">${ICON.arrowDown}</button><button class="pa-btn pa-btn-s pa-btn-soft" data-mv="top">置顶</button><button class="pa-btn pa-btn-s pa-btn-soft" data-mv="end">置底</button><button class="pa-btn pa-btn-s" data-mv="undo" hidden>撤销</button><button class="pa-btn pa-btn-s pa-btn-primary" data-mv="cancel">完成</button></div></div>
+            <small class="pa-move-hint"></small></div>
         <div class="pa-scroll pa-list" role="list"></div>
         <div class="pa-selbar" hidden>
             <div class="pa-selbar-top"><b class="pa-selcount"></b>
                 <button class="pa-link" data-sel="all">全选</button><button class="pa-btn pa-btn-s pa-selcancel" data-sel="none">取消</button></div>
             <div class="pa-selbar-btns">
-                <button class="pa-btn pa-btn-primary" data-sel="moveto">移动</button>
+                <button class="pa-btn pa-btn-soft" data-sel="locate" hidden>跳到位置</button><button class="pa-btn pa-btn-primary" data-sel="moveto">移动</button>
                 <button class="pa-btn pa-seltoggle" data-sel="on">开启</button>
                 <button class="pa-btn" data-sel="copy" title="每条的副本放在原条目后面">复制</button>
                 <button class="pa-btn pa-btn-danger-soft" data-sel="delete">删除</button>
@@ -251,9 +251,17 @@ function mountOrganize(page) {
     movebar.hidden = !placing;
     movebar.classList.toggle("pa-movebar-ng", st.mode === "newgroup");
     page.querySelector(".pa-selcount").textContent = `已选 ${n} 条`;
-    page.querySelector(".pa-move-n").textContent = st.mode === "newgroup" ? `新分组「${st.newName}」的位置` : `移动 ${n} 条`;
-    page.querySelector(".pa-move-hint").textContent = st.mode === "newgroup" ? "点组名：放在该组之后。点条目：放在该条目之后。" : "点组名：移到该组之后。展开分组后点条目：移入组内。";
-    movebar.querySelectorAll("[data-mv=up], [data-mv=down], [data-mv=end]").forEach((b) => { b.hidden = st.mode === "newgroup"; });
+    const wholeOne = st.mode === "move" && st.keep.length === 1 && d.order.filter((o) => d.groupOf(o.identifier) === st.keep[0]).length === n;
+    page.querySelector(".pa-move-n").textContent = st.mode === "newgroup" ? `新分组「${st.newName}」的位置` : wholeOne ? `移动整组「${d.group(st.keep[0])?.name || "分组"}」` : `移动 ${n} 条`;
+    page.querySelector(".pa-move-hint").textContent = st.mode === "newgroup" ? "点任意分组或条目，把新分组放到其下方" : "点任意分组或条目，立即移到其下方（展开组可移入组内）";
+    if (st.mode !== "move") st.mvSteps = 0;
+    movebar.querySelectorAll("[data-mv=up], [data-mv=down], [data-mv=top], [data-mv=end]").forEach((b) => { b.hidden = st.mode === "newgroup"; });
+    const locBtn = selbar.querySelector("[data-sel=locate]");
+    if (locBtn) locBtn.hidden = !(st.query.trim() && n === 1);
+    // 移动栏的「撤销」只撤这次移动模式里用 ↑ ↓ 挪的几步；别的修改用页头的「撤销」
+    const mvUndo = movebar.querySelector("[data-mv=undo]");
+    if (mvUndo) mvUndo.hidden = st.mode !== "move" || !st.mvSteps;
+    list.classList.toggle("pa-move-has-topbtn", st.mode === "move");
     page.querySelector("[data-tool=fold]").textContent = allFolded(d) ? "全部展开" : "全部折叠";
     const co = page.querySelector("[data-tool=clickorder]");
     co.textContent = `多选排列：${settings().keepClickOrder ? "按点选先后" : "保持原顺序"}`;
@@ -542,7 +550,9 @@ function mountOrganize(page) {
       paintSel();
     }
   });
+  const syncOrgClr = () => { const c = page.querySelector('[data-tool="searchclear"]'); if (c) c.hidden = !search.value; };
   onSearchInput(search, () => {
+    syncOrgClr();
     if (!search.value.trim()) st.searchBody = false;
     st.query = search.value;
     render();
@@ -562,17 +572,30 @@ function mountOrganize(page) {
       if (!t) return;
     }
     if (t === "import") return importSheet();
+    if (t === "searchclear") {
+      search.value = "";
+      syncOrgClr();
+      if (st.query) { st.query = ""; render(); }
+      softFocus(search);
+      return;
+    }
     if (t === "search" || t === "searchclose") {
+      const bar = page.querySelector(".pa-toolbar");
       const row = page.querySelector(".pa-findrow");
-      row.hidden = t === "searchclose" || !row.hidden;
-      if (row.hidden) {
+      const open = t === "search" && row.hidden;
+      row.hidden = !open;
+      bar.classList.toggle("pa-q-active", open);
+      if (!open) {
         search.value = "";
+        syncOrgClr();
         if (st.query) {
           st.query = "";
           render();
         }
+      } else {
+        syncOrgClr();
+        softFocus(search);
       }
-      if (!row.hidden) softFocus(search);
       return;
     }
     if (t === "add") {
@@ -606,11 +629,21 @@ function mountOrganize(page) {
       return render();
     }
     if (st.mode !== "move") return;
+    if (a === "undo") {
+      const d = draft();
+      if (!st.mvSteps || !d.history.length) return;
+      st.mvSteps--;
+      glideList(() => { d.undo(); emitChange(d.name); render(); });
+      return;
+    }
+    if (a === "top") doMove({ index: 0 }, null, "置顶");
     if (a === "end") doMove({ index: draft().order.length }, null, "移到最后");
     if (a === "up" || a === "down") {
       const ids = ordered();
       glideList(() => {
-        mutate(draft(), "移动", (x) => x.moveStep(ids, a === "up" ? -1 : 1));
+        const d = draft(), top = d.history[d.history.length - 1];
+        mutate(d, "移动", (x) => x.moveStep(ids, a === "up" ? -1 : 1));
+        if (d.history[d.history.length - 1] !== top) st.mvSteps = (st.mvSteps || 0) + 1;
         flash(ids);
         render();
       });
@@ -671,9 +704,35 @@ function mountOrganize(page) {
       await sortTagsDialog(d, ids);
       return render();
     }
+    if (a === "locate") {
+      const targetId = ids[0];
+      if (!targetId) return;
+      const gid = d.groupOf(targetId);
+      if (gid) setOpen(d, gid, true);
+      st.query = "";
+      st.searchBody = false;
+      search.value = "";
+      const bar = page.querySelector(".pa-toolbar");
+      const qrow = page.querySelector(".pa-findrow");
+      if (qrow) qrow.hidden = true;
+      bar?.classList.remove("pa-q-active");
+      st.selected.clear();
+      flash([targetId]);
+      render();
+      requestAnimationFrame(() => {
+        const elRow = list.querySelector(`.pa-row[data-id="${CSS.escape(targetId)}"]`);
+        elRow?.scrollIntoView({ behavior: "smooth", block: "center" });
+      });
+      return;
+    }
     if (a === "moveto") {
       st.mode = "move";
-      st.keep = [];
+      st.keep = d.groups.groups
+        .filter((g) => {
+          const mem = d.order.filter((o) => d.groupOf(o.identifier) === g.id).map((o) => o.identifier);
+          return mem.length > 0 && mem.every((id) => st.selected.has(id));
+        })
+        .map((g) => g.id);
       return render();
     }
     if (a === "on" || a === "off") {

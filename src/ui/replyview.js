@@ -39,9 +39,10 @@ function replyForm(name, { onSaved } = {}) {
   const body = el(`<div class="pa-form pa-replyform pa-replygrid">
   <section class="pa-rcol pa-rcol-check">
     <div class="pa-card pa-rcard">
-      <header class="pa-rcard-head"><b class="pa-rcard-t" data-r="target"></b><div class="pa-seg pa-seg-s pa-rmode" role="tablist" aria-label="检查哪段文字"><button type="button" role="tab" data-r="mode" data-m="latest" class="on" aria-selected="true">最近回复</button><button type="button" role="tab" data-r="mode" data-m="paste" aria-selected="false">粘贴</button></div></header>
-      <div class="pa-raux-row"><span class="pa-raux-k">语义审查</span><button class="pa-link pa-raux" data-r="aux" type="button" title="语义审查用的 API，点这里更改"><span data-r="auxname">${esc(auxLabel(auxTarget("review")))}</span> ›</button></div>
-      <div class="pa-rcheck pa-racts" data-rm="latest"><button class="pa-btn pa-btn-primary" data-r="latest">检查格式</button><button class="pa-btn" data-r="ai-latest" ${aiOff}>AI 语义审查</button></div>
+      <header class="pa-rcard-head"><div class="pa-rcard-t-wrap"><b class="pa-rcard-t" data-r="target">检查回复</b><label class="pa-floor-pill" data-rm="latest" title="可自行输入楼层号">第 <input type="number" class="pa-floor-in" data-r="floor" min="1" inputmode="numeric" aria-label="审查楼层"> 楼</label></div><div class="pa-seg pa-seg-s pa-rmode" role="tablist" aria-label="检查哪段文字"><button type="button" role="tab" data-r="mode" data-m="latest" class="on" aria-selected="true">最近回复</button><button type="button" role="tab" data-r="mode" data-m="paste" aria-selected="false">粘贴</button></div></header>
+      <button class="pa-raux-card" data-r="aux" type="button" title="语义审查用的 API，点这里更改"><span class="pa-raux-meta"><small>审查模型 · 点击切换</small><span class="pa-raux-val" data-r="auxname">${esc(auxLabel(auxTarget("review")))}</span></span><span class="pa-raux-chev" aria-hidden="true">›</span></button>
+      <div class="pa-rpreview" data-rm="latest" data-r="preview-wrap"><button type="button" class="pa-rpreview-head" data-r="preview-toggle" aria-expanded="false"><span class="pa-rpreview-meta" data-r="preview-meta">正在读取楼层…</span>${CARET_SVG}</button><div class="pa-rpreview-body"><div class="pa-rpreview-inner"><pre class="pa-pre pa-rpreview-text" data-r="preview-text"></pre></div></div></div>
+      <div class="pa-rcheck pa-racts" data-rm="latest"><button class="pa-btn pa-btn-primary" data-r="latest">检查格式</button><button class="pa-btn" data-r="ai-latest" ${aiOff}>AI 语义审查</button><button class="pa-btn pa-btn-soft pa-rfix-quick" data-r="fix" hidden>一键修复</button></div>
       <div class="pa-rpaste" data-rm="paste" hidden>
         <textarea class="pa-input" data-r="sample" rows="3" aria-label="粘贴一条 AI 回复" placeholder="粘贴一条 AI 回复检查格式；粘贴格式正确的回复，点「按范本校准」（只在本页检测，不保存）"></textarea>
         <div class="pa-rcheck pa-racts"><button class="pa-btn pa-btn-primary" data-r="paste">检查格式</button><button class="pa-btn" data-r="diagnose">按范本校准</button><button class="pa-btn" data-r="ai-paste" ${aiOff}>AI 审查</button></div>
@@ -56,13 +57,10 @@ function replyForm(name, { onSaved } = {}) {
   <section class="pa-rcol pa-rcol-rules">
     <div class="pa-rt-head"><h3 class="pa-h">匹配标签</h3><small class="pa-dim" data-r="stamp">按预设自动保存</small></div>
     <div class="pa-card pa-rtable pa-rtags">
-    <div class="pa-rt-row pa-rt-in"><span class="pa-rt-lbl"><label for="pa-r-body"><b>正文标签</b></label>${fresh && guess?.bodyTag ? whyBtn("body") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-body" data-r="body" value="${esc(bodyDefault)}" placeholder="content" maxlength="40" aria-describedby="pa-err-body"><small class="pa-field-err" id="pa-err-body" data-err="body" hidden></small></div>
-    <div class="pa-rt-row pa-rt-in"><span class="pa-rt-lbl"><label for="pa-r-thinking"><b>自定义思考标签</b></label>${!saved.thinkingTag && thinkingDefault ? whyBtn("thinking") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-thinking" data-r="thinking" value="${esc(thinkingDefault)}" placeholder="think、thinking" maxlength="40" aria-describedby="pa-err-thinking"><small class="pa-field-err" id="pa-err-thinking" data-err="thinking" hidden></small></div>
-    <div class="pa-rt-row pa-rt-in pa-rtag-req"><span class="pa-rt-lbl"><label for="pa-r-required"><b>必需标签</b></label>${guess?.suggest.length ? whyBtn("required") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-required" data-r="required" value="${esc((saved.requiredTags || []).join("、"))}" placeholder="可选，卡里的原标签名" aria-describedby="pa-err-required"><small class="pa-field-err" id="pa-err-required" data-err="required" hidden></small><small class="pa-hint" data-r="unused" hidden></small></div>
+    <div class="pa-rt-row pa-rt-in"><span class="pa-rt-lbl"><label for="pa-r-body"><b>正文标签</b></label>${fresh && guess?.bodyTag ? whyBtn("body") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-body" data-r="body" value="${esc(bodyDefault)}" placeholder="content" maxlength="40" aria-describedby="pa-err-body"><small class="pa-field-err" id="pa-err-body" data-err="body" hidden></small>${fresh && guess ? guess.bodyTag ? whyNote("body", `已按预设填入 &lt;${esc(guess.bodyTag)}&gt;（条目中出现 ${guess.count} 处），有误可改。`) : '<p class="pa-warn pa-rt-inline-note">预设开启的条目中没有正文标签。预设不要求标签包裹正文时，不要开启提醒。</p>' : ""}</div>
+    <div class="pa-rt-row pa-rt-in"><span class="pa-rt-lbl"><label for="pa-r-thinking"><b>自定义思考标签</b></label>${!saved.thinkingTag && thinkingDefault ? whyBtn("thinking") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-thinking" data-r="thinking" value="${esc(thinkingDefault)}" placeholder="think、thinking" maxlength="40" aria-describedby="pa-err-thinking"><small class="pa-field-err" id="pa-err-thinking" data-err="thinking" hidden></small>${!saved.thinkingTag && thinkingDefault ? whyNote("thinking", `已按酒馆推理前缀填入 &lt;${esc(thinkingDefault)}&gt;。`) : ""}</div>
+    <div class="pa-rt-row pa-rt-in pa-rtag-req"><span class="pa-rt-lbl"><label for="pa-r-required"><b>必需标签</b></label>${guess?.suggest.length ? whyBtn("required") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-required" data-r="required" value="${esc((saved.requiredTags || []).join("、"))}" placeholder="可选，卡里的原标签名" aria-describedby="pa-err-required"><small class="pa-field-err" id="pa-err-required" data-err="required" hidden></small><small class="pa-hint" data-r="unused" hidden></small>${guess?.suggest.length ? whyNote("required", `显示正则依赖 ${guess.suggest.map((t) => `&lt;${esc(t)}&gt;`).join("、")} 美化。如需检查是否掉落，可填入这里。`) : ""}</div>
     </div>
-    ${fresh && guess ? guess.bodyTag ? whyNote("body", `已按预设填入 &lt;${esc(guess.bodyTag)}&gt;（条目中出现 ${guess.count} 处），有误可改。`) : '<p class="pa-warn">预设开启的条目中没有正文标签。预设不要求标签包裹正文时，不要开启提醒，否则会让 AI 输出多余标签。</p>' : ""}
-    ${guess?.suggest.length ? whyNote("required", `显示正则依赖 ${guess.suggest.map((t) => `&lt;${esc(t)}&gt;`).join("、")} 美化。如需检查是否掉落，可填入这里。`) : ""}
-    ${!saved.thinkingTag && thinkingDefault ? whyNote("thinking", `已按酒馆推理前缀填入 &lt;${esc(thinkingDefault)}&gt;。`) : ""}
     <div class="pa-rt-head"><h3 class="pa-h">发现格式问题时</h3></div>
     <div class="pa-card pa-rtable pa-rautoset">
     ${srow("autofix", "自动修正回复标签", "只移动文字、补写标签，不增删文字", saved.autoFix)}
@@ -92,12 +90,63 @@ function replyForm(name, { onSaved } = {}) {
   </div>`);
   // 当前检测对象：最近回复写楼层，粘贴写「粘贴样本检测」
   const targetEl = body.querySelector('[data-r="target"]');
-  const paintTarget = () => {
-    if (body.querySelector('[data-r="mode"][data-m="paste"]').classList.contains("on")) { targetEl.textContent = "粘贴样本检测"; return; }
-    let latest = null;
-    try { latest = latestReplyForCheck(ctx().chat); } catch {}
-    targetEl.textContent = latest ? `聊天第 ${latest.index + 1} 楼回复` : "最近回复";
+  let floorNum = null;
+  const floorInput = body.querySelector('[data-r="floor"]');
+  const previewWrap = body.querySelector('[data-r="preview-wrap"]');
+  const previewMeta = body.querySelector('[data-r="preview-meta"]');
+  const previewText = body.querySelector('[data-r="preview-text"]');
+  const quickFixBtn = body.querySelector('.pa-rfix-quick');
+  // 手填楼层只接受 AI 回复：用户、系统消息和开场白（第一条用户消息之前的回复）给出原因，不拿去检查
+  let floorErr = "";
+  const targetForCheck = () => {
+    let chat = null;
+    try { chat = ctx().chat; } catch {}
+    floorErr = "";
+    if (floorNum == null) { try { return latestReplyForCheck(chat); } catch { return null; } }
+    const n = Array.isArray(chat) ? chat.length : 0;
+    if (floorNum > n) { floorErr = n ? `这个聊天只有 ${n} 楼` : "这个聊天还没有消息"; return null; }
+    const m = chat[floorNum - 1];
+    const firstUser = chat.findIndex((x) => x?.is_user);
+    if (!m || typeof m.mes !== "string") floorErr = `第 ${floorNum} 楼没有文字`;
+    else if (m.is_user) floorErr = `第 ${floorNum} 楼是你发的消息，只检查 AI 回复`;
+    else if (m.is_system) floorErr = `第 ${floorNum} 楼是系统消息，只检查 AI 回复`;
+    else if (firstUser < 0 || floorNum - 1 < firstUser) floorErr = `第 ${floorNum} 楼是开场白，不检查`;
+    return floorErr ? null : { index: floorNum - 1, message: m };
   };
+  const paintTarget = () => {
+    const paste = body.querySelector('[data-r="mode"][data-m="paste"]').classList.contains("on");
+    let chat = null;
+    try { chat = ctx().chat; } catch {}
+    const latest = targetForCheck();
+    targetEl.textContent = paste ? "粘贴样本检测" : "检查回复";
+    if (floorInput) {
+      floorInput.setAttribute("aria-invalid", String(!!floorErr));
+      floorInput.max = String(Array.isArray(chat) ? Math.max(1, chat.length) : 1);
+      if (floorNum == null && latest) floorInput.value = String(latest.index + 1);
+    }
+    if (previewMeta && previewText) {
+      if (!latest) {
+        previewMeta.textContent = floorErr || "当前聊天暂无可预览的 AI 回复";
+        previewText.textContent = "";
+      } else {
+        const who = latest.message.name || (latest.message.is_user ? "用户" : "AI");
+        const len = String(latest.message.mes || "").length;
+        previewMeta.textContent = `#${latest.index + 1} · ${who} · ${len} 字（点击展开原文）`;
+        previewText.textContent = latest.message.mes || "";
+      }
+    }
+  };
+  if (floorInput) {
+    floorInput.addEventListener("input", () => {
+      const v = parseInt(floorInput.value, 10);
+      floorNum = Number.isFinite(v) && v >= 1 ? v : null;
+      paintTarget();
+    });
+  }
+  body.querySelector('[data-r="preview-toggle"]')?.addEventListener("click", (e) => {
+    const open = previewWrap.classList.toggle("open");
+    e.currentTarget.setAttribute("aria-expanded", String(open));
+  });
   paintTarget();
   body.querySelector('[data-r="more"]').addEventListener("click", (e) => {
     const acc = body.querySelector(`#${moreId}`);
@@ -221,11 +270,11 @@ function replyForm(name, { onSaved } = {}) {
     paintTarget();
     let text = body.querySelector('[data-r="sample"]').value, source = "粘贴的文字", reasoning = "", latest = null;
     if (mode === "latest") {
-      latest = latestReplyForCheck(ctx().chat);
-      if (!latest) { result.innerHTML = '<p class="pa-hint">没有可检查的 AI 回复（不检查开场白、用户和系统消息）。</p>'; pending = null; return; }
+      latest = targetForCheck();
+      if (!latest) { result.innerHTML = `<p class="pa-hint">${esc(floorErr || "没有可检查的 AI 回复（不检查开场白、用户和系统消息）。")}</p>`; pending = null; if (quickFixBtn) quickFixBtn.hidden = true; return; }
       text = latest.message.mes;
       reasoning = latest.message.extra?.reasoning || "";
-      source = `聊天第 ${latest.index + 1} 条消息`;
+      source = `第 ${latest.index + 1} 楼`;
     }
     const chat = ctx().chat;
     const layout = replyLayoutLazy(chat, latest ? latest.index : Array.isArray(chat) ? chat.length : 0, config);
@@ -235,6 +284,10 @@ function replyForm(name, { onSaved } = {}) {
     const reminder = buildReplyReminder(report, config);
     const plan = report.issues.length ? planReplyFix(text, config, { reasoning, layout, knownTags, parseTag }) : null;
     pending = plan && latest ? { index: latest.index, plan, snapshot: replyMessageSnapshot(latest.index) } : null;
+    if (quickFixBtn) {
+      quickFixBtn.hidden = !pending;
+      if (pending) quickFixBtn.textContent = `修复第 ${latest.index + 1} 楼`;
+    }
     const left = plan ? plan.after.issues : [];
     const fixId = accId("rfix");
     const fixDetail = plan ? `<b class="pa-sub">可修正的标签</b><ul class="pa-notes">${plan.steps.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
@@ -328,8 +381,8 @@ function replyForm(name, { onSaved } = {}) {
     if (!button || reviewCancel) return;
     let text = body.querySelector('[data-r="sample"]').value, identity = null;
     if (button.dataset.r === "ai-latest") {
-      const latest = latestReplyForCheck(ctx().chat);
-      if (!latest) { semanticResult.innerHTML = '<p class="pa-hint">没有可审查的最近 AI 回复。</p>'; return; }
+      const latest = targetForCheck();
+      if (!latest) { semanticResult.innerHTML = `<p class="pa-hint">${esc(floorErr || "没有可审查的 AI 回复。")}</p>`; return; }
       text = latest.message.mes; identity = semanticReplyIdentity(latest);
     }
     reviewCancel = new AbortController();

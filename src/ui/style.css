@@ -3577,3 +3577,847 @@ html.mcd-open #toast-container > .toast { animation: pa-toast-in 360ms cubic-bez
 #mcd-root .pa-sheet-pop.pa-pop-model .pa-mpick-item.on { font-weight: 600; }
 #mcd-root .pa-sheet-pop.pa-pop-model .pa-mpick-list:not(.pa-kpick) > .pa-mpick-item + .pa-mpick-item { margin-top: 0; }
 
+
+/* ==================== 2.13.0 性能优化与 10 项 UI/交互重做 ==================== */
+
+/* 0. 性能止血：移除高开销滚动区 backdrop-filter、clip-path 与 filter:blur 动画 */
+#mcd-root.pa-glass .pa-top,
+#mcd-root.pa-glass .pa-tabs,
+#mcd-root.pa-glass .pa-subnav,
+#mcd-root.pa-glass .pa-savebar {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: rgba(255, 251, 249, 0.86) !important;
+}
+#mcd-root.pa-dark.pa-glass .pa-top,
+#mcd-root.pa-dark.pa-glass .pa-tabs,
+#mcd-root.pa-dark.pa-glass .pa-subnav,
+#mcd-root.pa-dark.pa-glass .pa-savebar {
+  background: rgba(34, 34, 42, 0.90) !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop {
+  animation: pa-drop-gpu-in 210ms cubic-bezier(0.16, 1, 0.3, 1) backwards !important;
+  isolation: isolate;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop > .pa-sheet-body {
+  animation: none !important;
+}
+#mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop {
+  animation: pa-drop-gpu-out 140ms ease-out forwards !important;
+}
+@keyframes pa-drop-gpu-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pa-drop-gpu-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); }
+}
+#mcd-root .ico-morph > i,
+#mcd-root .live-swap-body.is-breathing,
+#mcd-root .chip-enter,
+#mcd-root .pa-valroll {
+  filter: none !important;
+}
+#mcd-root .pa-list, #mcd-root .pa-mpick-list, #mcd-root .pa-bk-rows {
+  contain: layout style;
+}
+
+/* 1. RareUI 模型选择器：低存在感幽灵搜索条 + 修复 p7 列表底部渲染裁切 */
+#mcd-root .pa-mfind-ghost {
+  display: flex; align-items: center; gap: 8px; padding: 0;
+}
+#mcd-root .pa-mfind-box {
+  flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px;
+  height: 34px; padding: 0 10px; border-radius: 10px;
+  background: rgba(120, 88, 96, 0.065);
+  border: 1px solid transparent;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out;
+}
+#mcd-root.pa-dark .pa-mfind-box { background: rgba(255, 255, 255, 0.06); }
+#mcd-root .pa-mfind-box:focus-within {
+  border-color: var(--pa-thread);
+  background: var(--pa-input-bg);
+}
+#mcd-root .pa-mfind-ico {
+  width: 14px; height: 14px; flex: none; fill: none; stroke: var(--pa-dim); stroke-width: 2;
+}
+#mcd-root .pa-mfind-in {
+  flex: 1 1 auto; min-width: 0; border: 0 !important; background: transparent !important;
+  box-shadow: none !important; padding: 0 !important; height: 100%; min-height: 0 !important;
+  font-size: var(--pa-fs-s) !important;
+}
+#mcd-root .pa-sheet-pop.pa-pop-model {
+  overflow: hidden; isolation: isolate;
+}
+#mcd-root .pa-sheet-pop.pa-pop-model .pa-sheet-body {
+  padding: 8px;
+}
+#mcd-root .pa-sheet-pop.pa-pop-model .pa-mpick-list {
+  padding-bottom: 6px;
+}
+
+/* 2. 底部 5 栏悬浮柔光胶囊岛 + 纯 GPU 弹性液滴（彻底重做“柔软的鳕鱼”） */
+@media (max-width: 999px) {
+  #mcd-root .pa-shell { position: relative; }
+  #mcd-root .pa-tabs {
+    position: relative;
+    margin: 4px 10px calc(8px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+    padding: 5px !important;
+    border-radius: 26px !important;
+    border: 1px solid var(--pa-line) !important;
+    background: var(--pa-tint) !important;
+    box-shadow: 0 8px 26px -6px rgba(40, 26, 34, 0.18), 0 1px 0 rgba(255, 255, 255, 0.65) inset !important;
+    gap: 0 !important;
+    touch-action: none;
+  }
+  #mcd-root.pa-dark .pa-tabs {
+    background: rgba(36, 36, 44, 0.94) !important;
+    box-shadow: 0 10px 28px -6px rgba(0, 0, 0, 0.55), 0 1px 0 rgba(255, 255, 255, 0.08) inset !important;
+  }
+  #mcd-root .pa-tabs-ink {
+    display: block !important;
+    position: absolute; left: 5px !important; top: 5px !important; right: auto !important;
+    border-radius: 21px !important;
+    background: var(--pa-sel, var(--pa-card-2)) !important;
+    border: 1px solid var(--pa-line);
+    transform-origin: center center;
+    will-change: transform;
+    z-index: 0; pointer-events: none;
+  }
+  #mcd-root .pa-tabs.pa-ink-drag .pa-tabs-ink { transition: none !important; }
+  #mcd-root .pa-tabs button {
+    border-radius: 20px !important;
+    min-height: 48px !important;
+    gap: 3px !important;
+    background: transparent !important;
+    color: var(--pa-dim);
+    transition: color 180ms ease-out, transform 130ms ease-out !important;
+  }
+  #mcd-root .pa-tabs button[aria-current="page"] {
+    background: transparent !important;
+    color: var(--pa-thread) !important;
+  }
+  #mcd-root .pa-tabs button[aria-current="page"] svg {
+    transform: translateY(-1px) scale(1.07);
+    stroke-width: 2.05;
+  }
+  #mcd-root .pa-tabs button > span { font-size: var(--pa-fs-s) !important; }
+}
+
+/* 4. 搜索框原地平滑展开（不再硬切顶下列表） */
+#mcd-root .pa-toolbar { position: relative; }
+#mcd-root .pa-toolbar > .pa-qrow:not([hidden]) {
+  animation: pa-qrow-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: right center;
+}
+@keyframes pa-qrow-in {
+  from { opacity: 0; transform: translate3d(14px, 0, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* 6. p4 备份自定义命名 + 不可删除小字时间 */
+#mcd-root .pa-bk-headline {
+  display: flex; align-items: center; gap: 5px; min-width: 0;
+}
+#mcd-root .pa-bk-name {
+  font-size: var(--pa-fs-m); font-weight: 600; color: var(--pa-text);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+#mcd-root .pa-bk-edit {
+  flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: var(--pa-dim);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background-color 140ms ease-out, color 140ms ease-out;
+}
+#mcd-root .pa-bk-edit:hover { background: var(--pa-card-2); color: var(--pa-thread); }
+#mcd-root .pa-bk-edit svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
+#mcd-root .pa-bk-in { height: 28px !important; min-height: 28px !important; padding: 2px 8px !important; font-size: var(--pa-fs-m) !important; }
+#mcd-root .pa-bk-time {
+  display: block; margin-top: 2px; font-size: var(--pa-fs-s); color: var(--pa-dim);
+  font-variant-numeric: tabular-nums; user-select: none;
+}
+
+/* 7. p5 语义审查卡片：楼层输入 + 独立完整模型行 + 可展开楼层预览 */
+#mcd-root .pa-rcard-t-wrap { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#mcd-root .pa-floor-pill {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 8px; border-radius: 9px;
+  border: 1px solid var(--pa-line); background: var(--pa-card);
+  font-size: var(--pa-fs-s); font-weight: 600; color: var(--pa-text);
+}
+#mcd-root .pa-floor-in {
+  width: 42px; border: 0 !important; background: transparent !important;
+  color: var(--pa-thread); font: inherit; font-weight: 700; text-align: center;
+  padding: 0 !important; outline: none; font-variant-numeric: tabular-nums;
+}
+#mcd-root .pa-raux-card {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 9px 11px; margin: 2px 0; border-radius: 11px;
+  border: 1px solid var(--pa-line); background: var(--pa-card);
+  color: var(--pa-text); text-align: left; cursor: pointer;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out, transform 110ms ease-out;
+}
+#mcd-root .pa-raux-card:hover { border-color: var(--pa-line-strong, var(--pa-line)); }
+#mcd-root .pa-raux-card:active { transform: scale(0.988); }
+#mcd-root .pa-raux-meta { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; gap: 2px; }
+#mcd-root .pa-raux-meta small { font-size: var(--pa-fs-s); color: var(--pa-dim); }
+#mcd-root .pa-raux-val {
+  font-size: var(--pa-fs-s); font-weight: 500; line-height: 1.4;
+  white-space: normal; word-break: break-word; color: var(--pa-text);
+}
+#mcd-root .pa-raux-chev { flex: none; color: var(--pa-dim); font-size: var(--pa-fs-l); }
+#mcd-root .pa-rpreview {
+  border: 1px solid var(--pa-line); border-radius: 11px; background: var(--pa-card); overflow: hidden;
+}
+#mcd-root .pa-rpreview-head {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 11px; border: 0; background: transparent; color: var(--pa-dim);
+  font: inherit; font-size: var(--pa-fs-s); text-align: left; cursor: pointer;
+}
+#mcd-root .pa-rpreview-head svg { width: 15px; height: 15px; transition: transform 200ms ease-out; }
+#mcd-root .pa-rpreview.open .pa-rpreview-head svg { transform: rotate(90deg); }
+#mcd-root .pa-rpreview-body {
+  display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms ease-out;
+}
+#mcd-root .pa-rpreview.open .pa-rpreview-body { grid-template-rows: 1fr; }
+#mcd-root .pa-rpreview-inner { overflow: hidden; }
+#mcd-root .pa-rpreview-text {
+  margin: 0 !important; padding: 8px 11px 10px !important; border-top: 1px solid var(--pa-line);
+  border-radius: 0 !important; max-height: 180px; overflow-y: auto; font-size: var(--pa-fs-s);
+}
+
+/* 8. p6 匹配标签输入框：彻底统一三行风格（左对齐标准圆角输入框） */
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in {
+  flex-wrap: wrap !important; gap: 6px 12px !important; align-items: center;
+}
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in > .pa-rt-lbl {
+  min-width: 116px;
+}
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in > input.pa-rt-v {
+  flex: 1 1 180px !important; width: 100% !important; margin: 0 !important;
+  text-align: left !important;
+  border: 1px solid var(--pa-line) !important;
+  border-radius: 10px !important;
+  background: var(--pa-input-bg) !important;
+  padding: 7px 11px !important;
+  color: var(--pa-text) !important;
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in > input.pa-rt-v:focus {
+  border-color: var(--pa-thread) !important;
+  box-shadow: 0 0 0 3px var(--pa-sel, rgba(122, 66, 86, 0.14)) !important;
+}
+
+/* 9. p8 站点更多菜单重做（同心圆角 + 清晰图标 + 独立双胶囊） */
+#mcd-root .pa-sitesmore-v2 .pa-sm-main {
+  display: flex !important; align-items: flex-start; gap: 10px; padding: 10px !important; border-radius: 10px !important;
+}
+#mcd-root .pa-sitesmore-v2 .pa-sm-ico {
+  width: 17px; height: 17px; flex: none; margin-top: 2px; fill: none; stroke: var(--pa-dim); stroke-width: 1.9;
+}
+#mcd-root .pa-sitesmore-v2 .pa-sm-txt { flex: 1 1 auto; min-width: 0; }
+#mcd-root .pa-sitesmore-v2 .pa-sm-sep { height: 1px; background: var(--pa-line); margin: 4px 6px 6px; }
+#mcd-root .pa-sitesmore-v2 .pa-sm-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 2px; }
+#mcd-root .pa-sitesmore-v2 .pa-sm-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; border-radius: 10px; border: 1px solid var(--pa-line);
+  background: var(--pa-card); color: var(--pa-text);
+  font: inherit; font-size: var(--pa-fs-m); font-weight: 500; cursor: pointer;
+  transition: background-color 130ms ease-out, transform 110ms ease-out;
+}
+#mcd-root .pa-sitesmore-v2 .pa-sm-pill:hover { background: var(--pa-card-2); }
+#mcd-root .pa-sitesmore-v2 .pa-sm-pill:active { transform: scale(0.96); }
+#mcd-root .pa-sitesmore-v2 .pa-sm-pill:disabled { opacity: 0.45; cursor: default; }
+#mcd-root .pa-sitesmore-v2 .pa-sm-pill svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; }
+
+/* 10. 文字大小无级滑杆 */
+#mcd-root .pa-fs-smooth .pa-fs-track { position: relative; }
+#mcd-root .pa-fs-stdmark {
+  position: absolute; left: 37.5%; top: 50%; transform: translate(-50%, -50%);
+  width: 2px; height: 12px; border-radius: 2px; background: var(--pa-line-strong, var(--pa-line));
+  pointer-events: none;
+}
+#mcd-root .pa-fs-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px;
+}
+
+/* ==================== 4b. 原地变形胶囊搜索栏（匹配定稿样式） ==================== */
+#mcd-root .pa-toolbar { position: relative; }
+#mcd-root .pa-toolbar > :not(.pa-morph-q) {
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1), transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+#mcd-root .pa-toolbar.pa-q-active > :not(.pa-morph-q) {
+  opacity: 0 !important;
+  transform: scale(0.96);
+  pointer-events: none !important;
+}
+#mcd-root .pa-toolbar > .pa-morph-q {
+  position: absolute !important;
+  inset: 6px 12px !important;
+  z-index: 6;
+  margin: 0 !important;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center;
+  gap: 8px;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#mcd-root .pa-toolbar > .pa-morph-q[hidden],
+#mcd-root .pa-pane > .pa-morph-q[hidden] {
+  display: none !important;
+}
+#mcd-root .pa-pane { position: relative; }
+#mcd-root .pa-pane > .pa-pane-head {
+  transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1), transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+#mcd-root .pa-pane.pa-pane-q-active > .pa-pane-head {
+  opacity: 0 !important;
+  transform: scale(0.96);
+  pointer-events: none !important;
+}
+#mcd-root .pa-pane > .pa-morph-q {
+  position: absolute !important;
+  top: 6px; left: 10px; right: 10px;
+  z-index: 6;
+  margin: 0 !important; padding: 0 !important;
+  display: flex !important; align-items: center; gap: 8px;
+  background: transparent !important; border: 0 !important; box-shadow: none !important;
+}
+#mcd-root .pa-bk-q .pa-morph-q {
+  display: flex !important; align-items: center; gap: 8px;
+  padding: 6px 12px !important; background: transparent !important; border: 0 !important;
+}
+#mcd-root .pa-morph-q:not([hidden]) {
+  animation: pa-morph-in 230ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  transform-origin: right center;
+}
+@keyframes pa-morph-in {
+  from { opacity: 0; transform: translate3d(18px, 0, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+#mcd-root .pa-morph-box {
+  flex: 1 1 auto; min-width: 0; height: 38px;
+  display: flex; align-items: center; gap: 8px;
+  padding: 0 10px 0 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--pa-thread);
+  background: var(--pa-input-bg, #fff);
+  box-shadow: 0 0 0 3px var(--pa-sel, rgba(122, 66, 86, 0.14));
+  transition: box-shadow 150ms ease-out, border-color 150ms ease-out;
+}
+#mcd-root .pa-morph-ico {
+  width: 15px; height: 15px; flex: none;
+  fill: none; stroke: var(--pa-dim); stroke-width: 2;
+  stroke-linecap: round; stroke-linejoin: round;
+}
+#mcd-root .pa-morph-in {
+  flex: 1 1 auto !important; min-width: 0 !important; width: 100% !important;
+  height: 100% !important; min-height: 0 !important;
+  border: 0 !important; background: transparent !important; box-shadow: none !important;
+  padding: 0 !important; margin: 0 !important; outline: none !important;
+  color: var(--pa-text) !important; font-size: var(--pa-fs-m) !important;
+}
+#mcd-root .pa-morph-in::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
+#mcd-root .pa-morph-clr {
+  flex: none; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 50%;
+  background: var(--pa-card-2, rgba(120, 88, 96, 0.12)); color: var(--pa-dim);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: var(--pa-fs-c); line-height: 1; cursor: pointer;
+  transition: background-color 120ms ease-out, color 120ms ease-out, transform 100ms ease-out;
+}
+#mcd-root .pa-morph-clr:hover { color: var(--pa-text); }
+#mcd-root .pa-morph-clr:active { transform: scale(0.9); }
+#mcd-root .pa-morph-clr[hidden] { display: none !important; }
+#mcd-root .pa-morph-cancel {
+  flex: none; height: 36px !important; min-height: 36px !important;
+  padding: 0 12px !important; border-radius: 10px !important;
+  border: 1px solid var(--pa-line) !important;
+  background: var(--pa-card, rgba(255,255,255,0.72)) !important;
+  color: var(--pa-text) !important; font-size: var(--pa-fs-s) !important; font-weight: 500;
+  white-space: nowrap;
+}
+#mcd-root .pa-morph-cancel:active { transform: scale(0.95); }
+
+/* ==================== 11. RareUI 原地开盖删除（精修版）+ 主题自适应浮窗胶囊 ==================== */
+#mcd-root .pa-toolbar [data-r="add"],
+#mcd-root .pa-bk-bar [data-b="add"] {
+  transition: width 260ms cubic-bezier(0.32, 0.72, 0, 1), opacity 180ms ease-out, margin 260ms ease-out, padding 260ms ease-out, border-width 200ms ease-out;
+}
+#mcd-root .pa-toolbar.pa-del-active [data-r="add"],
+#mcd-root .pa-bk-bar.pa-del-active [data-b="add"] {
+  width: 0 !important;
+  min-width: 0 !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-width: 0 !important;
+  opacity: 0 !important;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#mcd-root .pa-rdb-host {
+  position: relative !important;
+  width: 36px !important;
+  min-width: 36px !important;
+  height: 36px !important;
+  padding: 0 !important;
+  border-radius: 12px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  color: inherit !important;
+  box-shadow: none !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: flex-start;
+  overflow: visible !important;
+  flex: none;
+  transition: width 520ms cubic-bezier(0.32, 0.72, 0, 1), background-color 200ms ease-out, box-shadow 200ms ease-out !important;
+}
+#mcd-root .pa-rdb-host.pa-rdb-open {
+  width: 82px !important;
+  border-color: var(--pa-line) !important;
+  background: var(--pa-card) !important;
+}
+#mcd-root .pa-rdb-trigger {
+  position: relative;
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+}
+#mcd-root .pa-rdb-bin-svg {
+  grid-area: 1 / 1;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.95;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  overflow: visible;
+  transition: opacity 200ms cubic-bezier(0.32, 0.72, 0, 1), transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+#mcd-root .pa-rdb-lid {
+  transform-box: view-box;
+  transform-origin: 3px 6px;
+  transition: transform 560ms cubic-bezier(0.34, 1.15, 0.64, 1);
+}
+#mcd-root .pa-rdb-wall {
+  transform-origin: 12px 20px;
+  transition: transform 500ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+#mcd-root .pa-rdb-host.pa-rdb-open .pa-rdb-lid { transform: rotate(-34deg); }
+#mcd-root .pa-rdb-host.pa-rdb-open .pa-rdb-wall { transform: scaleY(0.68); }
+#mcd-root .pa-rdb-host.pa-rdb-kept .pa-rdb-bin-svg { animation: pa-rdb-settle 420ms cubic-bezier(0.32, 0.72, 0, 1); }
+@keyframes pa-rdb-settle {
+  0% { transform: scale(1); }
+  45% { transform: scale(0.84); }
+  100% { transform: scale(1); }
+}
+/* Recessed cool-grey drawer + lifted porcelain white circle */
+#mcd-root .pa-rdb-drawer {
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  width: 44px;
+  border-radius: 10px;
+  background: var(--pa-card-2);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transform: translateX(-6px) scale(0.92);
+  pointer-events: none;
+  transition: opacity 280ms cubic-bezier(0.32, 0.72, 0, 1), transform 380ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+#mcd-root .pa-rdb-host.pa-rdb-open .pa-rdb-drawer {
+  opacity: 1;
+  transform: translateX(0) scale(1);
+  pointer-events: auto;
+  transition-delay: 90ms;
+}
+#mcd-root .pa-rdb-notch {
+  position: absolute;
+  left: -4px;
+  top: 50%;
+  width: 5px;
+  height: 9px;
+  transform: translateY(-50%);
+  background: inherit;
+  -webkit-clip-path: polygon(100% 0, 0 50%, 100% 100%);
+  clip-path: polygon(100% 0, 0 50%, 100% 100%);
+}
+#mcd-root .pa-rdb-ok {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--pa-tint);
+  box-shadow: 0 0.5px 1px rgba(0,0,0,0.06), 0 1.5px 4px rgba(0,0,0,0.10);
+  display: grid;
+  place-items: center;
+  color: var(--pa-dim);
+  opacity: 0.55;
+  cursor: not-allowed;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 180ms cubic-bezier(0.22, 1.15, 0.36, 1), opacity 180ms ease-out, color 180ms ease-out, background-color 180ms ease-out;
+}
+#mcd-root .pa-rdb-ok.is-ready { opacity: 1; color: var(--pa-warn); cursor: pointer; }
+#mcd-root .pa-rdb-ok.is-ready:hover { transform: scale(1.05); }
+#mcd-root .pa-rdb-ok.is-ready:active { transform: scale(0.92); }
+#mcd-root .pa-rdb-chk-svg { width: 14px; height: 14px; display: block; }
+#mcd-root .pa-rdb-chk {
+  fill: none; stroke: currentColor; stroke-width: 2.8; stroke-linecap: round; stroke-linejoin: round;
+}
+
+/* 底部主题自适应常驻浮窗胶囊（浅色柔白瓷感 / 深色高级炭黑） */
+#mcd-root .pa-delpill {
+  position: fixed !important;
+  left: 50% !important;
+  right: auto !important;
+  bottom: calc(14px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+  transform: translateX(-50%);
+  width: min(calc(100% - 28px), 348px) !important;
+  padding: 9px 12px 9px 9px !important;
+  border-radius: 999px !important;
+  border: 1px solid var(--pa-line) !important;
+  background: var(--pa-tint) !important;
+  color: var(--pa-text) !important;
+  box-shadow: 0 10px 28px -6px rgba(56, 36, 44, 0.18), 0 2px 6px rgba(56, 36, 44, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 11px !important;
+  z-index: 30;
+  animation: pa-delpill-in 260ms cubic-bezier(0.22, 1.15, 0.36, 1) both !important;
+}
+#mcd-root.pa-dark .pa-delpill {
+  box-shadow: 0 12px 32px -6px rgba(0, 0, 0, 0.55) !important;
+}
+#mcd-root .pa-delpill[hidden] { display: none !important; }
+@keyframes pa-delpill-in {
+  from { opacity: 0; transform: translate(-50%, 14px) scale(0.94); }
+  to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+#mcd-root .pa-delpill-ico {
+  width: 34px; height: 34px; flex: none; border-radius: 12px;
+  background: var(--pa-card-2); color: var(--pa-dim);
+  font-size: var(--pa-fs-m); font-weight: 700; font-variant-numeric: tabular-nums;
+  display: grid; place-items: center;
+  transition: background-color 220ms ease-out, color 220ms ease-out, transform 220ms cubic-bezier(0.22, 1.15, 0.36, 1);
+}
+#mcd-root .pa-delpill.has-sel .pa-delpill-ico {
+  background: color-mix(in srgb, var(--pa-warn) 16%, transparent); color: var(--pa-warn);
+}
+#mcd-root .pa-delpill-txt { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+#mcd-root .pa-delpill .pa-selcount { font-size: var(--pa-fs-c) !important; font-weight: 700 !important; line-height: 1.25; color: inherit !important; }
+#mcd-root .pa-delpill-sub { font-size: var(--pa-fs-s) !important; line-height: 1.25; color: var(--pa-dim) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mcd-root .pa-delpill .pa-delbar-acts { flex: none; margin-left: auto; display: flex; align-items: center; gap: 6px; }
+#mcd-root .pa-delpill .pa-delbar-acts .pa-btn {
+  height: 36px !important; min-height: 36px !important; padding: 0 14px !important;
+  border-radius: 999px !important; font-size: var(--pa-fs-c) !important; font-weight: 500;
+}
+#mcd-root .pa-delpill-all { border: 1px solid var(--pa-line) !important; background: var(--pa-card) !important; color: var(--pa-text) !important; }
+#mcd-root .pa-delpill-all:hover { background: var(--pa-card-2) !important; }
+
+/* ==================== 2.13.1 十项深度美化与交互精修 ==================== */
+
+/* 3. 搜索框变形高度严格对齐 34px（不再比选择框大一圈） */
+#mcd-root .pa-toolbar > .pa-morph-q {
+  inset: auto 12px !important;
+  top: 50% !important;
+  transform: translateY(-50%);
+  height: 34px !important;
+}
+#mcd-root .pa-morph-q:not([hidden]) {
+  animation: pa-morph-in-v2 210ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+@keyframes pa-morph-in-v2 {
+  from { opacity: 0; transform: translate3d(14px, -50%, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, -50%, 0) scale(1); }
+}
+#mcd-root .pa-pane > .pa-morph-q:not([hidden]),
+#mcd-root .pa-bk-q .pa-morph-q:not([hidden]) {
+  animation: pa-morph-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+#mcd-root .pa-morph-box {
+  height: 34px !important;
+  border-width: 1px !important;
+  border-radius: 10px !important;
+  box-shadow: 0 0 0 2px var(--pa-sel, rgba(122, 66, 86, 0.12)) !important;
+}
+#mcd-root .pa-morph-cancel {
+  height: 34px !important;
+  min-height: 34px !important;
+  border-radius: 10px !important;
+}
+
+/* 2. 移动模式重设计：精炼顶部操作卡 + 清晰虚线插入槽 */
+#mcd-root .pa-movebar-v2 {
+  display: flex !important;
+  flex-direction: column !important;
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+  gap: 6px !important;
+  margin: 0 12px 8px !important;
+  padding: 10px 12px !important;
+  border-radius: 14px !important;
+  border: 1px solid var(--pa-line) !important;
+  background: var(--pa-tint) !important;
+  box-shadow: 0 4px 16px -4px rgba(40, 26, 34, 0.12) !important;
+  overflow: hidden !important;
+  animation: pa-bar-up 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+#mcd-root .pa-movebar-v2[hidden] { display: none !important; }
+#mcd-root .pa-mv-top {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  flex: 0 0 auto; width: 100%;
+}
+#mcd-root .pa-mv-badge {
+  display: inline-flex; align-items: center; max-width: 100%; padding: 3px 10px; border-radius: 999px;
+  background: var(--pa-sel, rgba(71,93,86,0.12)); color: var(--pa-thread); font-size: var(--pa-fs-s);
+}
+#mcd-root .pa-mv-badge b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mcd-root .pa-mv-acts { display: flex; align-items: center; gap: 6px; margin-left: auto; flex: none; }
+#mcd-root .pa-movebar-v2 > .pa-move-hint {
+  flex: 0 0 auto !important;
+  width: 100% !important;
+  margin: 0 !important;
+  font-size: var(--pa-fs-s) !important;
+  line-height: 1.4 !important;
+  color: var(--pa-dim) !important;
+  white-space: normal !important;
+}
+#mcd-root .pa-list > .pa-slot {
+  margin: 4px 12px 8px !important;
+  width: calc(100% - 24px) !important;
+  min-height: 36px;
+  border-radius: 11px !important;
+  border: 1.5px dashed var(--pa-line-strong, var(--pa-line)) !important;
+  background: var(--pa-card) !important;
+  color: var(--pa-thread) !important;
+  font-weight: 500;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out, transform 110ms ease-out;
+}
+#mcd-root .pa-list > .pa-slot:hover { background: var(--pa-sel) !important; border-color: var(--pa-thread) !important; }
+
+/* 4. 缝合「到」页面重设计：清爽双胶囊快捷栏，隐藏旧版突兀顶行 */
+#mcd-root .pa-dst-list > .pa-slot[data-act="top"] { display: none !important; }
+#mcd-root .pa-dst-quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 4px 12px 10px;
+}
+#mcd-root .pa-dst-chip {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; padding: 0 12px; border-radius: 11px;
+  border: 1px solid var(--pa-line);
+  background: var(--pa-card);
+  color: var(--pa-text);
+  font: inherit; font-size: var(--pa-fs-s); font-weight: 500;
+  cursor: pointer;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, transform 110ms ease-out;
+}
+#mcd-root .pa-dst-chip svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#mcd-root .pa-dst-chip:hover { background: var(--pa-card-2); border-color: var(--pa-line-strong, var(--pa-line)); }
+#mcd-root .pa-dst-chip:active { transform: scale(0.96); }
+#mcd-root .pa-dst-chip.on {
+  border-color: var(--pa-thread);
+  background: var(--pa-sel);
+  color: var(--pa-thread);
+  font-weight: 600;
+}
+
+/* 5. 弹窗舒适度优化：短弹窗居中浮卡，长底部弹窗四周留距圆角化（不再死贴底边切平） */
+#mcd-root .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center) {
+  margin: 0 10px calc(10px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+  width: calc(100% - 20px) !important;
+  max-width: 560px;
+  border-radius: 20px !important;
+  border: 1px solid var(--pa-line) !important;
+  box-shadow: 0 16px 44px -8px rgba(0, 0, 0, 0.28) !important;
+}
+#mcd-root .pa-sheet.pa-sheet-center {
+  border-radius: 20px !important;
+  margin: auto 14px !important;
+  width: min(calc(100% - 28px), 420px) !important;
+}
+
+/* 7. p7 思维链卡片美化（去除生硬下划线，统一胶囊按钮与柔和标签） */
+#mcd-root [data-page="cot"] .pa-h { font-size: var(--pa-fs-m); font-weight: 700; }
+#mcd-root [data-page="cot"] .pa-link {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 10px !important; border-radius: 999px;
+  border: 1px solid var(--pa-line); background: var(--pa-card);
+  text-decoration: none !important; color: var(--pa-dim); font-size: var(--pa-fs-s); font-weight: 500;
+  transition: background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
+}
+#mcd-root [data-page="cot"] .pa-link:hover { background: var(--pa-card-2); color: var(--pa-text); border-color: var(--pa-line-strong, var(--pa-line)); }
+#mcd-root .pa-cot-card, #mcd-root [data-page="cot"] .pa-card {
+  border-radius: 16px !important;
+  padding: 14px !important;
+}
+#mcd-root [data-page="cot"] .pa-ctag,
+#mcd-root [data-page="cot"] .pa-chip {
+  border-radius: 8px;
+  border: 1px solid var(--pa-line);
+  background: var(--pa-tint);
+  padding: 2px 9px;
+  font-weight: 500;
+}
+
+/* 8. 检查页（变量 & 回复）视觉美化 + 匹配标签说明归位到卡片内部 */
+#mcd-root .pa-rt-inline-note,
+#mcd-root .pa-rtags .pa-why-note {
+  flex: 1 0 100%;
+  margin: 4px 0 0 !important;
+  padding: 7px 10px !important;
+  border-radius: 9px !important;
+  background: var(--pa-card-2) !important;
+  font-size: var(--pa-fs-s) !important;
+  line-height: 1.45;
+  color: var(--pa-dim);
+}
+#mcd-root [data-page="vars"] .pa-card,
+#mcd-root [data-page="reply"] .pa-card {
+  border-radius: 16px !important;
+  box-shadow: 0 2px 10px rgba(40, 26, 34, 0.05);
+}
+
+/* 9. 副 API 页面美化：更精致的功能路由卡与渠道卡片层次 */
+#mcd-root .pa-aux-fn {
+  border-radius: 16px !important;
+  padding: 13px 14px !important;
+  display: flex; flex-direction: column; gap: 10px;
+  box-shadow: 0 2px 10px rgba(40, 26, 34, 0.05);
+}
+#mcd-root .pa-aux-fn .pa-aux-row.model-box {
+  border-radius: 11px !important;
+  padding: 9px 12px !important;
+  background: var(--pa-input-bg) !important;
+  border: 1px solid var(--pa-line) !important;
+  transition: border-color 150ms ease-out, background-color 150ms ease-out, transform 110ms ease-out;
+}
+#mcd-root .pa-aux-fn .pa-aux-row.model-box:hover { border-color: var(--pa-line-strong, var(--pa-line)) !important; }
+#mcd-root .pa-aux-fn .pa-aux-row.model-box:active { transform: scale(0.988); }
+#mcd-root .pa-aux-chs .pa-sitecard {
+  border-radius: 16px !important;
+  padding: 11px 12px 11px 14px !important;
+  box-shadow: 0 2px 10px rgba(40, 26, 34, 0.05);
+}
+
+/* 10. 主题美化切换丝滑动效 */
+#mcd-root.pa-theme-xfade,
+#mcd-root.pa-theme-xfade :is(.pa-shell, .pa-top, .pa-tabs, .pa-subnav, .pa-card, .pa-group, .pa-row, .pa-btn, .pa-sheet, .pa-input, .pa-select, .pa-namebtn, .pa-selbar) {
+  transition: background-color 360ms cubic-bezier(0.16, 1, 0.3, 1), color 320ms ease-out, border-color 320ms ease-out, box-shadow 320ms ease-out !important;
+}
+#mcd-root.pa-theme-xfade .pa-shell {
+  animation: pa-theme-breath 380ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes pa-theme-breath {
+  0% { opacity: 0.88; transform: scale(0.992); }
+  100% { opacity: 1; transform: scale(1); }
+}
+#mcd-root [data-theme-id] {
+  transition: transform 200ms cubic-bezier(0.22, 1.15, 0.36, 1), border-color 220ms ease-out, box-shadow 220ms ease-out !important;
+}
+#mcd-root [data-theme-id]:active { transform: scale(0.95); }
+#mcd-root [data-theme-id][aria-pressed="true"],
+#mcd-root [data-theme-id].on {
+  transform: scale(1.02);
+}
+
+/* ==================== 2.13.2 四项精准收口微调 ==================== */
+/* 1. 思维链卡片底部操作：左「不是思维链」右「接入条目」 */
+#mcd-root .pa-cot-act {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between !important;
+  gap: 10px;
+  padding-top: 10px;
+  margin-top: 10px;
+  border-top: 1px solid var(--pa-line);
+}
+/* 2. 移动模式已有「置顶/置底」，隐藏列表顶部重复的「↑ 最前面」槽位 */
+#mcd-root .pa-list.pa-move-has-topbtn > .pa-slot[data-act="top"] {
+  display: none !important;
+}
+/* 3. 缝合「到」快捷栏：新建分组已移到顶部搜索旁，这里只留轻巧单枚「放到最前」 */
+#mcd-root .pa-dst-quick.pa-dst-quick-1 {
+  display: flex;
+  justify-content: flex-start;
+  margin: 4px 12px 8px;
+}
+#mcd-root .pa-dst-quick.pa-dst-quick-1 .pa-dst-chip {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+}
+/* 4. 短弹窗光学居中偏上（约 43% 视口高度，符合视觉重心与单手人体工学） */
+#mcd-root .pa-sheet-mask.pa-mask-center {
+  align-items: center !important;
+  padding-bottom: 11vh !important;
+}
+
+/* ==================== 2.13.3 弹窗高低分层与光学居中修复 ==================== */
+@media (pointer: fine), (pointer: coarse) {
+  #mcd-root .pa-sheet-mask.pa-mask-center {
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 16px 14px 10vh !important;
+  }
+}
+#mcd-root .pa-sheet.pa-sheet-tall-float {
+  margin: 0 8px calc(8px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+  width: calc(100% - 16px) !important;
+  border-radius: 22px !important;
+  max-height: calc(var(--pa-vh, 100dvh) * .84) !important;
+}
+#mcd-root .pa-sheet.pa-sheet-tall-float::after {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--pa-line-strong, var(--pa-line));
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+#mcd-root .pa-sheet.pa-sheet-tall-float > .pa-sheet-head {
+  padding-top: 16px !important;
+}
+
+/* 2.13.0 系统开启「减少动态效果」时，新加的弹出、变形、胶囊、移动栏、换配色动效都不播；删除按钮开盖、底栏选中块直接落位 */
+@media (prefers-reduced-motion: reduce) {
+    #mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop,
+    #mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop,
+    #mcd-root .pa-toolbar > .pa-qrow:not([hidden]),
+    #mcd-root .pa-morph-q:not([hidden]),
+    #mcd-root .pa-pane > .pa-morph-q:not([hidden]),
+    #mcd-root .pa-bk-q .pa-morph-q:not([hidden]),
+    #mcd-root .pa-rdb-host.pa-rdb-kept .pa-rdb-bin-svg,
+    #mcd-root .pa-delpill,
+    #mcd-root .pa-movebar-v2,
+    #mcd-root.pa-theme-xfade .pa-shell { animation: none !important; }
+    #mcd-root .pa-rdb-host, #mcd-root .pa-rdb-host *, #mcd-root .pa-delpill-ico, #mcd-root .pa-tabs-ink { transition: none !important; }
+}
+/* 楼层号输入：键盘聚焦看得见，填了不能检查的楼层标红 */
+#mcd-root .pa-floor-pill:focus-within { border-color: var(--pa-thread); box-shadow: 0 0 0 2px color-mix(in srgb, var(--pa-thread) 28%, transparent); }
+#mcd-root .pa-floor-in[aria-invalid="true"] { color: var(--pa-warn); }
+/* 移动栏：手机上按钮放不进一行时，按钮单独一行、铺满，不在左边留一大块空 */
+#mcd-root .pa-mv-acts { flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+#mcd-root .pa-mv-acts .pa-sq { width: 34px; min-width: 34px; padding: 0 !important; display: inline-grid; place-items: center; }
+@media (max-width: 520px) {
+    #mcd-root .pa-mv-acts { flex: 1 1 100%; margin-left: 0; justify-content: stretch; }
+    #mcd-root .pa-mv-acts .pa-btn:not(.pa-sq) { flex: 1 1 0; min-width: 0; }
+}

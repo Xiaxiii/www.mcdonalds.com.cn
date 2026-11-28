@@ -353,7 +353,7 @@ function crossfadeTheme(root) {
   if (!root || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   clearTimeout(root._paXfadeTimer);
   root.classList.add("pa-theme-xfade");
-  root._paXfadeTimer = setTimeout(() => root.classList.remove("pa-theme-xfade"), 300);
+  root._paXfadeTimer = setTimeout(() => root.classList.remove("pa-theme-xfade"), 420);
 }
 function bindThemeCards(box, after) {
   box.addEventListener("click", (e) => {
@@ -441,8 +441,10 @@ function bindBgPanel(box, rerender) {
 // 2.12.6 改成七档滑杆（同 iOS「更大字体」），第四档是标准；以前存的「小 / 标准 / 大」对应第二、四、六档
 var FS_KEY = "mcdonalds:fontSize";
 var FS_STEPS = [0.85, 0.9, 0.95, 1, 1.06, 1.12, 1.2];
-var FS_STD = 3;
-var FS_OLD = { s: 1, m: 3, l: 5 };
+var FS_MIN = 85;
+var FS_MAX = 125;
+var FS_STD_PCT = 100;
+var FS_OLD = { s: 90, m: 100, l: 112 };
 function fontSizePref() {
   let v = null;
   try {
@@ -450,39 +452,53 @@ function fontSizePref() {
   } catch {
   }
   if (v in FS_OLD) return FS_OLD[v];
-  const i = Number(v);
-  return v !== null && Number.isInteger(i) && i >= 0 && i < FS_STEPS.length ? i : FS_STD;
+  const n = Number(v);
+  if (v !== null && Number.isFinite(n)) {
+    if (Number.isInteger(n) && n >= 0 && n < FS_STEPS.length) return Math.round(FS_STEPS[n] * 100);
+    if (n >= FS_MIN && n <= FS_MAX) return Math.round(n);
+  }
+  return FS_STD_PCT;
 }
-function applyFontSize(root, i = fontSizePref()) {
-  if (root) root.style.setProperty("--pa-k", String(FS_STEPS[i]));
+function applyFontSize(root, pct = fontSizePref()) {
+  const p = Math.max(FS_MIN, Math.min(FS_MAX, Math.round(Number(pct) || FS_STD_PCT)));
+  if (root) root.style.setProperty("--pa-k", String((p / 100).toFixed(2)));
 }
-function fsText(i) {
-  return i === FS_STD ? "标准" : `${Math.round(FS_STEPS[i] * 100)}%`;
+function fsText(pct) {
+  return pct === FS_STD_PCT ? "100%（标准）" : `${pct}%`;
 }
 function fontSizeSeg() {
   const cur = fontSizePref();
-  const ticks = FS_STEPS.map((_, i) => `<i${i === FS_STD ? ' class="pa-fs-std"' : ""}></i>`).join("");
-  return `<div class="pa-fs" style="--pa-fs-p:${cur / (FS_STEPS.length - 1)}">
+  const ratio = (cur - FS_MIN) / (FS_MAX - FS_MIN);
+  return `<div class="pa-fs pa-fs-smooth" style="--pa-fs-p:${ratio}">
       <span class="pa-fs-a" aria-hidden="true">小</span>
-      <div class="pa-fs-track"><input type="range" min="0" max="${FS_STEPS.length - 1}" step="1" value="${cur}" aria-label="文字大小" aria-valuetext="${fsText(cur)}"><div class="pa-fs-ticks" aria-hidden="true">${ticks}</div></div>
+      <div class="pa-fs-track"><span class="pa-fs-stdmark" aria-hidden="true"></span><input type="range" min="${FS_MIN}" max="${FS_MAX}" step="1" value="${cur}" aria-label="文字大小" aria-valuetext="${fsText(cur)}"></div>
       <span class="pa-fs-a pa-fs-big" aria-hidden="true">大</span>
     </div>
-    <small class="pa-dim pa-fs-note"><span class="pa-fs-now">${fsText(cur)}</span> · 只对这台设备生效</small>`;
+    <div class="pa-fs-foot"><small class="pa-dim pa-fs-note"><span class="pa-fs-now">${fsText(cur)}</span> · 只对这台设备生效</small><button type="button" class="pa-link pa-fs-reset"${cur === FS_STD_PCT ? " hidden" : ""}>恢复标准</button></div>`;
 }
 function bindFontSize(box) {
-  // 拖动时整个面板跟着变，松手前就能看到效果
+  const setPct = (p, r) => {
+    const pct = Math.max(FS_MIN, Math.min(FS_MAX, Math.round(Number(p) || FS_STD_PCT)));
+    try { localStorage.setItem(FS_KEY, String(pct)); } catch {}
+    applyFontSize(document.getElementById("mcd-root"), pct);
+    if (r) {
+      r.value = String(pct);
+      r.setAttribute("aria-valuetext", fsText(pct));
+      r.closest(".pa-fs").style.setProperty("--pa-fs-p", String((pct - FS_MIN) / (FS_MAX - FS_MIN)));
+    }
+    const now = box.querySelector(".pa-fs-now");
+    if (now) now.textContent = fsText(pct);
+    const rst = box.querySelector(".pa-fs-reset");
+    if (rst) rst.hidden = pct === FS_STD_PCT;
+  };
   box.addEventListener("input", (e) => {
     const r = e.target.closest('.pa-fs input[type="range"]');
     if (!r) return;
-    const i = Number(r.value);
-    try {
-      localStorage.setItem(FS_KEY, String(i));
-    } catch {
-    }
-    applyFontSize(document.getElementById("mcd-root"), i);
-    r.setAttribute("aria-valuetext", fsText(i));
-    r.closest(".pa-fs").style.setProperty("--pa-fs-p", String(i / (FS_STEPS.length - 1)));
-    const now = box.querySelector(".pa-fs-now");
-    if (now) now.textContent = fsText(i);
+    setPct(r.value, r);
+  });
+  box.addEventListener("click", (e) => {
+    if (!e.target.closest(".pa-fs-reset")) return;
+    const r = box.querySelector('.pa-fs input[type="range"]');
+    setPct(FS_STD_PCT, r);
   });
 }

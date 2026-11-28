@@ -385,7 +385,7 @@ function mountCot(page, app) {
       html += `<details class="pa-card"><summary><b>${nm(c2.id)}</b><small>${c2.reads.length ? `读取 ${c2.reads.length} 个变量` : "不读取变量（文字提及）"}</small></summary>
                 ${reads ? `<ul class="pa-reads">${reads}</ul>` : ""}
                 ${c2.mentions.length ? `<p class="pa-hint">文中出现的标签和英文词：${c2.mentions.slice(0, 12).map(esc).join("、")}</p>` : ""}
-                <div class="pa-card-act"><button class="pa-btn pa-btn-soft pa-btn-s" data-cotpick="${esc(c2.id)}">接入条目</button><button class="pa-link" data-mark="${esc(c2.id)}" data-v="0">不是思维链</button></div></details>`;
+                <div class="pa-card-act pa-cot-act"><button class="pa-link" data-mark="${esc(c2.id)}" data-v="0">不是思维链</button><button class="pa-btn pa-btn-soft pa-btn-s" data-cotpick="${esc(c2.id)}">接入条目</button></div></details>`;
     }
     html += "</div>";
     html += `<div class="pa-row-head"><h3 class="pa-h">开启条目与思维链的关联</h3>${a.cotIds.length ? `<button class="pa-link" data-batchhook="1">批量用变量接入</button>` : ""}</div>
