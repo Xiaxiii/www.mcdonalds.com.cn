@@ -42,13 +42,13 @@ try {
   await page.waitForTimeout(100);
   assert.deepEqual(await page.locator('.pa-ksec b').allTextContents(), ['Gemini'], '搜索时只留有结果的系列');
   assert.equal(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.modelView), 'cat');
-  await page.locator('.pa-sheet-x').last().click(); await page.waitForTimeout(200);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300); // 2.12.30 起从模型框打开的是下拉，没有 ✕，按 Esc 或点外面关
   // 2.6.8 段落的展开、收起记住最后一次：重新打开时 Gemini 仍展开
   await page.waitForTimeout(250);
   await page.click('[data-a=livemodel]');
   await page.locator('.pa-ksec').first().waitFor();
   assert.deepEqual(await page.locator('.pa-ksec').evaluateAll((x) => x.map((y) => y.getAttribute('aria-expanded'))), ['true', 'true'], '重新打开后段落保持最后一次的状态');
-  await page.locator('.pa-sheet-x').last().click(); await page.waitForTimeout(200);
+  await page.keyboard.press('Escape'); await page.waitForTimeout(300); // 2.12.30 起从模型框打开的是下拉，没有 ✕，按 Esc 或点外面关
   ok('拉取后出现 ▾，点开是全部模型');
 
   // 2.5.0 自建分类：多选 → 搜索 → 全选搜索结果 → 新建分类；加入已有分类；编辑模型；改名；删除
