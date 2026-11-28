@@ -90,7 +90,8 @@ function watchTheme(root) {
     lastKey = key;
     frame = requestAnimationFrame(() => {
       frame = 0;
-      if (!root.hidden && root.isConnected) jankTime("跟随酒馆配色", () => applyTheme(root));
+      // 2.12.27 关面板淡出的 160ms 里也不重算（面板已经在退场）
+      if (!root.hidden && root.isConnected && !root.classList.contains("pa-closing")) jankTime("跟随酒馆配色", () => applyTheme(root));
     });
   };
   // 不观察条目、聊天内容或整个 DOM 子树；宿主换主题时只合并处理一次。

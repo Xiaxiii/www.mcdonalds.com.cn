@@ -23,7 +23,9 @@ const before = await page.locator(".pa-src-list .pa-row").count();
 const srcQ = ".pa-qrow[data-qside=src] input", dstQ = ".pa-qrow[data-qside=dst] input";
 assert.equal(await page.locator(srcQ).isVisible(), false, "搜索框默认收起");
 await page.click("[data-st=srcsearch]"); await page.waitForTimeout(250);
-assert.equal(await page.evaluate(() => document.activeElement?.matches(".pa-qrow[data-qside=src] input")), true, "点放大镜就能打字");
+assert.equal(await page.locator(srcQ).isVisible(), true, "点放大镜展开搜索框");
+// 2.12.27 触屏上不自动把光标放进去（不弹键盘），要打字时点一下框
+assert.equal(await page.evaluate(() => document.activeElement?.matches(".pa-qrow[data-qside=src] input")), false, "触屏点放大镜不自动弹键盘");
 const qbox = await page.locator(".pa-qrow[data-qside=src]").boundingBox(), lbox = await page.locator(".pa-src-list").boundingBox();
 assert.ok(qbox.y < lbox.y, "搜索框在列表上方");
 assert.equal(await page.locator(".pa-sheet").count(), 0, "不弹底部抽屉");

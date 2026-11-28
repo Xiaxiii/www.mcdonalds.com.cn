@@ -435,6 +435,7 @@ function open(tab, sub) {
   rootEl2.dataset.paShown = "";
   const shell = rootEl2.querySelector(".pa-shell");
   shell.classList.remove("pa-shell-out");
+  rootEl2.classList.remove("pa-closing");
   show(tab || current, sub);
   rootEl2.dataset.paShown = "1";
   replay(shell, "pa-shell-in", 360);
@@ -580,10 +581,12 @@ async function close({ fromBack = false } = {}) {
   if (!rootEl2.hidden && !(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches)) {
     shell.classList.remove("pa-shell-in");
     shell.classList.add("pa-shell-out");
+    rootEl2.classList.add("pa-closing");
     await new Promise((r) => setTimeout(r, 160));
     if (!shell.classList.contains("pa-shell-out")) return; // 淡出途中又被打开了
   }
   shell.classList.remove("pa-shell-out");
+  rootEl2.classList.remove("pa-closing");
   rootEl2.hidden = true;
   document.documentElement.classList.remove("mcd-open");
   document.getElementById("mcd-ball")?.removeAttribute("hidden");
