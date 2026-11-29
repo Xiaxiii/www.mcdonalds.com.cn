@@ -8,8 +8,8 @@
  */
 // extra：搜索框旁边的一个按钮（例如「取消归属」），点了就返回它的 value
 async function pickName({ title, items, current = null, search, extra = null, manage = null } = {}) {
-  const useSearch = search ?? true;
-  const q0 = useSearch ? `<input class="pa-input pa-npick-q" style="${FIELD_STYLE}" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="搜索" autocapitalize="off" autocomplete="off">` : "";
+  const useSearch = search ?? (items.length >= 6);
+  const q0 = useSearch ? `<div class="pa-npick-qwrap"><svg class="pa-npick-qico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-npick-q" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="搜索" autocapitalize="off" autocomplete="off"></div>` : "";
   const ex = extra ? `<button class="pa-btn pa-btn-s pa-npick-extra${extra.value === current ? " on" : ""}" type="button" data-v="${esc(extra.value)}">${esc(extra.label)}</button>` : "";
   const body = el(`<div class="pa-npick" style="${LIST_STYLE}">${ex ? `<div class="pa-npick-top" style="${LIST_STYLE}">${q0}${ex}</div>` : q0}<div class="pa-npick-dmhead" hidden></div><div class="pa-npick-list" style="${LIST_STYLE}" role="listbox"></div><p class="pa-hint pa-dl-note" hidden></p>${manage ? '<div class="pa-npick-foot"></div>' : ""}</div>`);
   const q = body.querySelector(".pa-npick-q");
@@ -26,7 +26,7 @@ async function pickName({ title, items, current = null, search, extra = null, ma
   const paintFoot = () => {
     if (!foot) return;
     if (!delMode) {
-      foot.innerHTML = `<button type="button" class="pa-btn pa-btn-s pa-btn-danger-soft" data-np="delmode">${esc(manage.buttonLabel || "删除预设…")}</button>`;
+      foot.innerHTML = `<button type="button" class="pa-btn pa-btn-s pa-btn-danger-soft" data-np="delmode">${esc(manage.buttonLabel || "删除预设")}</button>`;
       return;
     }
     const n = dmSel.size;
@@ -133,7 +133,7 @@ async function pickName({ title, items, current = null, search, extra = null, ma
 
 // 按钮的 HTML：名称过长时省略，整名放在 title 里
 function nameBtnHtml(name, cls = "", placeholder = "请选择") {
-  return `<button class="pa-namebtn ${cls}" type="button" title="${esc(name || "")}"><span>${esc(name || placeholder)}</span><i aria-hidden="true">▾</i></button>`;
+  return `<button class="pa-namebtn ${cls}" type="button" title="${esc(name || "")}"><span>${esc(name || placeholder)}</span><i aria-hidden="true"><svg class="pa-chev-ud" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></i></button>`;
 }
 
 // use：显示「切换」按钮，在酒馆中切换到选中的预设（2.11.7）；manage：预设选择器底部的管理/删除预设入口

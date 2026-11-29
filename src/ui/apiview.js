@@ -183,7 +183,7 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
       bar.querySelector(".pa-selcnt").textContent = editing ? `「${editing.name}」已选 ${sel.size}` : `已选 ${sel.size}`;
       bar.querySelector(".pa-selacts").innerHTML = editing
         ? '<button type="button" class="pa-swpill pa-edit-pill" data-act="cancel">取消</button><button type="button" class="pa-swpill" data-act="save">保存</button>'
-        : `${cats().length ? '<button type="button" class="pa-swpill pa-edit-pill" data-act="addto">加入…</button>' : ""}<button type="button" class="pa-swpill" data-act="newcat">新建分类</button>`;
+        : `${cats().length ? '<button type="button" class="pa-swpill pa-edit-pill" data-act="addto">加入</button>' : ""}<button type="button" class="pa-swpill" data-act="newcat">新建分类</button>`;
     }
   };
   const stopSelect = () => {
@@ -646,6 +646,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   // 2.5.0 测试结果：写在模型那一行下面；换了模型就不显示
   let liveTest = null;
   let sitesEditing = false;
+  const sitesSel = new Set();
   // 2.5.0 ⋯ 在卡片里原地展开详情，不再弹窗
   // 酒馆实际在用的模型（测试用的就是它）
   const usingModel = (live = liveConnection()) => {
@@ -782,8 +783,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const usedBy = (id) => [...new Set(settings().schemes.filter((sc) => schemeConn(sc)?.siteId === id).map((sc) => sc.preset))];
     // 2.8.9 编辑站点时左侧出现把手，拖动或按 ↑ ↓ 调整站点顺序。2.12.19 把手槽常驻（平时宽 0），进整理态时滑出来
     const siteGrip = (x) => `<button type="button" class="pa-key-grip pa-site-grip" data-a="sitegrip" aria-label="「${esc(x.name)}」：拖动或按上下方向键调整顺序" title="拖动调整顺序">${ICON_GRIP}</button>`;
-    const gripSlot = (x) => `<span class="grip-slot">${sitesEditing ? siteGrip(x) : ""}</span>`;
-    const delBtn = (x) => `<button class="pa-icon-btn pa-site-del" data-a="del" type="button" aria-label="删除「${esc(x.name)}」" title="删除">${ICON.trash}</button>`;
+    const gripSlot = (x) => `<span class="grip-slot">${sitesEditing ? `${siteGrip(x)}<button type="button" class="pa-site-chk${sitesSel.has(x.id) ? " on" : ""}" data-a="sitetoggle" aria-label="选中站点" aria-pressed="${sitesSel.has(x.id)}">${sitesSel.has(x.id) ? "✓" : ""}</button>` : ""}</span>`;
+    const delBtn = (x) => `<button class="pa-icon-btn pa-site-del pa-hold-del" data-a="del" data-hold-site="${esc(x.id)}" type="button" aria-label="长按删除「${esc(x.name)}」" title="长按删除"><svg class="pa-hd-ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="pa-hd-fg" cx="18" cy="18" r="16" pathLength="100"/></svg>${ICON.trash}</button>`;
     const onChip = '<span class="pa-chip pa-site-on-chip">使用中</span>';
     const useBtn = '<button class="pa-swpill" data-a="use" type="button">切换</button>';
     // 2.4.0：站点不分组，每个站点一个独立的框（和方案下面的选项一样）
@@ -794,7 +795,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       const st = balShown() ? balSiteState(x) : {};
       const bal = balSiteText(x);
       const sub = !balShown() ? x.model ? splitModelName(x.model).name : "未选模型" : st.busy ? "正在查询…" : st.err ? `查询失败：${st.err}` : bal ? `余额 ${bal}` : "余额未知";
-      return `<div class="pa-sgroup pa-sitecard pa-site${on ? " pa-srow-on" : ""}" data-id="${esc(x.id)}">
+      return `<div class="pa-sgroup pa-sitecard pa-site${on ? " pa-srow-on" : ""}${sitesEditing && sitesSel.has(x.id) ? " is-selected" : ""}" data-id="${esc(x.id)}">
             ${gripSlot(x)}<div class="pa-srow-main pa-site-name site-main" data-a="edit" role="button" tabindex="${sitesEditing ? -1 : 0}" aria-label="编辑「${esc(x.name)}」" title="${esc([x.model || "未选模型", used.length ? `用于 ${used.join("、")}` : "", st.err ? `余额查询失败：${st.err}` : ""].filter(Boolean).join(" · "))}"><b>${esc(x.name)}</b><small class="pa-site-model pa-num${st.err && !st.busy ? " pa-site-bad" : ""}">${esc(sub)}</small></div>
             <span class="site-actions">${sitesEditing ? delBtn(x) : on ? onChip : useBtn}</span></div>`;
     };
@@ -821,7 +822,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
         return `<div class="pa-kline${cur ? " pa-srow-on" : ""}" data-k="${esc(y.id)}" data-a="edit"><div class="pa-srow-main"><b>${esc(keyName(x, y))}</b><small class="pa-num"${ys.err ? ` title="${esc(ys.err)}"` : ""}>${[esc(y.model || "未选模型"), yb].filter(Boolean).join(" · ")}</small></div><span class="site-actions">${cur ? onChip : useBtn}</span></div>`;
       }).join("")}</div>` : "";
       // 和单密钥站点一样：点「切换」切换，点右边「N 组」展开、收起，点其他地方打开编辑窗口
-      return `<div class="pa-sgroup pa-sitecard pa-site pa-site-multi${on ? " pa-srow-on" : ""}${open ? " open" : ""}" data-id="${esc(x.id)}">
+      return `<div class="pa-sgroup pa-sitecard pa-site pa-site-multi${sitesEditing && sitesSel.has(x.id) ? " is-selected" : ""}${on ? " pa-srow-on" : ""}${open ? " open" : ""}" data-id="${esc(x.id)}">
             <div class="pa-site-mhead site-main" data-a="edit" role="button" tabindex="${sitesEditing ? -1 : 0}" aria-label="编辑「${esc(x.name)}」">
             ${gripSlot(x)}<div class="pa-srow-main"><b>${esc(x.name)}</b>${info ? `<small class="pa-site-model pa-num">${info}</small>` : ""}</div>
             <span class="site-actions">${sitesEditing ? delBtn(x) : `${on ? onChip : useBtn}<button class="pa-swpill pa-fold-pill" data-a="sitefold" type="button" aria-expanded="${open}" aria-label="${x.keys.length} 个分组，${open ? "收起" : "展开"}"><span>${x.keys.length} 组</span><span class="fold-caret" aria-hidden="true">${FOLD_SVG}</span></button>`}</span></div>${lines}</div>`;
@@ -837,9 +838,58 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const wlabel = allBusy ? `${Math.max(0, wallet.total - left)}/${Math.max(wallet.total, left)}` : wallet.st === "ok" || wallet.st === "closing" ? "已更新" : "";
     const balAllBtn = balAll ? `<button class="pa-head-ico pa-balall wallet-btn has-morph${wst !== "idle" ? " is-open" : ""}" data-a="balall" type="button" aria-label="${allBusy ? "正在查询全部站点的余额" : "查询全部站点的余额"}" title="查询全部站点的余额"${allBusy ? " disabled" : ""}>${icoMorph(ICON.wallet, wst)}<span class="wallet-lbl-slot"><span class="wallet-lbl pa-num">${wlabel}</span></span></button>` : "";
     const addBtn = `<button class="pa-head-ico pa-head-add" data-a="new" type="button" aria-label="添加站点" title="添加站点">${ICON.plus}</button>`;
-    const headBtns = sitesEditing
-      ? `${addBtn}<button class="pa-swpill pa-done-pill" data-a="sitesdone" type="button">完成</button>`
-      : `${balAllBtn}${addBtn}<button class="pa-head-ico pa-head-more" data-a="sitesmore" type="button" aria-haspopup="menu" aria-label="站点：排序与删除、导入、导出" title="排序与删除、导入、导出">${ICON.more}</button>`;
+    const editBtn = n ? `<button class="pa-head-ico" data-a="sitesedit" type="button" aria-label="排序与删除站点" title="排序与删除站点">${ICON.pencil}</button>` : "";
+    const selCnt = sitesSel.size;
+    const allSel = n > 0 && sites().every((x) => sitesSel.has(x.id));
+    // 2.24.0 小铅笔左移拉出胶囊（同正则删除键变形交互）：左侧伸出「全选 / 导入 / 导出」，再点小铅笔收起退出
+    const editMorph = n ? `<div class="pa-edit-morph${sitesEditing ? " open" : ""}">
+      <div class="pa-em-drawer" aria-hidden="${!sitesEditing}">
+        <button type="button" class="pa-em-btn" data-a="sitesall">${allSel ? "全不选" : "全选"}</button>
+        <button type="button" class="pa-em-btn" data-a="importsites">导入</button>
+        <button type="button" class="pa-em-btn${selCnt ? " on" : ""}" data-a="exportsitesnow">导出${selCnt ? `(${selCnt})` : ""}</button>
+        <button type="button" class="pa-em-trash pa-hold-del-batch${selCnt ? " ready" : ""}" data-a="delsiteshint"${selCnt ? "" : " disabled"} aria-label="长按批量删除已选站点" title="${selCnt ? "长按删除已选站点" : "先勾选要删除的站点"}"><svg class="pa-hd-ring" viewBox="0 0 36 36" aria-hidden="true"><circle class="pa-hd-fg" cx="18" cy="18" r="15.5" pathLength="100"/></svg>${ICON.trash}</button>
+      </div>
+      <button class="pa-head-ico pa-em-trig${sitesEditing ? " on" : ""}" data-a="${sitesEditing ? "sitesdone" : "sitesedit"}" type="button" aria-pressed="${sitesEditing}" aria-label="${sitesEditing ? "完成编辑" : "编辑、导入导出站点"}" title="${sitesEditing ? "完成" : "编辑、导入导出"}">${ICON.pencil}</button>
+    </div>` : "";
+    const headBtns = `<span class="pa-head-idle${sitesEditing ? " is-out" : ""}">${balAllBtn}${addBtn}</span>${editMorph}`;
+    // 绑定站点原位长按删除事件（只绑一次）
+    if (!sitesBox._siteDelBound) {
+      sitesBox._siteDelBound = true;
+      sitesBox.addEventListener("pa-sites-batch-del", () => {
+        const picked = sites().filter((x) => sitesSel.has(x.id));
+        if (!picked.length) return;
+        const snapSites = JSON.parse(JSON.stringify(sites()));
+        const snapActive = settings().activeSiteId;
+        for (const t of picked) dropSite(t);
+        sitesSel.clear();
+        window.__paPushUndo?.(`批量删除 ${picked.length} 个站点`, () => {
+          settings().sites = snapSites;
+          settings().activeSiteId = snapActive;
+          saveSettings();
+          render();
+        });
+        toast(`已删除 ${picked.length} 个站点（酒馆密钥库中的密钥不会删除，可点顶栏撤销）`, "success");
+        if (!sites().length) sitesEditing = false;
+        render();
+      });
+      sitesBox.addEventListener("pa-site-hold-del", (ev) => {
+        const sid = ev.detail?.siteId;
+        const target = sites().find((x) => x.id === sid);
+        if (!target) return;
+        const snapSites = JSON.parse(JSON.stringify(sites()));
+        const snapActive = settings().activeSiteId;
+        dropSite(target);
+        sitesSel.delete(sid);
+        window.__paPushUndo?.(`删除站点「${target.name}」`, () => {
+          settings().sites = snapSites;
+          settings().activeSiteId = snapActive;
+          saveSettings();
+          render();
+        });
+        toast(`已删除「${target.name}」（酒馆密钥库中的密钥不会删除，可点顶栏撤销）`, "success");
+        render();
+      });
+    }
     const html = `
         <div class="pa-row-head"><h3 class="pa-h">站点${n ? whyBtn("sites") : ""}</h3><div class="pa-head-btns">${headBtns}</div></div>
         ${n ? `${whyNote("sites", sitesEditing ? "按住左侧把手拖动调整顺序，点垃圾桶删除站点。" : `点站点名修改详情、填余额。${balAll ? "点钱包查询全部站点的余额。" : ""}点 ⋯ 排序、删除站点，或导入、导出站点文件。导出的文件可在重装、换设备后导入。`)}<div class="pa-site-list">${sites().map(siteRow).join("")}</div>` : '<p class="pa-empty">暂无站点。可点 ＋ 添加、<span class="pa-nobr"><button class="pa-link" data-a="importsites" type="button">从文件导入</button>，</span>或保存上方的当前连接。</p>'}
@@ -1366,7 +1416,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   // 选文件的输入框常驻在站点区里，菜单关掉也不打断系统的选文件窗口
   async function sitesMore(anchor) {
     const n = n0();
-    const body = el(`<div class="pa-pick pa-sitesmore pa-sitesmore-v2">${n ? '<button type="button" class="pa-pick-item pa-sm-main" data-a="sitesedit"><svg class="pa-sm-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h12M3 18h6"/></svg><span class="pa-sm-txt"><span class="pa-pick-label">排序与删除</span><small>拖动调整顺序或移除站点</small></span></button><div class="pa-sm-sep" aria-hidden="true"></div>' : ""}<div class="pa-sm-pair"><button type="button" class="pa-sm-pill" data-a="importsites" title="从 JSON 文件导入站点和密钥"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>导入</span></button><button type="button" class="pa-sm-pill" data-a="exportsites"${n ? "" : " disabled"} title="存成 JSON 文件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>导出</span></button></div></div>`);
+    const body = el(`<div class="pa-pick pa-sitesmore pa-sitesmore-v2"><div class="pa-sm-pair"><button type="button" class="pa-sm-pill" data-a="importsites" title="从 JSON 文件导入站点和密钥"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0-4-4m4 4 4-4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>导入</span></button><button type="button" class="pa-sm-pill" data-a="exportsites"${n ? "" : " disabled"} title="存成 JSON 文件"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m0 0-4 4m4-4 4 4"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>${sitesSel.size ? `导出已选 (${sitesSel.size})` : "导出全部"}</span></button></div></div>`);
     let pick = null;
     await sheet({ title: "站点", body, place: "pop", anchor, actions: [], onMount: (w) => {
       body.addEventListener("click", (e) => {
@@ -1378,10 +1428,13 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       });
     } });
     if (pick === "sitesedit") { sitesEditing = true; return render(); }
-    if (pick === "exportsites") return exportSites(anchor);
+    if (pick === "exportsites") {
+      const subset = sitesSel.size ? sites().filter((x) => sitesSel.has(x.id)) : null;
+      return exportSites(anchor, subset);
+    }
   }
-  async function exportSites(btn) {
-    const list = sites();
+  async function exportSites(btn, subset = null) {
+    const list = subset || sites();
     if (!list.length) return toast("还没有站点");
     const how = await pickBox("导出站点", [
       { label: "含密钥", sub: "密钥为明文", value: "keys" },
@@ -1598,8 +1651,17 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       renderOpts();
       return accIn(optsBox.querySelector(`[data-w="${k}"] .pa-sgbody`));
     }
-    // 2.12.19 整理态下点卡片不弹编辑窗（免得点垃圾桶、拖把手时误开）
-    if (sitesEditing && a === "edit" && sitesBox.contains(e.target)) return;
+    // 2.16.0 整理态下点卡片选中/取消选中该站点（用于批量导出）
+    
+    if (sitesEditing && a === "edit" && sitesBox.contains(e.target)) {
+      const s0 = sites().find((x) => x.id === e.target.closest(".pa-site")?.dataset.id);
+      if (s0) {
+        if (sitesSel.has(s0.id)) sitesSel.delete(s0.id);
+        else sitesSel.add(s0.id);
+        render();
+      }
+      return;
+    }
     const site = sites().find((x) => x.id === e.target.closest(".pa-site")?.dataset.id);
     return act(a, site, e.target.closest("button"), e.target);
   };
@@ -1809,13 +1871,39 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     if (a === "importsites") return sitesBox.querySelector("[data-import-sites]")?.click();
     if (a === "sitesedit") {
       sitesEditing = true;
+      sitesSel.clear();
       return render();
+    }
+    if (a === "sitetoggle" && site) {
+      if (sitesSel.has(site.id)) sitesSel.delete(site.id);
+      else sitesSel.add(site.id);
+      return render();
+    }
+    if (a === "delsiteshint") {
+      toast(sitesSel.size ? "长按垃圾桶图标批量删除已选站点" : "请先勾选要删除的站点");
+      return;
+    }
+    if (a === "exportsitesnow") {
+      const subset = sitesSel.size ? sites().filter((x) => sitesSel.has(x.id)) : null;
+      return exportSites(btn, subset);
+    }
+    if (a === "sitesall") {
+      const all = sites();
+      if (all.length && all.every((x) => sitesSel.has(x.id))) sitesSel.clear();
+      else all.forEach((x) => sitesSel.add(x.id));
+      return render();
+    }
+    if (a === "exportselected") {
+      const picked = sites().filter((x) => sitesSel.has(x.id));
+      if (!picked.length) return toast("请先勾选要导出的站点");
+      return exportSites(btn, picked);
     }
     // 退出整理态：先收回把手（190ms），再换回切换、使用中
     if (a === "sitesdone") {
       sitesBox.classList.remove("is-curating");
       await new Promise((r) => setTimeout(r, reducedMotion() ? 0 : 190));
       sitesEditing = false;
+      sitesSel.clear();
       return render();
     }
     if (a === "balset") {
@@ -1861,9 +1949,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       return render();
     }
     if (a === "del") {
-      if (!await askDelSite(site)) return;
-      dropSite(site);
-      return render();
+      toast("长按垃圾桶删除站点");
+      return;
     }
     if (a === "testmodel") return testModel(btn);
     if (a === "balq") return balanceQuery();

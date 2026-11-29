@@ -143,23 +143,36 @@ function mountOrganize(page) {
                 <button class="pa-btn pa-btn-soft" data-tool="newentry">＋ 新建条目</button>
                 <button class="pa-btn pa-btn-soft" data-tool="smart">智能分组</button>
                 <button class="pa-btn pa-btn-soft" data-tool="fold">全部折叠</button>
-                <button class="pa-btn pa-btn-soft" data-tool="clickorder"></button>
-                <button class="pa-btn pa-btn-soft" data-tool="import">导入…</button>
+                <button class="pa-btn pa-btn-soft" data-tool="import">导入</button>
             </div>
         </div>
-        <div class="pa-movebar pa-movebar-v2" hidden>
-            <div class="pa-mv-top"><span class="pa-mv-badge"><b class="pa-move-n"></b></span><div class="pa-mv-acts"><button class="pa-btn pa-btn-s pa-sq" data-mv="up" aria-label="上移一位" title="上移一位">${ICON.arrowUp}</button><button class="pa-btn pa-btn-s pa-sq" data-mv="down" aria-label="下移一位" title="下移一位">${ICON.arrowDown}</button><button class="pa-btn pa-btn-s pa-btn-soft" data-mv="top">置顶</button><button class="pa-btn pa-btn-s pa-btn-soft" data-mv="end">置底</button><button class="pa-btn pa-btn-s" data-mv="undo" hidden>撤销</button><button class="pa-btn pa-btn-s pa-btn-primary" data-mv="cancel">完成</button></div></div>
-            <small class="pa-move-hint"></small></div>
         <div class="pa-scroll pa-list" role="list"></div>
-        <div class="pa-selbar" hidden>
-            <div class="pa-selbar-top"><b class="pa-selcount"></b>
-                <button class="pa-link" data-sel="all">全选</button><button class="pa-btn pa-btn-s pa-selcancel" data-sel="none">取消</button></div>
-            <div class="pa-selbar-btns">
-                <button class="pa-btn pa-btn-soft" data-sel="locate" hidden>跳到位置</button><button class="pa-btn pa-btn-primary" data-sel="moveto">移动</button>
-                <button class="pa-btn pa-seltoggle" data-sel="on">开启</button>
-                <button class="pa-btn" data-sel="copy" title="每条的副本放在原条目后面">复制</button>
-                <button class="pa-btn pa-btn-danger-soft" data-sel="delete">删除</button>
-                <button class="pa-btn" data-sel="more">更多</button>
+        <div class="pa-movebar pa-delpill pa-movepill" hidden>
+            <b class="pa-move-n"></b>
+            <div class="pa-mv-acts">
+                <button class="pa-btn pa-btn-s pa-sq pa-mv-undo" data-mv="undo" aria-label="撤回上一步" title="撤回上一步" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+                <button class="pa-btn pa-btn-s pa-sq" data-mv="up" aria-label="上移一位" title="上移一位">${ICON.arrowUp}</button>
+                <button class="pa-btn pa-btn-s pa-sq" data-mv="down" aria-label="下移一位" title="下移一位">${ICON.arrowDown}</button>
+                <button class="pa-btn pa-btn-s pa-btn-primary" data-mv="cancel">完成</button>
+                <button class="pa-btn pa-btn-s pa-sq" data-mv="abort" aria-label="退出移动" title="退出移动">✕</button>
+            </div>
+        </div>
+        <div class="pa-createpill pa-delpill" hidden>
+            <span class="pa-delpill-ico pa-create-ico" aria-hidden="true">${ICON.plus}</span>
+            <input class="pa-input pa-create-in" type="text" autocomplete="off" placeholder="输入名称，点列表选位置" aria-label="新建名称">
+            <div class="pa-delbar-acts">
+                <button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-cr="ok">确定</button>
+                <button type="button" class="pa-btn pa-btn-s pa-sq" data-cr="cancel" aria-label="取消新建" title="取消">✕</button>
+            </div>
+        </div>
+        <div class="pa-selbar pa-delpill pa-selpill" hidden>
+            <span class="pa-delpill-ico pa-selpill-n" aria-hidden="true">0</span>
+            <button type="button" class="pa-link pa-selpill-all" data-sel="all">全选</button>
+            <div class="pa-selpill-acts">
+                <button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-sel="moveto">移动</button>
+                <button type="button" class="pa-btn pa-btn-s pa-btn-danger-soft" data-sel="delete">删除</button>
+                <button type="button" class="pa-btn pa-btn-s pa-sq" data-sel="more" aria-label="更多操作" title="更多操作">${ICON.more}</button>
+                <button type="button" class="pa-btn pa-btn-s pa-sq pa-selcancel" data-sel="none" aria-label="退出多选" title="取消">✕</button>
             </div>
         </div>
         ${splitterHtml("拖动调整列表和编辑栏的宽度")}
@@ -168,6 +181,8 @@ function mountOrganize(page) {
   paneSplit(page, page.querySelector(":scope > .pa-vsplit"), "org");
   const selbar = page.querySelector(".pa-selbar");
   const movebar = page.querySelector(".pa-movebar");
+  const createpill = page.querySelector(".pa-createpill");
+  const createIn = createpill.querySelector(".pa-create-in");
   const search = page.querySelector(".pa-find");
   const picker = presetPicker(page.querySelector(".pa-picker-slot"), (name) => {
     st.selected.clear();
@@ -177,7 +192,7 @@ function mountOrganize(page) {
     use: true,
     manage: {
       title: "删除预设",
-      buttonLabel: "删除预设…",
+      buttonLabel: "删除预设",
       unit: "个",
       hint: "删除后酒馆里找不回来，需要的话先下载备份。",
       items: () => {
@@ -236,7 +251,7 @@ function mountOrganize(page) {
     const sig = JSON.stringify([draftId(d), d.rev, currentPresetName(), placing, st.mode, st.query, st.searchBody, [...st.selected], [...(st.collapsed || [])], [...st.highlight], tk, dupBanner.length, repairBanner.length, settings()]);
     if (sig !== st.listSig || !list.firstElementChild) {
       st.listSig = sig;
-      list.innerHTML = dupBanner + repairBanner + renderList(d, { mode: "organize", place: placing, inside: st.mode !== "newgroup", selected: st.mode === "newgroup" ? void 0 : st.selected, collapsed: st.collapsed, query: st.query, searchBody: st.searchBody, highlight: st.highlight, tk });
+      list.innerHTML = dupBanner + repairBanner + renderList(d, { mode: "organize", place: placing, inside: st.mode !== "newgroup", selected: (st.mode === "newgroup" || st.mode === "newentry") ? void 0 : st.selected, collapsed: st.collapsed, query: st.query, searchBody: st.searchBody, highlight: st.highlight, tk });
       list.scrollTop = top;
       readyTris(list);
     }
@@ -246,26 +261,25 @@ function mountOrganize(page) {
     else markPaneRow();
     list.classList.toggle("pa-placing", placing);
     const n = st.selected.size;
+    const creating = st.mode === "newgroup" || st.mode === "newentry";
     selbar.hidden = n === 0 || placing;
-    rootEl?.classList.toggle("pa-selecting", !selbar.hidden);
-    movebar.hidden = !placing;
-    movebar.classList.toggle("pa-movebar-ng", st.mode === "newgroup");
-    page.querySelector(".pa-selcount").textContent = `已选 ${n} 条`;
+    movebar.hidden = st.mode !== "move";
+    createpill.hidden = !creating;
+    rootEl?.classList.toggle("pa-selecting", !selbar.hidden || !movebar.hidden || !createpill.hidden);
+    const selNum = selbar.querySelector(".pa-selpill-n");
+    if (selNum) selNum.textContent = String(n);
     const wholeOne = st.mode === "move" && st.keep.length === 1 && d.order.filter((o) => d.groupOf(o.identifier) === st.keep[0]).length === n;
-    page.querySelector(".pa-move-n").textContent = st.mode === "newgroup" ? `新分组「${st.newName}」的位置` : wholeOne ? `移动整组「${d.group(st.keep[0])?.name || "分组"}」` : `移动 ${n} 条`;
-    page.querySelector(".pa-move-hint").textContent = st.mode === "newgroup" ? "点任意分组或条目，把新分组放到其下方" : "点任意分组或条目，立即移到其下方（展开组可移入组内）";
+    page.querySelector(".pa-move-n").textContent = wholeOne ? `移动「${d.group(st.keep[0])?.name || "分组"}」` : `移动 ${n} 条`;
     if (st.mode !== "move") st.mvSteps = 0;
-    movebar.querySelectorAll("[data-mv=up], [data-mv=down], [data-mv=top], [data-mv=end]").forEach((b) => { b.hidden = st.mode === "newgroup"; });
-    const locBtn = selbar.querySelector("[data-sel=locate]");
-    if (locBtn) locBtn.hidden = !(st.query.trim() && n === 1);
-    // 移动栏的「撤销」只撤这次移动模式里用 ↑ ↓ 挪的几步；别的修改用页头的「撤销」
     const mvUndo = movebar.querySelector("[data-mv=undo]");
-    if (mvUndo) mvUndo.hidden = st.mode !== "move" || !st.mvSteps;
-    list.classList.toggle("pa-move-has-topbtn", st.mode === "move");
+    if (mvUndo) mvUndo.disabled = st.mode !== "move" || !st.mvSteps;
+    if (creating) {
+      createIn.placeholder = st.mode === "newgroup"
+        ? (st.pendingPlace ? "输入分组名后点确定" : "分组名称 · 点列表选位置")
+        : (st.pendingPlace ? "输入条目名后点确定" : "条目名称 · 点列表选位置");
+    }
+    list.classList.toggle("pa-move-has-topbtn", placing);
     page.querySelector("[data-tool=fold]").textContent = allFolded(d) ? "全部展开" : "全部折叠";
-    const co = page.querySelector("[data-tool=clickorder]");
-    co.textContent = `多选排列：${settings().keepClickOrder ? "按点选先后" : "保持原顺序"}`;
-    co.title = "移动、建组时，多选条目按什么先后排列。点击切换";
     if (st.highlight.size) {
       const first = list.querySelector(".pa-flash");
       scrollToView(first);
@@ -289,12 +303,12 @@ function mountOrganize(page) {
     const n = st.selected.size;
     selbar.hidden = n === 0;
     rootEl?.classList.toggle("pa-selecting", !selbar.hidden);
-    page.querySelector(".pa-selcount").textContent = `已选 ${n} 条`;
+    const selNum = selbar.querySelector(".pa-selpill-n");
+    if (selNum) selNum.textContent = String(n);
     if (!n) return;
     const vis = visibleRows();
     const allSel = vis.length && vis.every((id) => st.selected.has(id));
-    page.querySelector('[data-sel="all"]').textContent = allSel ? "取消全选" : "全选";
-    page.querySelector(".pa-selcancel").hidden = !!allSel;
+    page.querySelector('[data-sel="all"]').textContent = allSel ? "全不选" : "全选";
     // 所选全部开着时按钮为「关闭」，否则为「开启」
     const allOn = [...st.selected].every((id) => d.order.find((o) => o.identifier === id)?.enabled !== false);
     const tg = page.querySelector(".pa-seltoggle");
@@ -359,7 +373,7 @@ function mountOrganize(page) {
   const visibleRows = () => [...list.querySelectorAll(".pa-row[data-id]")].filter((r) => !r.closest(".pa-collapsed")).map((r) => r.dataset.id);
   const ordered = () => {
     const d = draft();
-    return settings().keepClickOrder ? [...st.selected] : d.sortByOrder([...st.selected]);
+    return d.sortByOrder([...st.selected]);
   };
   // 纸卡滑位：条目/分组排序后的轻量位移过渡（大列表或减少动态时跳过）
   function glideList(fn) {
@@ -424,24 +438,101 @@ function mountOrganize(page) {
     render();
     scrollToView(list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
   }
-  // 新建空白分组：先起名，再点位置
-  async function startNewGroup() {
-    const name = await promptBox("新分组名称", "", "例如：文风");
-    if (!name) return;
-    st.newName = name;
+  function startNewGroup() {
+    st.newName = "";
+    st.pendingPlace = null;
     st.mode = "newgroup";
+    createIn.value = "";
     render();
   }
-  function placeNewGroup(m) {
+  function startNewEntry() {
+    st.newName = "";
+    st.pendingPlace = null;
+    st.mode = "newentry";
+    createIn.value = "";
+    render();
+  }
+  function commitNewGroup(m) {
+    const name = createIn.value.trim();
+    if (!name) {
+      st.pendingPlace = m || st.pendingPlace;
+      render();
+      softFocus(createIn);
+      toast(st.pendingPlace ? "已选好位置，请输入分组名称" : "请输入分组名称");
+      return;
+    }
     const d = draft();
-    const p = placeOf(d, m);
-    const anchor = p.where.index === 0 ? "" : p.where.after;
+    const target = m || st.pendingPlace;
+    const anchor = target ? ((placeOf(d, target).where.index === 0) ? "" : placeOf(d, target).where.after) : (d.order.length ? d.order[d.order.length - 1].identifier : "");
     let gid = null;
-    mutate(d, `新建分组「${st.newName}」`, (x) => { gid = x.createEmptyGroup(st.newName, anchor); });
-    toast(`已新建分组「${st.newName}」`, "success");
+    mutate(d, `新建分组「${name}」`, (x) => { gid = x.createEmptyGroup(name, anchor); });
+    toast(`已新建分组「${name}」`, "success");
     st.mode = null;
+    st.pendingPlace = null;
+    createIn.value = "";
     showGroup(gid);
   }
+  function commitNewEntry(m) {
+    const name = createIn.value.trim();
+    if (!name && m) {
+      st.pendingPlace = m;
+      render();
+      softFocus(createIn);
+      toast("已选好位置，请输入条目名称");
+      return;
+    }
+    const finalName = name || "新条目";
+    const d = draft();
+    const target = m || st.pendingPlace;
+    let where = { index: d.order.length };
+    let gid = null;
+    if (target) {
+      const p = placeOf(d, target);
+      where = p.where;
+      gid = p.groupId ?? (p.where.after ? d.groupOf(p.where.after) : null);
+    }
+    const blank = { name: finalName, content: "", role: "system", injection_position: 0, injection_depth: 4, injection_order: 100 };
+    let id = null;
+    mutate(d, `新建条目「${finalName}」`, (x) => {
+      [id] = x.insertPrompts([{ prompt: { identifier: uid(), system_prompt: false, marker: false, injection_trigger: [], forbid_overrides: false, ...blank }, enabled: true }], where, gid);
+    });
+    st.mode = null;
+    st.pendingPlace = null;
+    createIn.value = "";
+    st.selected.clear();
+    const g = d.groupOf(id);
+    if (g) setOpen(d, g, true);
+    flash([id]);
+    render();
+    toast(`已新建「${finalName}」`, "success");
+    if (wideEdit()) openPane(getDraft(d.name), id);
+  }
+  createpill.addEventListener("click", (e) => {
+    const cr = e.target.closest("[data-cr]")?.dataset.cr;
+    if (cr === "cancel") {
+      st.mode = null;
+      st.pendingPlace = null;
+      createIn.value = "";
+      return render();
+    }
+    if (cr === "ok") {
+      if (st.mode === "newgroup") return commitNewGroup(null);
+      if (st.mode === "newentry") return commitNewEntry(null);
+    }
+  });
+  createIn.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (st.mode === "newgroup") commitNewGroup(null);
+      else if (st.mode === "newentry") commitNewEntry(null);
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      st.mode = null;
+      st.pendingPlace = null;
+      createIn.value = "";
+      render();
+    }
+  });
   function applyGroupTri(gid, target) {
     const d = draft();
     const cur = d.groupTriState(gid);
@@ -519,7 +610,8 @@ function mountOrganize(page) {
     if (st.mode) {
       const m = placeFromClick(d, e, st.mode !== "newgroup");
       if (!m) return;
-      if (st.mode === "newgroup") return placeNewGroup(m);
+      if (st.mode === "newgroup") return commitNewGroup(m);
+      if (st.mode === "newentry") return commitNewEntry(m);
       if (m.at === "row" && st.selected.has(m.id)) return toast("不能移到自身之后");
       if (m.at === "block" && m.id) {
         const b = d.blocks().find((x) => x.ids.includes(m.id));
@@ -562,16 +654,22 @@ function mountOrganize(page) {
     if (!t) return;
     const d = draft();
     if (t === "menu") {
-      const keep = settings().keepClickOrder;
-      t = await pickBox("工具", [
-        { label: "智能分组", sub: "识别未分组条目的归属，或归整分散分组", value: "smart" },
-        { label: allFolded(d) ? "全部展开" : "全部折叠", value: "fold" },
-        { label: `多选排列：${keep ? "按点选先后" : "保持原顺序"}`, sub: "移动、建组时，多选条目按什么先后排列。点击切换", value: "clickorder" },
-        { label: "导入…", sub: "预设、世界书、正则", value: "import" }
-      ]);
-      if (!t) return;
+      const r = await addMenu("工具", [
+        { label: "智能分组", value: "smart" },
+        { label: allFolded(d) ? "全部展开" : "全部折叠", value: "fold" }
+      ], "导入", e.target.closest("button"), "预设、世界书、正则");
+      if (!r) return;
+      if (r.file) return importFile(r.file);
+      t = r.value;
     }
-    if (t === "import") return importSheet();
+    if (t === "import") {
+      const inp = document.createElement("input");
+      inp.type = "file";
+      inp.accept = ".json,application/json,text/plain";
+      inp.onchange = () => { if (inp.files?.[0]) importFile(inp.files[0]); };
+      inp.click();
+      return;
+    }
     if (t === "searchclear") {
       search.value = "";
       syncOrgClr();
@@ -600,13 +698,13 @@ function mountOrganize(page) {
     }
     if (t === "add") {
       t = await pickBox("新建", [
-        { label: "＋ 新建条目", sub: "放在选中的条目之后；没选时放在最后", value: "newentry" },
-        { label: "＋ 新建分组", sub: "先起名，再点一个位置", value: "newgroup" }
+        { label: "＋ 新建条目", value: "newentry" },
+        { label: "＋ 新建分组", value: "newgroup" }
       ]);
       if (!t) return;
     }
     if (t === "newgroup") return startNewGroup();
-    if (t === "newentry") return newEntry();
+    if (t === "newentry") return startNewEntry();
     if (t === "clickorder") {
       settings().keepClickOrder = !settings().keepClickOrder;
       saveSettings();
@@ -624,6 +722,19 @@ function mountOrganize(page) {
     const a = e.target.closest("[data-mv]")?.dataset.mv;
     if (a === "cancel") {
       if (st.mode === "move") st.selected.clear();
+      st.mode = null;
+      st.keep = [];
+      st.mvSteps = 0;
+      return render();
+    }
+    if (a === "abort") {
+      const d = draft();
+      while (st.mvSteps > 0 && d.history.length) {
+        d.undo();
+        st.mvSteps--;
+      }
+      emitChange(d.name);
+      st.selected.clear();
       st.mode = null;
       st.keep = [];
       return render();
@@ -665,11 +776,14 @@ function mountOrganize(page) {
       return paintSel();
     }
     if (a === "more") {
-      const v = await pickBox(`已选 ${ids.length} 条`, [
-        { label: "移入分组…", sub: "可选已有分组，或新建分组", value: "intogroup" },
+      const moreItems = [
+        { label: "复制", value: "copy" },
+        { label: "移入分组", value: "intogroup" },
         { label: "移出分组", value: "ungroup" },
-        { label: "按变量名排序…", sub: "按条目登记的变量名（如 文风1、文风2）分类，类别内按编号排", value: "sorttags" }
-      ]);
+        { label: "按变量名排序", value: "sorttags" }
+      ];
+      if (st.query.trim() && ids.length === 1) moreItems.unshift({ label: "跳到位置", value: "locate" });
+      const v = await pickBox(`已选 ${ids.length} 条`, moreItems);
       if (!v) return;
       return selAction(v);
     }
@@ -679,7 +793,33 @@ function mountOrganize(page) {
     const d = draft();
     const ids = ordered();
     if (a === "newgroup") {
-      const name = await promptBox("新分组名称", "", "例如：文风");
+      const name = await new Promise((resolve) => {
+        page.querySelector(".pa-inline-createpill")?.remove();
+        const pill = el(`<div class="pa-delpill pa-createpill pa-inline-createpill"><div class="pa-cp-row"><span class="pa-delpill-ico pa-create-ico" aria-hidden="true">${ICON.plus}</span><input class="pa-input pa-create-in" type="text" autocomplete="off" placeholder="分组名称（如：文风）" maxlength="60"><button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-cp="ok">确定</button><button type="button" class="pa-btn pa-btn-s pa-sq" data-cp="cancel" aria-label="取消">✕</button></div></div>`);
+        page.append(pill);
+        rootEl?.classList.add("pa-selecting");
+        const inp = pill.querySelector(".pa-create-in");
+        setTimeout(() => inp?.focus(), 20);
+        const finish = (v) => { pill.remove(); rootEl?.classList.remove("pa-selecting"); resolve(v); };
+        pill.addEventListener("click", (ev) => {
+          const act = ev.target.closest("[data-cp]")?.dataset.cp;
+          if (act === "cancel") return finish(null);
+          if (act === "ok") {
+            const v = (inp.value || "").trim();
+            if (!v) { toast("请先输入分组名称"); inp.focus(); return; }
+            finish(v);
+          }
+        });
+        inp.addEventListener("keydown", (ev) => {
+          if (ev.key === "Escape") { ev.stopPropagation(); finish(null); }
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            const v = (inp.value || "").trim();
+            if (!v) { toast("请先输入分组名称"); return; }
+            finish(v);
+          }
+        });
+      });
       if (!name) return;
       let gid = null;
       mutate(d, "建成分组", (x) => { gid = x.createGroup(name, ids, { keepClickOrder: settings().keepClickOrder }); });
@@ -690,7 +830,7 @@ function mountOrganize(page) {
     }
     if (a === "intogroup") {
       const groups = d.groups.groups.filter((g) => !d.isEmptyGroup(g.id) || g.anchor !== void 0).map((g) => ({ label: g.name, sub: `${d.order.filter((o) => d.groupOf(o.identifier) === g.id).length} 条`, value: g.id }));
-      groups.push({ label: "＋ 新建分组…", value: "__new" });
+      groups.push({ label: "＋ 新建分组", value: "__new" });
       const gid = await pickBox("移入分组", groups, { hint: "条目排在组内最后" });
       if (!gid) return;
       if (gid === "__new") return selAction("newgroup");
@@ -780,10 +920,10 @@ function mountOrganize(page) {
     const parts = d.blocks().filter((b) => b.groupId === gid).length;
     const items = [
       { label: "重命名", value: "rename" },
-      { label: "移动整组…", sub: "再点目标位置", value: "move" }
+      { label: "移动整组", value: "move" }
     ];
     if (parts > 1) items.push({ label: `合并分散的 ${parts} 段`, value: "gather" });
-    items.push({ label: "解散分组", sub: "条目保留在原位置", value: "dissolve", danger: true });
+    items.push({ label: "解散分组", value: "dissolve", danger: true });
     const v = await pickBox(`分组「${g?.name}」`, items);
     if (!v) return;
     if (v === "rename") {

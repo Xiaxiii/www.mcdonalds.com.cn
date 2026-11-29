@@ -1,3 +1,28 @@
+var TRASH_KEY = "mcd_recent_deleted_v1";
+var TRASH_DAYS = 7;
+function trashLoad() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(TRASH_KEY) || "[]");
+    const now = Date.now(), ttl = TRASH_DAYS * 86400000;
+    const kept = (Array.isArray(raw) ? raw : []).filter((x) => x && x.id && (now - Number(x.at || 0)) < ttl);
+    if (kept.length !== (Array.isArray(raw) ? raw.length : 0)) localStorage.setItem(TRASH_KEY, JSON.stringify(kept));
+    return kept;
+  } catch { return []; }
+}
+function trashSave(list) {
+  try { localStorage.setItem(TRASH_KEY, JSON.stringify(list.slice(0, 50))); } catch {}
+}
+function trashAdd(kind, name, data) {
+  const list = trashLoad();
+  list.unshift({ id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`, kind, name: String(name || "未命名"), data, at: Date.now() });
+  trashSave(list);
+}
+function trashRemove(id) {
+  trashSave(trashLoad().filter((x) => x.id !== id));
+}
+function trashClear() {
+  trashSave([]);
+}
 var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c2) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c2]);
 function toast(msg, type = "info") {
   const t = globalThis.toastr;
@@ -218,8 +243,9 @@ function sheet(opt) {
       if (wrap.classList.contains("pa-out")) return;
       // 2.12.19 贴边菜单先播 130ms 柔退（.is-closing），再卸载
       wrap.classList.add("pa-out", "is-closing");
-      // 下拉缩回选择框 240ms，菜单柔退 130ms
-      setTimeout(() => wrap.remove(), wrap.querySelector(".pa-pop-drop") ? 260 : 150);
+      // 2.14.0 退场时长与 CSS 动效对齐：下拉 180ms、抽屉/中窗 210ms、菜单 150ms
+      const outMs = wrap.querySelector(".pa-pop-drop") ? 180 : wrap.querySelector(".pa-sheet-pop") ? 150 : 210;
+      setTimeout(() => wrap.remove(), outMs);
       if (place === "pop") rollTrigger(opt.anchor, anchorText0);
       document.removeEventListener("keydown", onKey, true);
       wrap.dispatchEvent(new Event("pa-closed"));
@@ -322,23 +348,19 @@ function sheet(opt) {
     const docY = docEl.scrollTop;
     (rootEl || document.body).append(wrap);
     if (place === "auto") {
-      const applyAutoPlace = () => {
-        const sh = wrap.querySelector(".pa-sheet");
-        if (!sh || !wrap.isConnected) return;
+      // 2.14.0 同步一次决定中窗还是底抽屉，避免首帧播放抽屉动效后在 rAF 突然跳成中窗
+      const sh = wrap.querySelector(".pa-sheet");
+      if (sh && wrap.isConnected) {
         const vh = rootEl?.clientHeight || window.innerHeight || 700;
-        if (sh.offsetHeight < vh * 0.62) {
+        if (sh.offsetHeight < vh * 0.60) {
           wrap.classList.add("pa-mask-center");
           sh.classList.add("pa-sheet-center");
-          sh.classList.remove("pa-sheet-tall-float");
         } else {
-          wrap.classList.remove("pa-mask-center");
-          sh.classList.remove("pa-sheet-center");
           sh.classList.add("pa-sheet-tall-float");
         }
-      };
-      applyAutoPlace();
-      requestAnimationFrame(applyAutoPlace);
+      }
     }
+
     if (place === "pop") placePop(wrap, opt.anchor, opt.popWidth);
     opt.onMount?.(wrap);
     if (place === "pop") popHighlight(wrap.querySelector(".pa-sheet"));
@@ -404,28 +426,45 @@ function inlineEdit(target, value, { placeholder = "", selectAll = true, wrap = 
 // 2.12.30 选择框（预设名、来源类型、模型框）弹出的是下拉，不是菜单：
 // 宽度不小于选择框、内容更宽时按内容（不超过内容区）；左边和选择框对齐；盖在选择框上展开，
 // 从选择框的形状长出来（clip-path），关时缩回去。标题行和选择框说的是一回事，不显示
-var DROP_TRIGGER = ".pa-namebtn, .pa-typebtn, .pa-model-btn";
+var DROP_TRIGGER = ".pa-namebtn, .pa-typebtn, .pa-model-btn, .pa-raux-card, .pa-select";
 function placeDropdown(wrap, box, anchor) {
+  wrap.classList.add("pa-mask-drop");
   box.classList.add("pa-pop-drop", "pa-pop-plain");
+  anchor.classList.add("pa-drop-active");
+  wrap.addEventListener("pa-closed", () => {
+    anchor.classList.remove("pa-drop-active");
+  }, { once: true });
   const host = (rootEl || document.body).getBoundingClientRect();
   const a = anchor.getBoundingClientRect();
-  const edge = 8;
+  const edge = 10, gap = 6;
   box.style.minWidth = "0";
   box.style.maxWidth = "none";
   box.style.width = "max-content";
   const natural = box.offsetWidth;
-  const w = Math.min(Math.max(natural, a.width, 140), host.width - edge * 2);
+  const w = Math.min(Math.max(a.width, natural, 196), host.width - edge * 2);
   const left = Math.min(Math.max(a.left - host.left, edge), host.width - edge - w);
-  box.style.width = box.style.maxWidth = w + "px";
-  box.style.left = left + "px";
-  const roomDown = host.bottom - a.top - edge, roomUp = a.bottom - host.top - edge;
+  box.style.width = box.style.maxWidth = Math.round(w) + "px";
+  box.style.left = Math.round(left) + "px";
+  const roomDown = host.bottom - a.bottom - gap - edge;
+  const roomUp = a.top - host.top - gap - edge;
   const down = box.offsetHeight <= roomDown || roomDown >= roomUp;
-  if (down) { box.style.top = a.top - host.top + "px"; box.style.maxHeight = roomDown + "px"; }
-  else { box.style.bottom = host.bottom - a.bottom + "px"; box.style.maxHeight = roomUp + "px"; }
-  const b = box.getBoundingClientRect();
-  const r = parseFloat(getComputedStyle(anchor).borderTopLeftRadius) || 8;
-  const ins = [a.top - b.top, b.right - a.right, b.bottom - a.bottom, a.left - b.left].map((x) => Math.max(0, Math.round(x)) + "px");
-  box.style.setProperty("--pa-clip-from", `inset(${ins.join(" ")} round ${r}px)`);
+  const ox = Math.min(Math.max(Math.round((a.left + a.right) / 2 - host.left - left), 16), Math.max(16, Math.round(w) - 16));
+  if (down) {
+    box.style.top = Math.round(a.bottom - host.top + gap) + "px";
+    box.style.maxHeight = Math.max(140, Math.round(roomDown)) + "px";
+    box.style.transformOrigin = `${ox}px top`;
+    box.style.setProperty("--pa-pop-dy", "-6px");
+  } else {
+    box.style.bottom = Math.round(host.bottom - a.top + gap) + "px";
+    box.style.maxHeight = Math.max(140, Math.round(roomUp)) + "px";
+    box.style.transformOrigin = `${ox}px bottom`;
+    box.style.setProperty("--pa-pop-dy", "6px");
+  }
+  const listEl = box.querySelector(".pa-npick-list, .pa-mpick-list");
+  const selRow = box.querySelector(".pa-npick-item.on, .pa-mpick-item.on, [aria-selected='true']");
+  if (selRow && listEl && listEl.scrollHeight > listEl.clientHeight) {
+    listEl.scrollTop = Math.max(0, selRow.offsetTop - listEl.clientHeight / 2 + selRow.offsetHeight / 2);
+  }
 }
 // 2.12.30 下拉、菜单里的选项：一块底色跟着手指 / 鼠标 / 键盘焦点在选项间滑动，离开后回到当前选中的那项
 var POP_ITEMS = ".pa-pick-item, .pa-npick-item, .pa-mpick-item";
@@ -482,13 +521,12 @@ function placePop(wrap, anchor, popWidth = false) {
   const a = anchor.getBoundingClientRect();
   const gap = 6, edge = 8;
   let w = Math.min(box.offsetWidth, host.width - edge * 2);
-  const leftSide = (a.left + a.right) / 2 - host.left < host.width / 2;
-  let left = Math.min(Math.max(leftSide ? a.left - host.left : a.right - host.left - w, edge), host.width - w - edge);
-  // 2.12.27 手机上：右半边按钮弹出的菜单一律贴内容区右缘（不再随按钮位置各停一处）；
-  // 比屏宽八成还宽的直接铺满内容区，左右留白一样
-  if (host.width < 600 && !popWidth) {
-    if (w >= host.width * .8) { w = host.width - edge * 2; box.style.width = box.style.maxWidth = w + "px"; left = edge; }
-    else if (!leftSide) left = host.width - edge - w;
+  const anchorMid = (a.left + a.right) / 2 - host.left;
+  let left = Math.min(Math.max(anchorMid - w / 2, edge), host.width - w - edge);
+  if (host.width < 600 && !popWidth && w >= host.width * .8) {
+    w = host.width - edge * 2;
+    box.style.width = box.style.maxWidth = w + "px";
+    left = edge;
   }
   box.style.left = left + "px";
   const below = host.bottom - a.bottom - gap - edge;
@@ -1007,19 +1045,59 @@ function enhanceTrashBtn(btn) {
   if (!btn || btn._rdbReady) return;
   btn._rdbReady = true;
   btn.classList.add("pa-rdb-host");
-  btn.innerHTML = `<span class="pa-rdb-trigger">
+  btn.innerHTML = `<svg class="pa-rdb-outer-ring" viewBox="0 0 88 38" preserveAspectRatio="none" aria-hidden="true"><rect class="pa-rdb-outer-fg" x="1.5" y="1.5" width="85" height="35" rx="17.5" ry="17.5" pathLength="100"/></svg>
+    <span class="pa-rdb-trigger">
       <svg class="pa-rdb-bin-svg" viewBox="0 0 24 24" aria-hidden="true">
         <path class="pa-rdb-wall" d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
         <g class="pa-rdb-lid"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></g>
       </svg>
     </span>
     <span class="pa-rdb-drawer" aria-hidden="true"><span class="pa-rdb-notch"></span>
-      <span class="pa-rdb-ok" title="删除选中的项"><svg class="pa-rdb-chk-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="pa-rdb-chk" d="M5.5 12.6 10 17.1 18.8 8.3"/></svg></span>
+      <span class="pa-rdb-ok" title="长按删除选中的项">
+        <svg class="pa-rdb-chk-svg" viewBox="0 0 24 24" aria-hidden="true"><path class="pa-rdb-chk" d="M5.5 12.6 10 17.1 18.8 8.3"/></svg>
+      </span>
     </span>`;
 }
 function initDelMorph(root) {
   if (!root || root._delMorph) return;
   root._delMorph = true;
+  // 2.20.0 全局拦截原生 <select class="pa-select">，改为毛玻璃等宽下拉菜单，彻底告别系统灰方框
+  let selOpenLock = false;
+  root.addEventListener("pointerdown", (ev) => {
+    const sel = ev.target.closest?.("select.pa-select");
+    if (!sel || sel.disabled || sel.multiple || selOpenLock) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    selOpenLock = true;
+    const opts = [...sel.options].filter((o) => !o.hidden).map((o) => ({
+      label: o.textContent.trim(),
+      value: o.value,
+      disabled: o.disabled,
+      active: o.value === sel.value
+    }));
+    const body = el(`<div class="pa-npick"><div class="pa-npick-list" role="listbox">${opts.map((o) =>
+      `<button type="button" class="pa-npick-item${o.active ? " on" : ""}" role="option" aria-selected="${o.active}" data-v="${esc(o.value)}"${o.disabled ? " disabled" : ""}><span class="pa-npick-t">${esc(o.label)}</span>${o.active ? '<i class="pa-npick-chk" aria-hidden="true">✓</i>' : ""}</button>`
+    ).join("")}</div></div>`);
+    sheet({
+      title: sel.getAttribute("aria-label") || "选择",
+      body,
+      place: "pop",
+      anchor: sel,
+      actions: [],
+      onMount: (w) => {
+        body.addEventListener("click", (ce) => {
+          const item = ce.target.closest("[data-v]");
+          if (!item || item.disabled) return;
+          const nv = item.dataset.v;
+          if (sel.value !== nv) {
+            sel.value = nv;
+            sel.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          w._close(nv);
+        });
+      }
+    }).finally(() => { selOpenLock = false; });
+  }, true);
   const confirmOf = (btn) => {
     const page = btn.closest(".pa-page");
     if (!page) return null;
@@ -1035,21 +1113,88 @@ function initDelMorph(root) {
     const c = confirmOf(btn);
     btn.querySelector(".pa-rdb-ok")?.classList.toggle("is-ready", !!c && !c.disabled);
   };
-  // 观察器回调合并到下一帧再扫，列表重画时不会一帧扫几十次
   let queued = 0;
   const scan = () => { queued = 0; root.querySelectorAll('[data-r="delmany"], [data-b="delmany"]').forEach(sync); };
   scan();
   new MutationObserver(() => { if (!queued) queued = requestAnimationFrame(scan); })
     .observe(root, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "disabled"] });
+  let holdTimer = 0, holdOk = null, holdHost = null, holdDone = false;
+  const stopHold = (showHint = false) => {
+    if (holdTimer) { clearTimeout(holdTimer); holdTimer = 0; }
+    if (holdOk) { holdOk.classList.remove("is-holding"); holdOk = null; }
+    if (holdHost) holdHost.classList.remove("is-holding");
+    if (showHint && !holdDone) toast("长按勾选确认删除");
+    holdHost = null;
+  };
+  root.addEventListener("pointerdown", (e) => {
+    const drawer = e.target.closest?.(".pa-rdb-drawer");
+    if (!drawer) return;
+    const host = drawer.closest(".pa-rdb-host");
+    if (!host || !host.classList.contains("pa-rdb-open")) return;
+    const c = confirmOf(host);
+    if (!c || c.disabled) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    stopHold(false);
+    holdDone = false;
+    holdHost = host;
+    holdOk = host.querySelector(".pa-rdb-ok");
+    try { drawer.setPointerCapture(e.pointerId); } catch {}
+    holdOk?.classList.add("is-holding");
+    holdHost?.classList.add("is-holding");
+    holdTimer = setTimeout(() => {
+      holdTimer = 0;
+      holdDone = true;
+      const target = holdHost;
+      if (holdOk) { holdOk.classList.remove("is-holding"); holdOk = null; }
+    if (holdHost) holdHost.classList.remove("is-holding");
+      holdHost = null;
+      if (target) target.dispatchEvent(new CustomEvent("pa-rdb-commit", { bubbles: true }));
+    }, 1560);
+  }, true);
+  // 2.24.0 站点原位长按删除（1560ms 红圈，无二次确认弹窗，松手取消）
+  let sHoldT = 0, sHoldBtn = null;
+  const stopSHold = (hint = false) => {
+    if (sHoldT) { clearTimeout(sHoldT); sHoldT = 0; }
+    if (sHoldBtn) { sHoldBtn.classList.remove("is-holding"); sHoldBtn = null; }
+    if (hint) toast("长按垃圾桶删除站点");
+  };
+  root.addEventListener("pointerdown", (ev) => {
+    const b = ev.target.closest?.(".pa-hold-del, .pa-hold-del-batch");
+    if (!b || b.disabled) return;
+    ev.preventDefault();
+    ev.stopImmediatePropagation();
+    stopSHold(false);
+    sHoldBtn = b;
+    try { b.setPointerCapture(ev.pointerId); } catch {}
+    b.classList.add("is-holding");
+    const sid = b.dataset.holdSite;
+    sHoldT = setTimeout(() => {
+      sHoldT = 0;
+      const targetBtn = sHoldBtn;
+      if (sHoldBtn) { sHoldBtn.classList.remove("is-holding"); sHoldBtn = null; }
+      if (targetBtn?.classList.contains("pa-hold-del-batch")) {
+        targetBtn.dispatchEvent(new CustomEvent("pa-sites-batch-del", { bubbles: true }));
+      } else {
+        targetBtn?.dispatchEvent(new CustomEvent("pa-site-hold-del", { bubbles: true, detail: { siteId: sid } }));
+      }
+    }, 1560);
+  }, true);
+  ["pointerup", "pointercancel"].forEach((ev) => {
+    window.addEventListener(ev, () => {
+      if (holdTimer) stopHold(ev === "pointerup");
+      if (sHoldT) stopSHold(ev === "pointerup");
+    }, true);
+  });
   root.addEventListener("click", (e) => {
     const host = e.target.closest?.(".pa-rdb-host");
     if (!host || !host.classList.contains("pa-rdb-open")) return;
     if (e.target.closest(".pa-rdb-drawer")) {
       e.preventDefault();
       e.stopImmediatePropagation();
+      if (holdDone) { holdDone = false; return; }
       const c = confirmOf(host);
       if (!c || c.disabled) return toast("先点选要删除的项");
-      c.click();
       return;
     }
     host.classList.add("pa-rdb-kept");

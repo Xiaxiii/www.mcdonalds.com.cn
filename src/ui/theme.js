@@ -471,7 +471,11 @@ function fontSizeSeg() {
   const ratio = (cur - FS_MIN) / (FS_MAX - FS_MIN);
   return `<div class="pa-fs pa-fs-smooth" style="--pa-fs-p:${ratio}">
       <span class="pa-fs-a" aria-hidden="true">小</span>
-      <div class="pa-fs-track"><span class="pa-fs-stdmark" aria-hidden="true"></span><input type="range" min="${FS_MIN}" max="${FS_MAX}" step="1" value="${cur}" aria-label="文字大小" aria-valuetext="${fsText(cur)}"></div>
+      <div class="pa-fs-track pa-aui-slider">
+        <div class="pa-aui-track"><div class="pa-aui-range"></div><span class="pa-fs-stdmark" aria-hidden="true"></span></div>
+        <div class="pa-aui-thumb" aria-hidden="true"></div>
+        <input class="pa-aui-input" type="range" min="${FS_MIN}" max="${FS_MAX}" step="1" value="${cur}" aria-label="文字大小" aria-valuetext="${fsText(cur)}">
+      </div>
       <span class="pa-fs-a pa-fs-big" aria-hidden="true">大</span>
     </div>
     <div class="pa-fs-foot"><small class="pa-dim pa-fs-note"><span class="pa-fs-now">${fsText(cur)}</span> · 只对这台设备生效</small><button type="button" class="pa-link pa-fs-reset"${cur === FS_STD_PCT ? " hidden" : ""}>恢复标准</button></div>`;
@@ -491,6 +495,14 @@ function bindFontSize(box) {
     const rst = box.querySelector(".pa-fs-reset");
     if (rst) rst.hidden = pct === FS_STD_PCT;
   };
+  box.addEventListener("pointerdown", (e) => {
+    const sl = e.target.closest?.(".pa-aui-slider");
+    if (!sl) return;
+    sl.classList.add("is-dragging");
+    const up = () => { sl.classList.remove("is-dragging"); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); };
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+  }, true);
   box.addEventListener("input", (e) => {
     const r = e.target.closest('.pa-fs input[type="range"]');
     if (!r) return;

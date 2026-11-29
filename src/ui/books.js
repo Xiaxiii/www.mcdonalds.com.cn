@@ -15,21 +15,22 @@ function wbEntryName(e) {
 function wbEntryForm(e, hint = "") {
   const pos = Number(e.position ?? 0);
   const keys = wbKeysText(e).join(", ");
-  const body = el(`<div class="pa-form">
-      ${hint ? `<p class="pa-hint pa-edit-where">${esc(hint)}</p>` : ""}
-      <label class="pa-field"><span>名称</span><input class="pa-input" data-w="comment" autocomplete="off" value="${esc(e.comment || "")}"></label>
-      <div class="pa-wb-trig${e.constant ? " pa-kw-none" : ""}">
-        <label class="pa-field"><span>触发</span><select class="pa-select" data-w="constant"><option value="1" ${e.constant ? "selected" : ""}>常驻</option><option value="0" ${e.constant ? "" : "selected"}>关键词</option></select></label>
+  const body = el(`<div class="pa-form pa-wb-form-v2">
+      <label class="pa-field"><span>名称</span><input class="pa-input" data-w="comment" autocomplete="off" placeholder="输入条目名称" value="${esc(e.comment || "")}"></label>
+      <div class="pa-wb-meta-card">
+        <div class="pa-wb-row2">
+          <label class="pa-field"><span>触发</span><select class="pa-select" data-w="constant"><option value="1" ${e.constant ? "selected" : ""}>常驻</option><option value="0" ${e.constant ? "" : "selected"}>关键词</option></select></label>
+          <label class="pa-field"><span>顺序</span><input class="pa-input" type="number" inputmode="numeric" autocomplete="off" data-w="order" value="${esc(e.order ?? 100)}"></label>
+        </div>
         <label class="pa-field pa-wb-kw" data-show="keys" ${e.constant ? "hidden" : ""}><span>关键词</span><textarea class="pa-input pa-wb-kwtext" data-w="key" rows="1" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="逗号分隔，如：雾港, 港口" aria-label="关键词，逗号分隔">${esc(keys)}</textarea></label>
+        <div class="pa-wb-row-pos">
+          <label class="pa-field"><span>插入位置</span><select class="pa-select" data-w="position">${WI_POS.map(([k, l]) => `<option value="${k}" ${pos === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label class="pa-field" data-show="depth" ${pos === 4 ? "" : "hidden"}><span>深度</span><input class="pa-input" type="number" min="0" inputmode="numeric" autocomplete="off" data-w="depth" value="${esc(e.depth ?? 4)}"></label>
+          <label class="pa-field" data-show="depth" ${pos === 4 ? "" : "hidden"}><span>角色</span><select class="pa-select" data-w="role">${[[0, "系统"], [1, "用户"], [2, "AI"]].map(([k, l]) => `<option value="${k}" ${Number(e.role ?? 0) === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        </div>
       </div>
-      <div class="pa-item-ctl pa-wbset">
-        <label class="pa-field"><span>插入位置</span><select class="pa-select" data-w="position">${WI_POS.map(([k, l]) => `<option value="${k}" ${pos === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="pa-field" data-show="depth" ${pos === 4 ? "" : "hidden"}><span>深度</span><input class="pa-input" type="number" min="0" inputmode="numeric" autocomplete="off" data-w="depth" value="${esc(e.depth ?? 4)}"></label>
-        <label class="pa-field" data-show="depth" ${pos === 4 ? "" : "hidden"}><span>角色</span><select class="pa-select" data-w="role">${[[0, "系统"], [1, "用户"], [2, "AI"]].map(([k, l]) => `<option value="${k}" ${Number(e.role ?? 0) === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label class="pa-field"><span>顺序</span><input class="pa-input" type="number" inputmode="numeric" autocomplete="off" data-w="order" value="${esc(e.order ?? 100)}"></label>
-      </div>
-      <div class="pa-edit-bar"><p class="pa-hint">正文</p><button type="button" class="pa-icon-btn pa-expand" data-w="expand" aria-label="展开正文" title="展开正文">${ICON.expand}</button></div>
-      <textarea class="pa-input pa-text pa-edit-text" data-w="content" spellcheck="false" aria-label="正文">${esc(e.content || "")}</textarea>
+      <div class="pa-edit-bar"><span class="pa-wb-bodylbl">正文</span><button type="button" class="pa-icon-btn pa-expand" data-w="expand" aria-label="展开正文" title="展开正文">${ICON.expand}</button></div>
+      <textarea class="pa-input pa-text pa-edit-text" data-w="content" spellcheck="false" placeholder="输入世界书条目正文" aria-label="正文">${esc(e.content || "")}</textarea>
     </div>`);
   const ta = body.querySelector("[data-w=content]");
   const fit = () => {
@@ -130,9 +131,9 @@ function mountBooks(page) {
   };
   page.innerHTML = `
     <div class="pa-toolbar pa-bk-bar">
-      <div class="pa-picker pa-char-picker"><span>角色</span><button class="pa-namebtn" type="button" data-b="char" aria-label="选择角色"><img class="pa-ava" alt="" width="22" height="22" hidden><span></span><i aria-hidden="true">▾</i></button></div>
-      <button class="pa-icon-btn" data-b="add" aria-label="新建或导入世界书" title="新建或导入世界书">${ICON.plus}</button>
+      <div class="pa-picker pa-char-picker"><span>角色</span><button class="pa-namebtn" type="button" data-b="char" aria-label="选择角色"><img class="pa-ava" alt="" width="22" height="22" hidden><span></span><i aria-hidden="true"><svg class="pa-chev-ud" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg></i></button></div>
       <button class="pa-icon-btn" data-b="search" aria-label="搜索世界书" title="搜索世界书">${ICON.search}</button>
+      <button class="pa-icon-btn" data-b="add" aria-label="新建或导入世界书" title="新建或导入世界书">${ICON.plus}</button>
       <button class="pa-icon-btn pa-del" data-b="delmany" aria-label="删除世界书" aria-pressed="false" title="多选删除世界书">${ICON.trash}</button>
       <div class="pa-findrow pa-qrow pa-morph-q" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜索世界书名称" aria-label="搜索世界书"><button type="button" class="pa-morph-clr" data-b="searchclear" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-b="searchclose">取消</button></div>
     </div>
@@ -256,7 +257,7 @@ function mountBooks(page) {
     const name = ci ? ci.name : inGroupChat() ? "群聊" : "没有打开角色";
     charBtn.querySelector("span").textContent = name;
     charBtn.title = ci ? `${ci.name}${ci.key === cur?.key ? "（正在聊天）" : ""}` : name;
-    charBtn.classList.toggle("pa-chatting", !!ci && ci.key === cur?.key);
+    charBtn.classList.toggle("pa-chatting", false);
     const url = ci ? charAvatarUrl(ci) : "";
     if (url && img.dataset.src !== url) {
       img.hidden = true;
@@ -328,15 +329,14 @@ function mountBooks(page) {
     bkDelBar.querySelector(".pa-selcount").textContent = `已选 ${n} 本`;
     bkDelBar.classList.toggle("has-sel", n > 0);
     const ico = bkDelBar.querySelector(".pa-delpill-ico"); if (ico) ico.textContent = String(n);
-    const sub = bkDelBar.querySelector(".pa-delpill-sub"); if (sub) sub.textContent = n ? "删除前会再确认一次" : "点选要删除的世界书";
+    const sub = bkDelBar.querySelector(".pa-delpill-sub"); if (sub) sub.textContent = "长按右上 ✓ 删除";
     const vis = visibleBooks();
     const allSel = vis.length > 0 && vis.every((x) => st.delSel.has(x));
-    bkDelBar.querySelector("[data-bd=all]").textContent = allSel ? "取消全选" : "全选";
+    bkDelBar.querySelector("[data-bd=all]").textContent = allSel ? "全不选" : "全选";
     const del = bkDelBar.querySelector("[data-bd=confirm]");
     del.disabled = !n;
-    del.hidden = !n;
-    bkDelBar.querySelector("[data-bd=cancel]").hidden = !!n;
-    del.textContent = n ? `删除 ${n} 本` : "删除";
+    del.hidden = true;
+    bkDelBar.querySelector("[data-bd=cancel]").hidden = false;
   }
   function setBookDelMode(on) {
     if (on && !listWorldbooks().length) return toast("还没有世界书");
@@ -460,13 +460,104 @@ function mountBooks(page) {
       else vis.forEach((x) => st.delSel.add(x));
       return paintBookDelBar();
     }
-    if (a === "confirm") return deleteSelectedBooks();
+    if (a === "confirm") return backupSelectedBooks();
   });
+  page.addEventListener("pa-rdb-commit", () => deleteSelectedBooksDirect());
+  async function backupSelectedBooks() {
+    const names = [...st.delSel];
+    if (!names.length) return;
+    const ok = [], bad = [];
+    for (const name of names) {
+      try {
+        const data = await mods.wi.loadWorldInfo(name);
+        if (!data || typeof data !== "object") throw new Error("读取结果为空");
+        downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${name}.json`);
+        ok.push(name);
+      } catch (err) {
+        bad.push(`${name}（${err?.message || err}）`);
+      }
+    }
+    if (ok.length) toast(ok.length === 1 ? `已备份「${ok[0]}」` : `已备份 ${ok.length} 本世界书`, "success");
+    if (bad.length) toast("备份失败：" + bad.join("；"), "error");
+  }
+  async function deleteSelectedBooksDirect() {
+    const names = [...st.delSel];
+    if (!names.length) return;
+    const done = [], fail = [];
+    for (const name of names) {
+      try {
+        try {
+          const snap = await mods.wi?.loadWorldInfo?.(name);
+          if (snap && typeof snap === "object") trashAdd("world", name, snap);
+        } catch {}
+        await deleteWorldbook(name);
+        st.counts.delete(name);
+        done.push(name);
+      } catch (err) {
+        fail.push(`${name}：${err.message}`);
+      }
+    }
+    if (done.includes(st.open)) closeBook();
+    setBookDelMode(false);
+    if (done.length) toast(done.length === 1 ? `已删除「${done[0]}」（本地备份留存 ${TRASH_DAYS} 天）` : `已删除 ${done.length} 本世界书（本地备份留存 ${TRASH_DAYS} 天）`, "success");
+    if (fail.length) toast("没删掉：" + fail.join("；"), "error");
+  }
   // 2.12.17 新建空白世界书：起名后打开它，可以直接加条目
+  function askInlinePill(hostPage, { placeholder = "输入名称", scopes = null } = {}) {
+    return new Promise((resolve) => {
+      hostPage.querySelector(".pa-inline-createpill")?.remove();
+      let curScope = scopes?.[0]?.value || "";
+      const scopeHtml = scopes?.length
+        ? `<div class="pa-cp-scopes">${scopes.map((s, idx) => `<button type="button" class="pa-cp-sc${idx === 0 ? " on" : ""}" data-sc="${esc(s.value)}">${esc(s.label)}</button>`).join("")}</div>`
+        : "";
+      const pill = el(`<div class="pa-delpill pa-createpill pa-inline-createpill${scopes?.length ? " has-scopes" : ""}">
+        ${scopeHtml}
+        <div class="pa-cp-row">
+          <span class="pa-delpill-ico pa-create-ico" aria-hidden="true">${ICON.plus}</span>
+          <input class="pa-input pa-create-in" type="text" autocomplete="off" placeholder="${esc(placeholder)}" maxlength="60">
+          <button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-cp="ok">确定</button>
+          <button type="button" class="pa-btn pa-btn-s pa-sq" data-cp="cancel" aria-label="取消">✕</button>
+        </div>
+      </div>`);
+      hostPage.append(pill);
+      rootEl?.classList.add("pa-selecting");
+      const inp = pill.querySelector(".pa-create-in");
+      setTimeout(() => inp?.focus(), 20);
+      const finish = (val) => {
+        pill.remove();
+        rootEl?.classList.remove("pa-selecting");
+        resolve(val);
+      };
+      pill.addEventListener("click", (ev) => {
+        const sc = ev.target.closest("[data-sc]")?.dataset.sc;
+        if (sc) {
+          curScope = sc;
+          pill.querySelectorAll("[data-sc]").forEach((b) => b.classList.toggle("on", b.dataset.sc === sc));
+          return;
+        }
+        const act = ev.target.closest("[data-cp]")?.dataset.cp;
+        if (act === "cancel") return finish(null);
+        if (act === "ok") {
+          const v = (inp.value || "").trim();
+          if (!v && !scopes) { toast("请先输入名称"); inp.focus(); return; }
+          return finish(scopes ? { name: v, scope: curScope } : v);
+        }
+      });
+      inp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") { ev.stopPropagation(); finish(null); }
+        if (ev.key === "Enter") {
+          ev.preventDefault();
+          const v = (inp.value || "").trim();
+          if (!v && !scopes) { toast("请先输入名称"); return; }
+          finish(scopes ? { name: v, scope: curScope } : v);
+        }
+      });
+    });
+  }
   async function newBook() {
     const wi = mods.wi;
     if (typeof wi?.saveWorldInfo !== "function") return toast("酒馆版本较旧，不能在这里新建世界书", "error");
-    const raw = await promptBox("新建世界书", "", "世界书名称");
+    const raw = await askInlinePill(page, { placeholder: "输入新世界书名称" });
     if (!raw) return;
     const name = raw.replace(/[\\/:*?"<>|]/g, "_");
     if (listWorldbooks().some((x) => x.toLowerCase() === name.toLowerCase())) return toast(`已有叫「${name}」的世界书`, "warning");
@@ -574,16 +665,9 @@ function mountBooks(page) {
     const n = st.open;
     const scope = bookScope(ci, n);
     const primary = ci && n === charPrimaryBook(ci);
-    const opts = ci ? [["none", "不用"], ["char", "这个角色"], ["all", "所有角色"]] : [["none", "不用"], ["all", "所有角色"]];
-    const noOff = primary && !ownOffSupported();
-    let note = "";
-    if (scope === "all") note = "所有角色都会用到，换角色后仍然开着。";
-    else if (scope === "char") note = primary ? `「${ci.name}」的角色卡自带，只在和它聊天时生效。` : `只在和「${ci.name}」聊天时生效。`;
-    else if (primary) note = noOff ? "酒馆版本较旧，角色卡自带的世界书不能单独关。" : "已关掉。角色卡里的绑定不变，生成时跳过这本。";
-    else note = ci ? "没给这个角色用。选「这个角色」只在和它聊天时生效。" : "没开。";
+    const opts = [["char", "角色"], ["all", "全局"]];
     const chat = chatBook() === n ? `<p class="pa-hint pa-bk-chatnote">也绑在当前聊天上：在这个聊天里一直生效。<button class="pa-link" data-e="unchat">解除本聊天绑定</button></p>` : "";
-    box.innerHTML = `<div class="pa-bk-scoperow"><span>用在</span><div class="pa-seg pa-seg-s" role="group" aria-label="「${esc(n)}」用在">${opts.map(([k, l]) => `<button type="button" data-scope="${k}" class="${scope === k ? "on" : ""}" aria-pressed="${scope === k}" ${k === "none" && noOff ? "disabled" : ""}>${l}</button>`).join("")}</div></div>
-      <p class="pa-hint pa-bk-scopenote">${esc(note)}</p>${chat}`;
+    box.innerHTML = `<div class="pa-bk-scoperow"><span>用在</span><div class="pa-seg pa-seg-s" role="group" aria-label="「${esc(n)}」用在">${opts.map(([k, l]) => `<button type="button" data-scope="${k}" class="${scope === k ? "on" : ""}" aria-pressed="${scope === k}" ${k === "char" && !ci ? "disabled" : ""}>${l}</button>`).join("")}</div></div>${chat}`;
   }
   // 条目页顶部一句：共几条、开着几条；显示 token 时再写开着的条目合计
   function entriesSum() {
@@ -974,7 +1058,9 @@ function mountBooks(page) {
     if (a?.dataset.scope) {
       const ci = char();
       const from = secOf(ci, st.open);
-      try { setBookScope(ci, st.open, a.dataset.scope); } catch (err) { toast(err.message, "error"); }
+      const curScope = bookScope(ci, st.open);
+      const nextScope = curScope === a.dataset.scope ? "none" : a.dataset.scope;
+      try { setBookScope(ci, st.open, nextScope); } catch (err) { toast(err.message, "error"); }
       paintScope();
       render();
       noteMoved(ci, st.open, from);
@@ -1037,7 +1123,7 @@ function mountBooks(page) {
     const b = e.target.closest("[data-b]")?.dataset.b;
     if (b === "delmany") return setBookDelMode(!st.delMode);
     if (b === "add") {
-      const r = await addMenu("世界书", [{ label: "＋ 新建空白世界书", value: "new" }], "导入世界书文件…", e.target.closest("button"));
+      const r = await addMenu("世界书", [{ label: "＋ 新建空白世界书", value: "new" }], "导入世界书文件", e.target.closest("button"));
       if (r?.value === "new") return newBook();
       if (r?.file) return importFile(r.file, "world");
       return;
@@ -1072,7 +1158,7 @@ function mountBooks(page) {
       const v = await pickName({
         title: "选择角色",
         current: ci?.key || null,
-        items: chars.map((c) => ({ value: c.key, label: c.name, sub: c.key === cur?.key ? "正在聊天" : dup.get(c.name) > 1 ? c.avatar : "" })),
+        items: chars.map((c) => ({ value: c.key, label: c.name, sub: dup.get(c.name) > 1 ? c.avatar : "" })),
         extra: cur && st.key && st.key !== cur.key ? { label: "回到正在聊天的", value: "__cur" } : null
       });
       if (!v) return;

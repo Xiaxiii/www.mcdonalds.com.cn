@@ -105,7 +105,7 @@ function mountSuture(page, app) {
                 <button class="pa-icon-btn pa-qbtn" data-st="srcsearch" aria-label="搜索来源条目" title="搜索条目">${ICON.search}</button>
                 <button class="pa-icon-btn pa-src-menu" data-st="srcmenu" aria-label="更多操作" title="更多操作">${ICON.more}</button>
             </div>
-            <div class="pa-findrow pa-qrow pa-morph-q" data-qside="src" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜索来源条目名称或关键字" aria-label="搜索来源条目"><button type="button" class="pa-morph-clr" data-qclr="src" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-qx="src">取消</button></div>
+            <div class="pa-findrow pa-qrow pa-morph-q" data-qside="src" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜索来源条目" aria-label="搜索来源条目"><button type="button" class="pa-morph-clr" data-qclr="src" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-qx="src">取消</button></div>
             <div class="pa-scroll pa-src-list"></div>
         </div>
         <div class="pa-splitter" role="separator" tabindex="0" aria-label="拖动调整两栏大小" title="拖动调整大小"><span></span></div>
@@ -114,10 +114,10 @@ function mountSuture(page, app) {
                 <button class="pa-typebtn" data-st="dsttype" type="button" aria-label="目标类型"><span>预设</span><i aria-hidden="true">▾</i></button>
                 <div class="pa-dst-picker"></div>
                 <div class="pa-dst-wbslot" hidden></div>
-                <button class="pa-icon-btn" data-st="newgroup" aria-label="新建分组" title="新建分组">${ICON.plus}</button>
                 <button class="pa-icon-btn pa-qbtn" data-st="dstsearch" aria-label="搜索目标条目" title="搜索条目">${ICON.search}</button>
+                <button class="pa-icon-btn" data-st="newgroup" aria-label="新建分组" title="新建分组">${ICON.plus}</button>
             </div>
-            <div class="pa-findrow pa-qrow pa-morph-q" data-qside="dst" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜索目标条目名称或关键字" aria-label="搜索目标条目"><button type="button" class="pa-morph-clr" data-qclr="dst" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-qx="dst">取消</button></div>
+            <div class="pa-findrow pa-qrow pa-morph-q" data-qside="dst" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜索目标条目" aria-label="搜索目标条目"><button type="button" class="pa-morph-clr" data-qclr="dst" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-qx="dst">取消</button></div>
             <div class="pa-scroll pa-dst-list"></div>
         </div>
     </div>
@@ -127,9 +127,10 @@ function mountSuture(page, app) {
         <button class="pa-btn" data-st="clear" title="清空已选的条目和缝合位置">清空</button>
         <button class="pa-btn pa-btn-primary" data-st="go" disabled>预览</button>
     </div>
-    <div class="pa-stitchbar pa-ngbar" hidden>
-        <div class="pa-stitch-info"><b class="pa-ng-n"></b><span>点组名或条目，放在它后面</span></div>
-        <button class="pa-btn" data-st="ngcancel">取消</button>
+    <div class="pa-ngbar pa-createpill pa-delpill" hidden>
+        <span class="pa-delpill-ico pa-create-ico" aria-hidden="true">${ICON.plus}</span>
+        <input type="text" class="pa-input pa-create-in pa-ng-in" data-st="nginput" placeholder="分组名称 · 点列表选位置" maxlength="40" autocomplete="off">
+        <button type="button" class="pa-btn pa-btn-s pa-sq" data-st="ngcancel" aria-label="取消新建">✕</button>
     </div>`;
   const srcPick = page.querySelector(".pa-src-pick");
   const srcList = page.querySelector(".pa-src-list");
@@ -213,9 +214,9 @@ function mountSuture(page, app) {
   });
   // 来源类型：预设 / 世界书 / 文件 / 粘贴
   // 2.12.17「正则」不再混在来源类型里，放到来源旁「⋯」的工具菜单
-  const SRC_TYPES = [["preset", "预设"], ["world", "世界书"], ["file", "文件"], ["paste", "粘贴"]];
-  // 正则文件读入后，来源栏显示正则条数和打开按钮
-  const regexSource = () => st.srcType === "file" && st.fileKind === "regex";
+  const SRC_TYPES = [["preset", "预设"], ["world", "世界书"], ["regex", "正则"], ["file", "文件"], ["paste", "粘贴"]];
+  // 正则来源（选中「正则」或读入正则文件）：来源栏显示正则列表，目标锁定为预设正则
+  const regexSource = () => st.srcType === "regex" || (st.srcType === "file" && st.fileKind === "regex");
   function paintSrcHead() {
     page.querySelector('[data-st="srctype"] span').textContent = SRC_TYPES.find(([k]) => k === st.srcType)[1];
   }
@@ -239,7 +240,7 @@ function mountSuture(page, app) {
       if (!st.srcWorld || !names.includes(st.srcWorld)) st.srcWorld = names[0] || null;
       srcPick.innerHTML = names.length ? nameBtnHtml(st.srcWorld, "pa-src-name") : '<span class="pa-hint">没有世界书</span>';
     } else if (st.srcType === "file") {
-      srcPick.innerHTML = `<label class="pa-namebtn pa-file" title="${esc(fileName() || "")}"><span>${esc(fileName() || "选择文件…")}</span><i aria-hidden="true">${ICON.folder}</i><input type="file" accept=".json,application/json,text/plain" hidden></label>`;
+      srcPick.innerHTML = `<label class="pa-namebtn pa-file" title="${esc(fileName() || "")}"><span>${esc(fileName() || "选择文件")}</span><i aria-hidden="true">${ICON.folder}</i><input type="file" accept=".json,application/json,text/plain" hidden></label>`;
     } else {
       srcPick.innerHTML = '<span class="pa-hint pa-src-paste">粘贴一段文字</span>';
     }
@@ -297,7 +298,7 @@ function mountSuture(page, app) {
   const fileName = () => st.fileKind === "world" ? st.fileWorld?.name : st.fileDraft?.name;
   function regexSourceDraft() {
     if (st.srcType === "file") return st.fileKind === "world" ? null : st.fileDraft;
-    return st.srcType === "preset" && st.srcPreset ? getDraft(st.srcPreset) : null;
+    return (st.srcType === "preset" || st.srcType === "regex") && st.srcPreset ? getDraft(st.srcPreset) : null;
   }
   // 正则来源：列出条数，按钮打开缝合正则窗口
   function renderRegexSrc() {
@@ -318,7 +319,7 @@ function mountSuture(page, app) {
     try { to = st.dstType === "preset" ? target().name : ""; } catch {}
     srcList.innerHTML = `<div class="pa-card pa-rx-src"><b>「${esc(d.name)}」中有 ${n} 条正则</b>
       <p class="pa-hint">${n ? to ? `缝入目标预设「${esc(to)}」，可逐条选择。` : "正则只能缝入预设，请将目标切换为「预设」。" : "文件中没有正则。"}</p>
-      ${n && to ? '<div class="pa-card-act"><button class="pa-btn" data-st="regex" type="button">选择正则…</button></div>' : ""}</div>`;
+      ${n && to ? '<div class="pa-card-act"><button class="pa-btn" data-st="regex" type="button">选择正则</button></div>' : ""}</div>`;
   }
   // 2.6.4 分组折叠按「分组名 + 同名第几个」记，不按分组编号：预设重新读取时，没有编号的分组（entryGrouping）每次分到新编号，
   // 按编号记就对不上，所有组都显示成展开，收起后再进来又展开。记的是展开的组，对不上的一律收起
@@ -597,8 +598,16 @@ function mountSuture(page, app) {
     st.wbMarker = fixPlace(dd, st.wbMarker);
   }
   // 2.13.0 目标列表顶部的「放到最前」（列表里原来的「↑ 最前面」槽位只留作标记的落点，样式里藏起来）
-  function topChip(marker) {
-    return `<div class="pa-dst-quick pa-dst-quick-1"><button type="button" class="pa-dst-chip${marker?.at === "top" ? " on" : ""}" data-act="top"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m0 0-5 5m5-5 5 5"/></svg><span>放到最前</span></button></div>`;
+  function topChip(marker, draft) {
+    const on = marker?.at === "top";
+    let locText = "点下方条目选择插入位置";
+    if (on) locText = "列表最前";
+    else if (marker?.id && draft) {
+      const p = draft.prompt?.(marker.id);
+      if (p?.name) locText = `「${p.name}」之后`;
+      else locText = "已选位置";
+    }
+    return `<div class="pa-dst-status"><span class="pa-dst-st-dot${marker ? " on" : ""}" aria-hidden="true"></span><span class="pa-dst-st-txt"><small>插入落点</small><b>${esc(locText)}</b></span><button type="button" class="pa-dst-toppill${on ? " on" : ""}" data-act="top">${on ? "已置顶" : "放最前"}</button></div>`;
   }
   async function renderDstWorld() {
     const slot = page.querySelector(".pa-dst-wbslot");
@@ -616,7 +625,7 @@ function mountSuture(page, app) {
     }
     const top = dstList.scrollTop;
     dstList.classList.add("pa-placing");
-    dstList.innerHTML = qBar("dst") + (qOf("dst") ? "" : topChip(st.wbMarker)) + renderList(d, { mode: "target", place: true, inside: false, collapsed: new Set(), marker: st.wbMarker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
+    dstList.innerHTML = qBar("dst") + (qOf("dst") ? "" : topChip(st.wbMarker, d)) + renderList(d, { mode: "target", place: true, inside: false, collapsed: new Set(), marker: st.wbMarker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
     bar.hidden = false;
     ngbar.hidden = true;
     dstList.scrollTop = top;
@@ -666,11 +675,11 @@ function mountSuture(page, app) {
     st.dstCollapsed = collapsedFrom(d, openSetFor(st.dstFoldKey));
     const top = dstList.scrollTop;
     dstList.classList.add("pa-placing");
-    const dstQuick = st.newName || qOf("dst") ? "" : topChip(st.marker);
+    const dstQuick = st.newName || qOf("dst") ? "" : topChip(st.marker, d);
     dstList.innerHTML = qBar("dst") + dstQuick + renderList(d, { mode: "target", place: true, inside: !st.newName, collapsed: st.dstCollapsed, marker: st.newName ? null : st.marker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
     bar.hidden = !!st.newName;
     ngbar.hidden = !st.newName;
-    ngbar.querySelector(".pa-ng-n").textContent = st.newName ? `新分组「${st.newName}」的位置` : "";
+    // 2.18.0 底部胶囊内联命名 + 上方点选位置
     dstList.scrollTop = top;
     renderBar();
   }
@@ -706,11 +715,18 @@ function mountSuture(page, app) {
     const m = placeFromClick(d, e, !st.newName);
     if (!m) return;
     if (st.newName) {
+      const inp = ngbar.querySelector(".pa-ng-in");
+      const gname = (inp?.value || "").trim();
+      if (!gname) {
+        toast("先在底部输入新分组名称");
+        inp?.focus();
+        return;
+      }
       // 新建空白分组：放好以后，缝合位置就定在这个新组里
       const p = placeOf(d, m);
       let gid = null;
-      mutate(d, `新建分组「${st.newName}」`, (x) => { gid = x.createEmptyGroup(st.newName, p.where.index === 0 ? "" : p.where.after); });
-      toast(`已新建分组「${st.newName}」`, "success");
+      mutate(d, `新建分组「${gname}」`, (x) => { gid = x.createEmptyGroup(gname, p.where.index === 0 ? "" : p.where.after); });
+      toast(`已新建分组「${gname}」`, "success");
       st.newName = null;
       toggleOpen(d, st.dstFoldKey, gid, true);
       st.marker = { at: "gstart", gid };
@@ -774,7 +790,23 @@ function mountSuture(page, app) {
       const off = side === "src" && (st.srcType === "paste" || regexSource());
       const open = !off && !!(q || qOpen[side]);
       row.hidden = !open;
-      row.parentElement?.classList.toggle("pa-pane-q-active", open);
+      const paneEl = row.parentElement;
+      paneEl?.classList.toggle("pa-pane-q-active", open);
+      if (open && paneEl) {
+        const pr = paneEl.getBoundingClientRect();
+        const pickEl = side === "src"
+          ? paneEl.querySelector(".pa-src-pick")
+          : (st.dstType === "world" ? paneEl.querySelector(".pa-dst-wbslot") : paneEl.querySelector(".pa-dst-picker"));
+        const qbtnEl = paneEl.querySelector(`[data-st="${side}search"]`);
+        if (pickEl && qbtnEl && pr.width > 0) {
+          const a = pickEl.getBoundingClientRect();
+          const b = qbtnEl.getBoundingClientRect();
+          const l = Math.max(8, Math.round(a.left - pr.left));
+          const r = Math.max(8, Math.round(pr.right - b.right));
+          row.style.setProperty("left", l + "px", "important");
+          row.style.setProperty("right", r + "px", "important");
+        }
+      }
       if (document.activeElement !== inp && inp.value.trim() !== q) inp.value = q;
       const clr = row.querySelector(`[data-qclr="${side}"]`);
       if (clr) clr.hidden = !inp.value;
@@ -1108,16 +1140,17 @@ function mountSuture(page, app) {
     if (a === "srcsearch") return searchSrc();
     if (a === "dstsearch") return searchDst();
     if (a === "srctype") return setSrcType(await pickName({ title: "从哪里缝", current: st.srcType, search: false, items: SRC_TYPES.map(([k, l]) => ({ value: k, label: l, sub: { file: "预设、世界书或正则" }[k] || "" })) }));
-    if (a === "dsttype") return setDstType(await pickName({ title: "缝到哪里", current: st.dstType, search: false, items: [{ value: "preset", label: "预设" }, { value: "world", label: "世界书" }] }));
+    if (a === "dsttype") return setDstType(await pickName({ title: "缝到哪里", current: st.dstType, search: false, items: st.srcType === "regex" ? [{ value: "preset", label: "预设正则" }] : [{ value: "preset", label: "预设" }, { value: "world", label: "世界书" }] }));
     if (a === "srcmenu") {
       // 2.6.1 缝合正则移到来源类型「正则」；预设文件里的正则从这里缝
       let fileRegex = 0;
       try { fileRegex = st.srcType === "file" && st.fileKind === "preset" ? presetRegexList(st.fileDraft).length : 0; } catch {}
-      const v = await pickBox("工具", [
-        fileRegex ? { label: "缝合文件中的正则…", sub: `文件中有 ${fileRegex} 条正则`, value: "regex" } : { label: "缝合正则…", sub: "从另一个预设挑正则缝进目标预设", value: "regexask" },
-        { label: "搬到新版…", sub: "把旧版里缝入的条目按原位置搬到新版", value: "migrate" },
-        { label: "合并新版…", sub: "逐条比对新版的提示词、正则、酒馆助手脚本后并入自己改过的旧版", value: "merge" }
-      ]);
+      const menuItems = [
+        ...(fileRegex ? [{ label: "缝合文件中的正则", sub: `文件中有 ${fileRegex} 条正则`, value: "regex" }] : []),
+        { label: "搬到新版", sub: "把旧版里缝入的条目按原位置搬到新版", value: "migrate" },
+        { label: "合并新版", sub: "逐条比对新版的提示词、正则、酒馆助手脚本后并入自己改过的旧版", value: "merge" }
+      ];
+      const v = await pickBox("工具", menuItems);
       if (v === "regex") return regexSuture();
       if (v === "regexask") return regexSuture({ ask: true });
       if (v === "migrate") return migrateAsk();
@@ -1125,10 +1158,10 @@ function mountSuture(page, app) {
     }
     if (a === "wbundo") undoWorld();
     if (a === "newgroup") {
-      const n = await promptBox("新分组名称", "", "例如：文风");
-      if (!n) return;
-      st.newName = n;
+      st.newName = true;
       renderDst();
+      const inp = ngbar.querySelector(".pa-ng-in");
+      if (inp) { inp.value = ""; setTimeout(() => inp.focus(), 30); }
     }
     if (a === "ngcancel") {
       st.newName = null;

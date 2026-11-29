@@ -508,18 +508,69 @@ var Draft = class {
   moveStep(ids, dir) {
     const list = [...ids];
     const order = this.order;
-    const positions = list.map(id => order.findIndex(o => o.identifier === id)).filter(i => i >= 0);
-    const first = Math.min(...positions); const last = Math.max(...positions);
+    const set = new Set(list);
+    // 2.16.0 选中整组时：遇到单条未分组条目则一条一条移；遇到相邻整个分组则整组跨过，绝不钻进对方组里
+    const gids = [...new Set(list.map((id) => this.groupOf(id)).filter(Boolean))];
+    if (gids.length === 1) {
+      const gid = gids[0];
+      const allMem = order.filter((o) => this.groupOf(o.identifier) === gid).map((o) => o.identifier);
+      if (allMem.length === list.length && allMem.every((id) => set.has(id))) {
+        const gPos = allMem.map((id) => order.findIndex((o) => o.identifier === id)).filter((i) => i >= 0);
+        if (!gPos.length) return;
+        if (dir < 0) {
+          const k = Math.min(...gPos) - 1;
+          if (k < 0) return;
+          const otherGid = this.groupOf(order[k].identifier);
+          if (otherGid && otherGid !== gid) {
+            const firstOther = order.findIndex((o) => this.groupOf(o.identifier) === otherGid);
+            return this.move(allMem, { before: order[firstOther >= 0 ? firstOther : k].identifier }, gid);
+          }
+          return this.move(allMem, { before: order[k].identifier }, gid);
+        } else {
+          const k = Math.max(...gPos) + 1;
+          if (k >= order.length) return;
+          const otherGid = this.groupOf(order[k].identifier);
+          if (otherGid && otherGid !== gid) {
+            let lastOther = k;
+            for (let i = order.length - 1; i >= 0; i--) {
+              if (this.groupOf(order[i].identifier) === otherGid) { lastOther = i; break; }
+            }
+            return this.move(allMem, { after: order[lastOther].identifier }, gid);
+          }
+          return this.move(allMem, { after: order[k].identifier }, gid);
+        }
+      }
+    }
+    const positions = list.map((id) => order.findIndex((o) => o.identifier === id)).filter((i) => i >= 0);
+    if (!positions.length) return;
+    const first = Math.min(...positions);
+    const last = Math.max(...positions);
     if (dir < 0) {
       let k = first - 1;
-      while (k >= 0 && list.includes(order[k].identifier)) k--;
+      while (k >= 0 && set.has(order[k].identifier)) k--;
       if (k < 0) return;
-      this.move(list, { before: order[k].identifier });
+      const targetGid = this.groupOf(order[k].identifier);
+      // 若选中的全是未分组条目，且上方碰到的是整组，跨过整组到其最前，不误钻进组里
+      if (!gids.length && targetGid) {
+        const firstInG = order.findIndex((o) => this.groupOf(o.identifier) === targetGid);
+        this.move(list, { before: order[firstInG >= 0 ? firstInG : k].identifier }, null);
+      } else {
+        this.move(list, { before: order[k].identifier });
+      }
     } else {
       let k = last + 1;
-      while (k < order.length && list.includes(order[k].identifier)) k++;
+      while (k < order.length && set.has(order[k].identifier)) k++;
       if (k >= order.length) return;
-      this.move(list, { after: order[k].identifier });
+      const targetGid = this.groupOf(order[k].identifier);
+      if (!gids.length && targetGid) {
+        let lastInG = k;
+        for (let i = order.length - 1; i >= 0; i--) {
+          if (this.groupOf(order[i].identifier) === targetGid) { lastInG = i; break; }
+        }
+        this.move(list, { after: order[lastInG].identifier }, null);
+      } else {
+        this.move(list, { after: order[k].identifier });
+      }
     }
   }
   setEnabled(ids, on) {

@@ -133,8 +133,8 @@ function mountRegexPage(page) {
   page.innerHTML = `
     <div class="pa-toolbar">
       <div class="pa-picker-slot"></div>
-      <button class="pa-icon-btn" data-r="add" aria-label="新建或导入正则" title="新建或导入正则">${ICON.plus}</button>
       <button class="pa-icon-btn" data-r="search" aria-label="搜索正则" title="搜索正则">${ICON.search}</button>
+      <button class="pa-icon-btn" data-r="add" aria-label="新建或导入正则" title="新建或导入正则">${ICON.plus}</button>
       <button class="pa-icon-btn pa-del" data-r="delmany" aria-label="删除正则" aria-pressed="false" title="多选删除正则">${ICON.trash}</button>
       <div class="pa-findrow pa-qrow pa-morph-q" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜索正则名称或查找内容" aria-label="搜索正则"><button type="button" class="pa-morph-clr" data-r="searchclear" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-r="searchclose">取消</button></div>
     </div>
@@ -310,15 +310,14 @@ function mountRegexPage(page) {
     delBar.querySelector(".pa-selcount").textContent = `已选 ${n} 条`;
     delBar.classList.toggle("has-sel", n > 0);
     const ico = delBar.querySelector(".pa-delpill-ico"); if (ico) ico.textContent = String(n);
-    const sub = delBar.querySelector(".pa-delpill-sub"); if (sub) sub.textContent = n ? "删除前会再确认一次" : "点选要删除的正则";
+    const sub = delBar.querySelector(".pa-delpill-sub"); if (sub) sub.textContent = "长按右上 ✓ 删除";
     const vis = visibleRules();
     const allSel = vis.length > 0 && vis.every((r) => st.delSel.has(r));
-    delBar.querySelector("[data-rd=all]").textContent = allSel ? "取消全选" : "全选";
+    delBar.querySelector("[data-rd=all]").textContent = allSel ? "全不选" : "全选";
     const del = delBar.querySelector("[data-rd=confirm]");
     del.disabled = !n;
-    del.hidden = !n;
-    delBar.querySelector("[data-rd=cancel]").hidden = !!n;
-    del.textContent = n ? `删除 ${n} 条` : "删除";
+    del.hidden = true;
+    delBar.querySelector("[data-rd=cancel]").hidden = false;
   }
   function setDelMode(on) {
     if (on) {
@@ -413,13 +412,47 @@ function mountRegexPage(page) {
   const RX_BLANK = () => ({ id: uid(), scriptName: "", findRegex: "", replaceString: "", trimStrings: [], placement: [2], disabled: false, markdownOnly: false, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null });
   async function createRule() {
     const where = [];
-    try { where.push({ label: `预设「${getDraft(focusPreset()).name}」`, sub: "随预设走，可在页头撤销", value: "preset" }); } catch {}
-    const ci = currentChar();
-    if (ci) where.push({ label: `角色卡「${ci.name}」`, sub: "只对这个角色生效", value: "char" });
-    where.push({ label: "全局", sub: "所有角色、预设", value: "global" });
-    const kind = await pickBox("新正则存到哪里", where, { anchor: null });
-    if (!kind) return;
-    const next = await regexEditSheet(RX_BLANK(), { title: "新建正则" });
+    try { getDraft(focusPreset()); where.push({ label: "预设", value: "preset" }); } catch {}
+    if (currentChar()) where.push({ label: "角色卡", value: "char" });
+    where.push({ label: "全局", value: "global" });
+    const picked = await new Promise((resolve) => {
+      page.querySelector(".pa-inline-createpill")?.remove();
+      let curScope = where[0]?.value || "global";
+      const pill = el(`<div class="pa-delpill pa-createpill pa-inline-createpill has-scopes">
+        <div class="pa-cp-scopes">${where.map((s, idx) => `<button type="button" class="pa-cp-sc${idx === 0 ? " on" : ""}" data-sc="${esc(s.value)}">${esc(s.label)}</button>`).join("")}</div>
+        <div class="pa-cp-row">
+          <span class="pa-delpill-ico pa-create-ico" aria-hidden="true">${ICON.plus}</span>
+          <input class="pa-input pa-create-in" type="text" autocomplete="off" placeholder="正则名称（选填）" maxlength="60">
+          <button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-cp="ok">继续</button>
+          <button type="button" class="pa-btn pa-btn-s pa-sq" data-cp="cancel" aria-label="取消">✕</button>
+        </div>
+      </div>`);
+      page.append(pill);
+      rootEl?.classList.add("pa-selecting");
+      const inp = pill.querySelector(".pa-create-in");
+      setTimeout(() => inp?.focus(), 20);
+      const finish = (v) => { pill.remove(); rootEl?.classList.remove("pa-selecting"); resolve(v); };
+      pill.addEventListener("click", (ev) => {
+        const sc = ev.target.closest("[data-sc]")?.dataset.sc;
+        if (sc) {
+          curScope = sc;
+          pill.querySelectorAll("[data-sc]").forEach((b) => b.classList.toggle("on", b.dataset.sc === sc));
+          return;
+        }
+        const act = ev.target.closest("[data-cp]")?.dataset.cp;
+        if (act === "cancel") return finish(null);
+        if (act === "ok") return finish({ scope: curScope, name: (inp.value || "").trim() });
+      });
+      inp.addEventListener("keydown", (ev) => {
+        if (ev.key === "Escape") { ev.stopPropagation(); finish(null); }
+        if (ev.key === "Enter") { ev.preventDefault(); finish({ scope: curScope, name: (inp.value || "").trim() }); }
+      });
+    });
+    if (!picked) return;
+    const kind = picked.scope;
+    const blank = RX_BLANK();
+    if (picked.name) blank.scriptName = picked.name;
+    const next = await regexEditSheet(blank, { title: "新建正则" });
     if (!next || typeof next !== "object") return;
     const at = await insertRule(kind, next);
     if (at == null) return;
@@ -500,20 +533,34 @@ function mountRegexPage(page) {
       else vis.forEach((r) => st.delSel.add(r));
       return paintDelBar();
     }
-    if (a === "confirm") return void removeSelected();
+    if (a === "confirm") return void backupSelectedRules();
   });
+  function backupSelectedRules() {
+    const pick = [];
+    for (const g of groups()) for (const r of g.rules) {
+      if (r && typeof r === "object" && st.delSel.has(r)) pick.push(r);
+    }
+    if (!pick.length) return;
+    downloadBlob(new Blob([JSON.stringify(pick, null, 2)], { type: "application/json" }), `正则备份-${pick.length}条.json`);
+    toast(`已备份 ${pick.length} 条正则`, "success");
+  }
   // 原地多选删除选中的正则。预设的可在页头撤销
-  async function removeSelected() {
+  async function removeSelected(direct = false) {
     const pick = [];
     for (const g of groups()) for (const r of g.rules) {
       if (r && typeof r === "object" && st.delSel.has(r)) pick.push({ kind: g.kind, rule: r });
     }
     if (!pick.length) return;
-    const nPreset = pick.filter((x) => x.kind === "preset").length, nOther = pick.length - nPreset;
-    const how = [nPreset ? `预设正则 ${nPreset} 条，删除后可在页头撤销` : "", nOther ? `角色卡、全局正则 ${nOther} 条，删除后不能撤销` : ""].filter(Boolean).join("；");
-    if (!await confirmBox("删除正则", `删除选中的 ${pick.length} 条正则？${how}。`, "删除", true)) return;
+    if (!direct) {
+      const nPreset = pick.filter((x) => x.kind === "preset").length, nOther = pick.length - nPreset;
+      const how = [nPreset ? `预设正则 ${nPreset} 条，删除后可在页头撤销` : "", nOther ? `角色卡、全局正则 ${nOther} 条，删除后不能撤销` : ""].filter(Boolean).join("；");
+      if (!await confirmBox("删除正则", `删除选中的 ${pick.length} 条正则？${how}。`, "删除", true)) return;
+    }
     let n = 0;
     const fail = [];
+    for (const item of pick) {
+      trashAdd("regex", presetRegexRuleName(item.rule), { kind: item.kind, rule: clone(item.rule) });
+    }
     for (const kind of ["preset", "char", "global"]) {
       const mine = pick.filter((x) => x.kind === kind);
       if (!mine.length) continue;
@@ -539,15 +586,16 @@ function mountRegexPage(page) {
       }
     }
     if (n < pick.length && !fail.length) fail.push(`${pick.length - n} 条已变动`);
-    if (n) toast(`已删除 ${n} 条正则`, "success");
+    if (n) toast(`已删除 ${n} 条正则（本地备份留存 ${TRASH_DAYS} 天）`, "success");
     if (fail.length) toast("没删完：" + fail.join("；"), "error");
     setDelMode(false);
   }
+  page.addEventListener("pa-rdb-commit", () => void removeSelected(true));
   page.querySelector(".pa-toolbar").addEventListener("click", async (e) => {
     const b = e.target.closest("[data-r]")?.dataset.r;
     if (b === "delmany") return void setDelMode(!st.delMode);
     if (b === "add") {
-      const r = await addMenu("正则", [{ label: "＋ 新建正则", value: "new" }], "导入正则文件…", e.target.closest("button"));
+      const r = await addMenu("正则", [{ label: "＋ 新建正则", value: "new" }], "导入正则文件", e.target.closest("button"));
       if (r?.value === "new") return createRule();
       if (r?.file) { await importFile(r.file, "regex"); render(); }
       return;

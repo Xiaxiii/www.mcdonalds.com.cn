@@ -39,8 +39,8 @@ async function importSheet() {
   if (got) await importFile(got);
 }
 // 2.12.17 页面上的「＋」：几个选项，最后一项「导入…文件」本身是选文件的按钮。返回 { value } 或 { file }，取消返回 null
-async function addMenu(title, items, fileLabel, anchor = null) {
-  const body = el(`<div class="pa-pick pa-import">${items.map((it, i) => { const L = menuIcon(it.label); return `<button type="button" class="pa-pick-item${L.icon ? " pa-has-mi" : ""}" data-v="${i}"><span class="pa-pick-label">${esc(L.text)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ""}${L.icon}</button>`; }).join("")}<label class="pa-pick-item pa-file" role="button" tabindex="0"><span class="pa-pick-label">${esc(fileLabel)}</span><input type="file" accept=".json,application/json,text/plain" hidden></label></div>`);
+async function addMenu(title, items, fileLabel, anchor = null, fileSub = "") {
+  const body = el(`<div class="pa-pick pa-import">${items.map((it, i) => { const L = menuIcon(it.label); return `<button type="button" class="pa-pick-item${L.icon ? " pa-has-mi" : ""}" data-v="${i}"><span class="pa-pick-label">${esc(L.text)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ""}${L.icon}</button>`; }).join("")}<label class="pa-pick-item pa-file" role="button" tabindex="0"><span class="pa-pick-label">${esc(fileLabel)}</span>${fileSub ? `<small>${esc(fileSub)}</small>` : ""}<input type="file" accept=".json,application/json,text/plain" hidden></label></div>`);
   let got = null;
   await sheet({ title, body, place: anchor ? "pop" : "center", anchor, actions: anchor ? [] : [{ label: "取消", value: null }], onMount: (w) => {
     body.addEventListener("click", (e) => {

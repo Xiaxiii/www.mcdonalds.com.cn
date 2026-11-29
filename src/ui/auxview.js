@@ -73,7 +73,7 @@ function mountAux(page) {
     return `<div class="pa-sitecard pa-aux-grp pa-aux-unit${open ? " open" : ""}${uses.length ? " on-route" : ""}" data-site="${esc(site.id)}">
         <div class="pa-aux-ghead">${grip(site.name || "站点")}<button class="site-main pa-aux-gmain" type="button" data-a="grpfold" aria-expanded="${open}"><span class="pa-aux-k"><b>${esc(site.name || "站点")}</b><small>主 API 同源站点 · 含 ${esc(models.join("、") || "未选模型")}</small></span></button>
         <span class="site-actions">${uses.length && !editing ? `<span class="pa-chip pa-aux-routetag">${routeLabel(uses)}</span>` : ""}<button class="pa-swpill pa-fold-pill" data-a="grpfold" type="button" aria-expanded="${open}" aria-label="${chs.length} 个渠道，${open ? "收起" : "展开"}"><span>${chs.length} 个</span><span class="fold-caret" aria-hidden="true">${FOLD_SVG}</span></button></span></div>
-        ${open ? `<div class="pa-klines pa-aux-glines">${chs.map((c) => chCard(c, site)).join("")}${editing ? "" : `<button class="pa-aux-addmore" type="button" data-a="addsite" data-site="${esc(site.id)}"><span class="pa-mi" aria-hidden="true">${ICON.plus}</span>添加「${esc(site.name || "站点")}」的其他模型…</button>`}</div>` : ""}
+        ${open ? `<div class="pa-klines pa-aux-glines">${chs.map((c) => chCard(c, site)).join("")}${editing ? "" : `<button class="pa-aux-addmore" type="button" data-a="addsite" data-site="${esc(site.id)}"><span class="pa-mi" aria-hidden="true">${ICON.plus}</span>添加「${esc(site.name || "站点")}」的其他模型</button>`}</div>` : ""}
       </div>`;
   }
   // 渠道按设置里的顺序排；同源的两个以上合成一组，放在组里第一个渠道的位置
@@ -120,7 +120,7 @@ function mountAux(page) {
       ...chs.map((c) => ({ value: c.id, label: c.name || "渠道", sub: `${c.model || "未选模型"} · ${fromOf(c)}` }))];
     const curV = chs.some((c) => c.id === cur) ? cur : "";
     const body = el(`<div class="pa-npick pa-auxpick" style="${LIST_STYLE}">${items.length > 5 ? `<input class="pa-input pa-npick-q" style="${FIELD_STYLE}" type="text" inputmode="search" placeholder="搜索渠道或模型" autocomplete="off" autocapitalize="off" spellcheck="false">` : ""}<div class="pa-npick-list" role="listbox" style="${LIST_STYLE}"></div>
-      <div class="pa-auxpick-foot"><button type="button" class="pa-npick-item pa-auxpick-add" data-v="\u0002add"><span class="pa-mi" aria-hidden="true">${ICON.plus}</span><span>添加渠道</span><small>新建，或从主站点选模型</small></button></div></div>`);
+      </div>`);
     const list = body.querySelector(".pa-npick-list");
     const q = body.querySelector(".pa-npick-q");
     const paint = () => {
@@ -190,7 +190,7 @@ function mountAux(page) {
     const list = mainSites();
     let how = "new";
     if (list.length) {
-      how = await pickBox("添加渠道", [{ label: "新建", sub: "填网址和密钥，只在副 API 里用", value: "new" }, { label: "从主 API 的站点添加", sub: "网址和密钥跟着站点", value: "site" }]);
+      how = await pickBox("添加渠道", [{ label: "新建", value: "new" }, { label: "从主 API 的站点添加", value: "site" }]);
       if (!how) return null;
     }
     if (how === "new") return editChannel(null);

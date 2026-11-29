@@ -192,11 +192,23 @@ function buildRoot() {
     if (!g) return;
     if (g === "close") return close();
     if (g === "undo") {
-      const d = getDraft(focusPreset());
-      const label = d.undo();
-      if (label) {
-        toast(`已撤销：${label}`);
-        emitChange(d.name);
+      const gStack = window.__paGlobalUndo || [];
+      let d = null;
+      try { d = getDraft(focusPreset()); } catch {}
+      // 非预设页或全局撤销栈有更新的操作时，优先执行全局撤销
+      if (gStack.length && (!isPresetPage() || !d?.history?.length)) {
+        const step = gStack.pop();
+        try { step.undo?.(); } catch {}
+        toast(`已撤销：${step.label || "上一步操作"}`);
+        updateSavebar();
+        return;
+      }
+      if (d) {
+        const label = d.undo();
+        if (label) {
+          toast(`已撤销：${label}`);
+          emitChange(d.name);
+        }
       }
     }
     if (g === "backups") return openPageBackups();
@@ -235,6 +247,8 @@ function isPresetPage() {
   if (current === "suture") return pages.suture?.dstType?.() !== "world";
   return current === "organize" || current === "rx" || current === "cot" || current === "vars";
 }
+window.__paGlobalUndo = window.__paGlobalUndo || [];
+window.__paPushUndo = (label, undo) => { window.__paGlobalUndo.push({ label, undo }); if (window.__paGlobalUndo.length > 30) window.__paGlobalUndo.shift(); updateSavebar(); };
 function updateSavebar() {
   if (!rootEl2) return;
   const bar = rootEl2.querySelector(".pa-savebar");
@@ -247,9 +261,10 @@ function updateSavebar() {
   // 2.11.21 上次保存失败、这次正在重试（再改一下）：显示保存中，不显示上次的失败和「重试保存」
   const err = saveErrors.has(d?.name) && !saveJobs.has(d?.name) && !d?.confirming;
   const blocked = d ? saveBlocked.get(d.name) : null;
-  const pending = !!d?.history.length && !d.confirming;
+  const gUndo = (window.__paGlobalUndo || []).length > 0;
+  const pending = (!!d?.history.length && !d.confirming) || gUndo;
   const saving = !err && !blocked && !!(saveJobs.has(d?.name) || d?.dirty || d?.confirming);
-  bar.hidden = !d || (!isPresetPage() ? !err && !blocked : !pending && !err && !saving);
+  bar.hidden = !pending && !err && !blocked && !saving;
   bar.classList.toggle("pa-save-err", !!(err || blocked));
   bar.classList.toggle("pa-saving", saving);
   const dirtyText = rootEl2.querySelector(".pa-dirty-text");
@@ -354,7 +369,11 @@ function show(key, sub) {
   });
   // token 合计只在条目页、世界书页，由页面填数字时再显示
   rootEl2.querySelector(".pa-tkbar").hidden = true;
-  rootEl2.querySelector(".pa-title").textContent = PAGE_TITLE[k];
+  const titleEl = rootEl2.querySelector(".pa-title");
+  if (titleEl && titleEl.textContent !== PAGE_TITLE[k]) {
+    titleEl.textContent = PAGE_TITLE[k];
+    if (rootEl2.dataset.paShown === "1") replay(titleEl, "pa-title-swap", 200);
+  }
   paintSutureLayoutBtn(sec === "suture");
   const pk = PAGE_EL[k] || k;
   const prevKey = rootEl2.dataset.paPageKey || "";
@@ -365,12 +384,20 @@ function show(key, sub) {
     p.hidden = p.dataset.page !== pk;
   });
   const enter = pageWasHidden ? replayShown : replay;
-  if (wasVisible && nextPage && prevKey !== k) enter(nextPage, "pa-subenter", 230);
-  // 2.12.27 换主栏目：新内容从点的方向滑入（往右边的栏目点，内容从右边进来）
-  else if (!wasVisible && nextPage && rootEl2.dataset.paShown === "1" && prevSec && prevSec !== sec) {
-    const order = NAV.map((x) => x[0]);
-    nextPage.style.setProperty("--pa-sec-dx", order.indexOf(sec) < order.indexOf(prevSec) ? "-14px" : "14px");
-    enter(nextPage, "pa-secenter", 320);
+  // 2.15.0 彻底消灭硬切：同栏目子页签切换也按左右顺序轻滑柔焦进场
+  if (nextPage && rootEl2.dataset.paShown === "1" && prevKey && prevKey !== k) {
+    if (prevSec === sec && subs) {
+      const subOrder = subs.map((x) => x[0]);
+      const dir = subOrder.indexOf(k) < subOrder.indexOf(prevKey) ? "-12px" : "12px";
+      nextPage.style.setProperty("--pa-sub-dx", dir);
+      enter(nextPage, "pa-subenter", 240);
+    } else if (prevSec && prevSec !== sec) {
+      const order = NAV.map((x) => x[0]);
+      nextPage.style.setProperty("--pa-sec-dx", order.indexOf(sec) < order.indexOf(prevSec) ? "-14px" : "14px");
+      enter(nextPage, "pa-secenter", 280);
+    } else {
+      enter(nextPage, "pa-subenter", 220);
+    }
   }
   try {
     const subLabel = SUBNAV[sec]?.find(([x]) => x === k)?.[1];
@@ -1236,25 +1263,27 @@ async function backupsSheet(key, { onChange } = {}) {
   if (!list.length) return toast(backupOn() ? `${what}暂无备份` : "自动备份已关闭，可在「清理 → 本地备份」开启");
   const stamp = (t) => new Date(t).toISOString().slice(0, 16).replace(/[-:T]/g, "");
   let editingId = null;
-  const body = el(`<div>
-      <p class="pa-hint">共 ${list.length} 份。${backupOn() ? (wb ? "每次修改这本书前自动备份一次。" : "每批修改前自动备份一次。") : "自动备份已关闭。"}备份只存在本浏览器，换设备或清除数据后丢失，重要版本请下载。点铅笔可给备份起名。</p>
-      <div class="pa-clist pa-bklist"></div>
+  const body = el(`<div class="pa-bkmodal-v2">
+      <p class="pa-hint pa-bkmodal-note">共 ${list.length} 份 · 仅存本浏览器 · 点名称可改名</p>
+      <div class="pa-clist pa-bklist pa-bklist-v2"></div>
     </div>`);
   const listEl = body.querySelector(".pa-bklist");
   const paintBk = () => {
     listEl.innerHTML = list.map((b) => {
-      const title = b.customName || b.reason || "自动备份";
+      const cleanStep = (r) => String(r || "").replace(/^修改前[（(]之后[：:]\s*/, "").replace(/[）)]$/, "").trim() || "自动备份";
+      const stepLabel = cleanStep(b.reason);
+      const title = b.customName || stepLabel;
       const timeStr = new Date(b.time).toLocaleString();
-      const sub = b.customName && b.reason ? `${timeStr} · ${b.reason}` : timeStr;
+      const sub = b.customName && b.reason ? `${timeStr} · ${stepLabel}` : timeStr;
       const isEd = editingId === b.id;
       return `<div class="pa-crow pa-bkrow">
         <span class="pa-crow-main">
           <span class="pa-bk-headline">${isEd
             ? `<input class="pa-input pa-bk-in" data-bk-in="${b.id}" value="${esc(b.customName || "")}" placeholder="${esc(b.reason || "备份名称")}" maxlength="60" aria-label="备份名称" data-esc-local>`
-            : `<b class="pa-bk-name">${esc(title)}</b><button type="button" class="pa-bk-edit" data-bkx="rename" data-id="${b.id}" aria-label="重命名备份" title="自定义命名"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`}</span>
+            : `<button type="button" class="pa-bk-namebtn" data-bkx="rename" data-id="${b.id}" title="点击自定义命名"><b class="pa-bk-name">${esc(title)}</b><svg class="pa-bk-pen" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>`}</span>
           <small class="pa-bk-time">${esc(sub)}</small>
         </span>
-        <span class="pa-crow-btns"><button class="pa-btn pa-btn-s" data-bkx="dl" data-id="${b.id}">下载</button><button class="pa-btn pa-btn-s pa-btn-soft" data-bkx="restore" data-id="${b.id}">恢复</button></span>
+        <span class="pa-crow-btns"><button class="pa-btn pa-btn-s pa-bk-dl" data-bkx="dl" data-id="${b.id}">下载</button><button class="pa-btn pa-btn-s pa-btn-primary" data-bkx="restore" data-id="${b.id}">恢复</button></span>
       </div>`;
     }).join("");
     if (editingId != null) {
@@ -1293,7 +1322,7 @@ async function backupsSheet(key, { onChange } = {}) {
     title: `${what}的备份`,
     place: "center",
     body,
-    actions: [{ label: "关闭", value: null }],
+    actions: [],
     onMount: (w) => body.addEventListener("click", async (e) => {
       const btn = e.target.closest("[data-bkx]");
       if (!btn) return;

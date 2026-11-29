@@ -70,11 +70,14 @@ function replyForm(name, { onSaved } = {}) {
     <div class="pa-card pa-rtable pa-rmore">
     <button type="button" class="pa-rt-row pa-rmore-head" data-r="more" aria-expanded="false" aria-controls="${moreId}"><span class="pa-rt-t"><b>更多规则与检测范围</b></span>${CARET_SVG}</button>
     ${accBox(`
+      <div class="pa-rmore-cat">格式与范本规则</div>
       ${srow("outside", "正文标签外允许有文字", "", saved.allowOutside)}
       <div class="pa-rt-row pa-whyrow-check">${`<span class="pa-rt-t"><b>提醒时照范本的标签顺序写</b><small class="pa-rsample" data-r="sampleinfo" hidden></small></span>`}${whyBtn("bysample")}${sw("bysample", saved.skeleton?.length && saved.remindBySample !== false, !saved.skeleton?.length, "提醒时照范本的标签顺序写")}</div>
       ${whyNote("bysample", "先粘贴一份格式正确的回复，点「按范本校准」，再点「记为范本」。只保存标签名和顺序。")}
+      <div class="pa-rmore-cat">语义审查</div>
       <div class="pa-rt-row pa-rai"><span class="pa-rt-t"><b>AI 语义审查</b><small>把这一条回复发给模型，检查是否夹带任务规划、自我指令等内部分析。每次增加一次请求和费用，不改动正文。</small></span><button class="pa-btn pa-btn-s" data-r="ai-result" type="button">最近结果</button></div>
-      <div class="pa-rt-row pa-rscope"><ul class="pa-notes">
+      <div class="pa-rmore-cat">检测范围</div>
+      <div class="pa-rt-row pa-rscope"><details class="pa-rscope-fold"><summary>查看完整检测范围与判定说明（10 条）</summary><ul class="pa-notes">
       <li>检查掉标签、重复或未闭合、正文裹进思考区、状态栏等留在思考区、正文夹入思考标签、正文外大段文字（爆思维链）、思考标签前多了文字没被酒馆解析、疑似推理标题。</li>
       <li>开启提醒后，仅在该预设使用中且上一条回复有问题时，向下一轮加入临时提醒。续写不提醒。提醒只点名正文标签和上面填的必需标签（思考没被解析时还点名推理前缀），不提其他标签。</li>
       <li>代码块和注释中的标签示例不计。可见回复没有正文标签时，在本地查看思考区的标签位置，不展示、不发送。</li>
@@ -84,7 +87,7 @@ function replyForm(name, { onSaved } = {}) {
       <li>必需标签整个没出现、回复里却多了预设和角色卡都没用到的块（如把 &lt;status&gt; 写成 &lt;状态&gt;）时，当作写错了名字：提醒只写正确的标签名，不写出错误的名字；只多一个这样的块时，修正会把它改名；自动修正只在块里的子标签和预设里写的对得上时才改。</li>
       <li>必需标签外面多套了一层预设、角色卡、世界书和正则都没用到的标签（如 &lt;状态&gt;&lt;status&gt;…&lt;/status&gt;&lt;/状态&gt;），且外层里没有别的文字时，提醒直接输出必需标签，修正去掉外层标签。</li>
       <li>正文被吞进思考区时，紧挨着的状态栏、小剧场等完整标签块一起搬出来；正文前的块照前几条回复判断。</li>
-      <li>按范本校准：粘贴一份格式正确的回复，凡是被判出的问题都算设置与范本不符，逐条给出改法，可一键写回设置。范本只在本页使用；点「记为范本」只保存标签名和顺序，不保存正文。</li></ul></div>`, false, moreId)}
+      <li>按范本校准：粘贴一份格式正确的回复，凡是被判出的问题都算设置与范本不符，逐条给出改法，可一键写回设置。范本只在本页使用；点「记为范本」只保存标签名和顺序，不保存正文。</li></ul></details></div>`, false, moreId)}
     </div>
   </section>
   </div>`);
@@ -443,7 +446,27 @@ function mountReply(page, { go } = {}) {
     if (kind === "focus" && draftViewVisible(page)) render();
   });
   // 2.11.23 语义审查用哪个 API：点「更改」到「连接 → 副 API」；每次进来按最新的选择写
-  page.addEventListener("click", (e) => { if (e.target.closest('[data-r="aux"]')) go?.("aux"); });
+  page.addEventListener("click", async (e) => {
+    const btn = e.target.closest('[data-r="aux"]');
+    if (!btn) return;
+    const chs = auxChannels();
+    const useMap = auxSettings().use;
+    const cur = useMap.review || "";
+    const items = [
+      { label: "跟随主 API", sub: `${auxLiveModel() || "当前主连接"}`, value: "__main", active: !cur },
+      ...chs.map((c) => ({ label: c.name || "渠道", sub: c.model || "未选模型", value: c.id, active: cur === c.id })),
+      { label: "前往管理副 API 渠道 ›", value: "__manage" }
+    ];
+    const picked = await pickBox("审查模型", items, { anchor: btn });
+    if (!picked) return;
+    if (picked === "__manage") return go?.("aux");
+    if (picked === "__main") delete useMap.review;
+    else useMap.review = picked;
+    saveSettings();
+    const an = box.querySelector('[data-r="auxname"]');
+    if (an) an.textContent = auxLabel(auxTarget("review"));
+    toast(`已切换审查模型：${auxLabel(auxTarget("review"))}`, "success");
+  });
   return { render: (key, entering) => {
     picker.refresh();
     render(entering);

@@ -4416,3 +4416,2754 @@ html.mcd-open #toast-container > .toast { animation: pa-toast-in 360ms cubic-bez
     #mcd-root .pa-mv-acts { flex: 1 1 100%; margin-left: 0; justify-content: stretch; }
     #mcd-root .pa-mv-acts .pa-btn:not(.pa-sq) { flex: 1 1 0; min-width: 0; }
 }
+
+
+/* ==================== 2.13.4 全面精修（严格在顶层生效） ==================== */
+
+/* 1. p1/p2 及同类短操作菜单：紧凑自适应宽度，同心圆角（13px/4px/9px） */
+#mcd-root .pa-sheet.pa-sheet-pop:not(.pa-pop-picker):not(.pa-pop-model):not(.pa-pop-drop):not(.pa-pop-match) {
+  width: max-content !important;
+  min-width: 118px !important;
+  max-width: min(216px, calc(100% - 24px)) !important;
+  border-radius: 13px !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop:not(.pa-pop-picker):not(.pa-pop-model):not(.pa-pop-drop):not(.pa-pop-match) .pa-sheet-body {
+  padding: 4px !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop:not(.pa-pop-picker):not(.pa-pop-model):not(.pa-pop-drop):not(.pa-pop-match) .pa-pick-item {
+  min-height: 36px !important;
+  padding: 7px 12px !important;
+  border-radius: 9px !important;
+  transition: transform 130ms ease-out, background-color 140ms ease-out, color 140ms ease-out;
+}
+#mcd-root .pa-sheet.pa-sheet-pop:not(.pa-pop-picker):not(.pa-pop-model):not(.pa-pop-drop):not(.pa-pop-match) .pa-pick-item:active {
+  transform: scale(0.96);
+}
+#mcd-root .pa-sheet.pa-sheet-pop:not(.pa-pop-picker):not(.pa-pop-model):not(.pa-pop-drop):not(.pa-pop-match) .pa-pick-item.pa-has-mi {
+  padding-right: 34px !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop:not(.pa-pop-picker):not(.pa-pop-model):not(.pa-pop-drop):not(.pa-pop-match) .pa-pick-label {
+  white-space: nowrap;
+}
+#mcd-root .pa-sheet.pa-sheet-pop:not(.pa-pop-picker):not(.pa-pop-model):not(.pa-pop-drop):not(.pa-pop-match) .pa-pick-item small {
+  white-space: nowrap;
+  font-size: 11px !important;
+  margin-top: 1px !important;
+}
+
+/* 2. p8 连接页 ⋯ 菜单：修复图标与文字竖排错位，紧凑居中对齐 */
+#mcd-root .pa-sheet.pa-sheet-pop:has(.pa-sitesmore-v2) {
+  min-width: 176px !important;
+  max-width: 210px !important;
+}
+#mcd-root .pa-sitesmore-v2 .pa-sm-main {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  justify-content: flex-start !important;
+  gap: 8px !important;
+  min-height: 36px !important;
+  padding: 7px 10px !important;
+  border-radius: 9px !important;
+}
+#mcd-root .pa-sitesmore-v2 .pa-sm-ico {
+  margin-top: 0 !important;
+  width: 16px !important;
+  height: 16px !important;
+}
+#mcd-root .pa-sitesmore-v2 .pa-sm-sep {
+  margin: 4px 4px 5px !important;
+}
+#mcd-root .pa-sitesmore-v2 .pa-sm-pair {
+  gap: 5px !important;
+  padding: 0 2px 2px !important;
+}
+#mcd-root .pa-sitesmore-v2 .pa-sm-pill {
+  height: 34px !important;
+  border-radius: 9px !important;
+  font-size: var(--pa-fs-c) !important;
+  padding: 0 10px !important;
+}
+
+/* 3. p4 搜索框宽度最宽只到搜索图标位置，搜索与删除完全共存（可同时用） */
+#mcd-root .pa-toolbar.pa-q-active > :not(.pa-morph-q):not([data-b="delmany"]):not([data-r="delmany"]):not([data-tool="add"]):not([data-tool="menu"]) {
+  opacity: 0 !important;
+  transform: scale(0.96);
+  pointer-events: none !important;
+}
+#mcd-root .pa-toolbar.pa-q-active > :is([data-b="delmany"], [data-r="delmany"], [data-tool="add"], [data-tool="menu"]) {
+  opacity: 1 !important;
+  transform: none !important;
+  pointer-events: auto !important;
+  position: relative !important;
+  z-index: 8 !important;
+}
+#mcd-root .pa-toolbar.pa-bk-bar > .pa-morph-q,
+#mcd-root [data-page="rx"] .pa-toolbar > .pa-morph-q {
+  inset: auto !important;
+  top: 50% !important;
+  left: 12px !important;
+  right: 54px !important;
+  transform: translateY(-50%);
+  height: 34px !important;
+  transition: right 240ms cubic-bezier(0.32, 0.72, 0, 1);
+}
+#mcd-root .pa-toolbar.pa-bk-bar.pa-del-active > .pa-morph-q,
+#mcd-root [data-page="rx"] .pa-toolbar.pa-del-active > .pa-morph-q {
+  right: 100px !important;
+}
+#mcd-root [data-page="organize"] .pa-toolbar > .pa-morph-q {
+  inset: auto !important;
+  top: 50% !important;
+  left: 12px !important;
+  right: 96px !important;
+  transform: translateY(-50%);
+  height: 34px !important;
+}
+#mcd-root .pa-toolbar > .pa-morph-q .pa-morph-cancel {
+  height: 34px !important; min-height: 34px !important;
+  padding: 0 9px !important; font-size: var(--pa-fs-s) !important;
+}
+
+/* 4. p5 长按 ✓ 环形进度条（保留原有开盖/抽屉动效，满圈直接删除） */
+#mcd-root .pa-rdb-ring {
+  position: absolute;
+  inset: -2px;
+  width: 32px;
+  height: 32px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+  overflow: visible;
+}
+#mcd-root .pa-rdb-ring-fg {
+  fill: none;
+  stroke: var(--pa-warn);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 87.96;
+  stroke-dashoffset: 87.96;
+  opacity: 0;
+  transition: stroke-dashoffset 140ms ease-out, opacity 120ms ease-out;
+}
+#mcd-root .pa-rdb-ok.is-holding {
+  transform: scale(0.93) !important;
+  background: color-mix(in srgb, var(--pa-warn) 10%, var(--pa-tint)) !important;
+}
+#mcd-root .pa-rdb-ok.is-holding .pa-rdb-ring-fg {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 780ms linear, opacity 80ms ease-out;
+}
+
+/* 5. 世界书角色按钮去掉 "· 正在聊天" 尾缀 */
+#mcd-root .pa-namebtn.pa-chatting span::after { content: none !important; }
+
+/* 6. p6 世界书新建/编辑条目弹窗重做 */
+#mcd-root .pa-wb-form-v2 {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+}
+#mcd-root .pa-wb-form-v2 .pa-field > span {
+  font-size: var(--pa-fs-s) !important;
+  font-weight: 500;
+  color: var(--pa-dim);
+}
+#mcd-root .pa-wb-form-v2 .pa-input:not(textarea),
+#mcd-root .pa-wb-form-v2 .pa-select {
+  height: 36px !important;
+  min-height: 36px !important;
+  padding: 0 10px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--pa-line) !important;
+  background: var(--pa-input-bg) !important;
+}
+#mcd-root .pa-wb-meta-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 10px 11px;
+  border-radius: 13px;
+  border: 1px solid var(--pa-line);
+  background: var(--pa-card);
+}
+#mcd-root .pa-wb-row2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  gap: 8px;
+  align-items: end;
+}
+#mcd-root .pa-wb-row-pos {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: end;
+}
+#mcd-root .pa-wb-row-pos > [data-show="depth"] {
+  width: 72px;
+}
+#mcd-root .pa-wb-row-pos > [data-show="depth"][hidden] {
+  display: none !important;
+}
+#mcd-root .pa-wb-form-v2 .pa-wb-kwtext {
+  min-height: 36px !important;
+  padding: 7px 10px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--pa-line) !important;
+  background: var(--pa-input-bg) !important;
+  line-height: 1.45 !important;
+}
+#mcd-root .pa-wb-form-v2 .pa-edit-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 2px;
+  margin-bottom: -4px;
+}
+#mcd-root .pa-wb-bodylbl {
+  font-size: var(--pa-fs-s);
+  font-weight: 500;
+  color: var(--pa-dim);
+}
+#mcd-root .pa-wb-form-v2 .pa-expand {
+  width: 28px !important;
+  height: 28px !important;
+  border: 1px solid var(--pa-line) !important;
+  border-radius: 8px !important;
+  background: var(--pa-card) !important;
+}
+#mcd-root .pa-wb-form-v2 .pa-edit-text {
+  border-radius: 12px !important;
+  border: 1px solid var(--pa-line) !important;
+  padding: 10px 11px !important;
+  min-height: 160px !important;
+}
+
+/* 7. p7 检查→回复「匹配标签」：恢复干净无框右对齐设置行 */
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in {
+  flex-wrap: nowrap !important;
+  gap: 10px !important;
+  align-items: center !important;
+}
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in > .pa-rt-lbl {
+  min-width: 0 !important;
+  flex: none !important;
+}
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in > input.pa-rt-v {
+  flex: 1 1 auto !important;
+  width: auto !important;
+  min-width: 5em !important;
+  margin: 0 -6px 0 auto !important;
+  text-align: right !important;
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  padding: 6px 8px !important;
+  box-shadow: none !important;
+  color: var(--pa-text) !important;
+  transition: background-color 140ms ease-out, border-color 140ms ease-out;
+}
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in > input.pa-rt-v:hover {
+  background: var(--pa-card) !important;
+}
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in > input.pa-rt-v:focus {
+  border-color: var(--pa-thread) !important;
+  background: var(--pa-input-bg) !important;
+  box-shadow: none !important;
+}
+
+/* 8. 统一悬浮胶囊：多选栏、移动栏、新建命名栏 */
+#mcd-root .pa-selpill {
+  gap: 8px !important;
+  width: min(calc(100% - 20px), 372px) !important;
+  padding: 6px 8px 6px 7px !important;
+}
+#mcd-root .pa-selpill .pa-selpill-n {
+  width: 32px; height: 32px; border-radius: 999px;
+  background: color-mix(in srgb, var(--pa-thread) 14%, transparent);
+  color: var(--pa-thread); font-size: var(--pa-fs-c);
+  font-variant-numeric: tabular-nums;
+}
+#mcd-root .pa-selpill-all {
+  flex: none; font-size: var(--pa-fs-s); white-space: nowrap; padding: 0 2px;
+  text-decoration: none; color: var(--pa-dim);
+  transition: color 140ms ease-out, transform 130ms ease-out;
+}
+#mcd-root .pa-selpill-all:hover { color: var(--pa-text); }
+#mcd-root .pa-selpill-all:active { transform: scale(0.96); }
+#mcd-root .pa-selpill-acts {
+  margin-left: auto; display: flex; align-items: center; gap: 5px; flex: none;
+}
+#mcd-root .pa-selpill-acts .pa-btn,
+#mcd-root .pa-movepill .pa-btn,
+#mcd-root .pa-createpill .pa-delbar-acts .pa-btn {
+  height: 32px !important; min-height: 32px !important;
+  padding: 0 11px !important; border-radius: 999px !important;
+  font-size: var(--pa-fs-s) !important; white-space: nowrap;
+  transition: transform 130ms ease-out, background-color 140ms ease-out, color 140ms ease-out, border-color 140ms ease-out;
+}
+#mcd-root .pa-selpill-acts .pa-btn:active,
+#mcd-root .pa-movepill .pa-btn:active,
+#mcd-root .pa-createpill .pa-delbar-acts .pa-btn:active {
+  transform: scale(0.96);
+}
+#mcd-root .pa-selpill-acts .pa-sq,
+#mcd-root .pa-movepill .pa-sq,
+#mcd-root .pa-createpill .pa-delbar-acts .pa-sq {
+  width: 32px !important; padding: 0 !important;
+}
+#mcd-root .pa-movepill {
+  gap: 8px !important;
+  width: min(calc(100% - 20px), 360px) !important;
+  padding: 6px 8px 6px 14px !important;
+}
+#mcd-root .pa-movepill .pa-move-n {
+  flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: var(--pa-fs-c); font-weight: 600; color: var(--pa-text);
+}
+#mcd-root .pa-movepill .pa-mv-acts {
+  display: flex; align-items: center; gap: 5px; flex: none;
+}
+#mcd-root .pa-createpill {
+  gap: 7px !important;
+  width: min(calc(100% - 20px), 368px) !important;
+  padding: 6px 8px 6px 7px !important;
+}
+#mcd-root .pa-create-ico {
+  width: 32px !important; height: 32px !important; border-radius: 999px !important;
+  background: color-mix(in srgb, var(--pa-thread) 14%, transparent) !important;
+  color: var(--pa-thread) !important;
+}
+#mcd-root .pa-create-ico svg { width: 15px; height: 15px; }
+#mcd-root .pa-create-in {
+  flex: 1 1 auto !important; min-width: 0 !important;
+  height: 32px !important; min-height: 32px !important;
+  padding: 0 6px !important; border: 0 !important; background: transparent !important;
+  box-shadow: none !important; font-size: var(--pa-fs-c) !important;
+  color: var(--pa-text) !important; outline: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-toolbar.pa-bk-bar > .pa-morph-q,
+  #mcd-root [data-page="rx"] .pa-toolbar > .pa-morph-q,
+  #mcd-root .pa-selpill-acts .pa-btn,
+  #mcd-root .pa-movepill .pa-btn,
+  #mcd-root .pa-createpill .pa-delbar-acts .pa-btn,
+  #mcd-root .pa-sheet.pa-sheet-pop .pa-pick-item { transition: none !important; }
+}
+
+
+/* ==================== 2.13.5 细节精修：移动胶囊零跳动 + 底部胶囊小字全显 ==================== */
+#mcd-root .pa-movepill {
+  width: min(calc(100% - 20px), 368px) !important;
+  padding: 6px 8px 6px 13px !important;
+}
+#mcd-root .pa-movepill .pa-mv-undo svg {
+  width: 15px; height: 15px;
+}
+#mcd-root .pa-movepill .pa-mv-undo:disabled {
+  opacity: 0.32 !important;
+  cursor: default !important;
+}
+#mcd-root .pa-delpill:not(.pa-selpill):not(.pa-movepill):not(.pa-createpill) {
+  width: min(calc(100% - 20px), 368px) !important;
+  gap: 8px !important;
+  padding: 7px 9px 7px 8px !important;
+}
+#mcd-root .pa-delpill:not(.pa-selpill):not(.pa-movepill):not(.pa-createpill) .pa-delpill-ico {
+  width: 32px !important; height: 32px !important; border-radius: 10px !important;
+}
+#mcd-root .pa-delpill:not(.pa-selpill):not(.pa-movepill):not(.pa-createpill) .pa-delpill-sub {
+  font-size: 11px !important;
+}
+#mcd-root .pa-delpill:not(.pa-selpill):not(.pa-movepill):not(.pa-createpill) .pa-delbar-acts {
+  gap: 5px !important;
+}
+#mcd-root .pa-delpill:not(.pa-selpill):not(.pa-movepill):not(.pa-createpill) .pa-delbar-acts .pa-btn {
+  height: 32px !important; min-height: 32px !important;
+  padding: 0 11px !important; font-size: 12px !important;
+}
+
+
+/* ==================== 2.13.6 最近删除自动留存卡片（本地备份页） ==================== */
+#mcd-root .pa-trash-card {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--pa-line);
+  background: var(--pa-card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#mcd-root .pa-trash-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#mcd-root .pa-trash-head b { font-size: var(--pa-fs-m); font-weight: 600; }
+#mcd-root .pa-trash-head small { font-size: var(--pa-fs-s); color: var(--pa-dim); }
+#mcd-root .pa-trash-head .pa-link { margin-left: auto; font-size: var(--pa-fs-s); text-decoration: none; }
+#mcd-root .pa-trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#mcd-root .pa-trash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--pa-line);
+  background: var(--pa-tint);
+}
+#mcd-root .pa-trash-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#mcd-root .pa-trash-info b {
+  font-size: var(--pa-fs-c);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#mcd-root .pa-trash-info small {
+  flex: none;
+  font-size: 11px;
+  color: var(--pa-dim);
+  font-variant-numeric: tabular-nums;
+}
+#mcd-root .pa-trash-acts {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+#mcd-root .pa-trash-acts .pa-btn {
+  height: 28px !important;
+  min-height: 28px !important;
+  padding: 0 9px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+}
+
+
+/* ==================== 2.13.7 RareUI ModelPicker 原生质感下拉框重做 ==================== */
+
+/* 1. 触发胶囊：圆润 pill + 双箭头 ChevronsUpDown + 打开时隐身让位给变形面板 */
+#mcd-root .pa-namebtn {
+  height: 34px !important;
+  border-radius: 999px !important;
+  padding: 0 10px 0 13px !important;
+  gap: 6px !important;
+  font-size: var(--pa-fs-c) !important;
+  font-weight: 500 !important;
+  border: 1px solid var(--pa-line) !important;
+  background: var(--pa-input-bg) !important;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, opacity 120ms ease-out, transform 120ms ease-out;
+}
+#mcd-root .pa-namebtn:active { transform: scale(0.98); }
+#mcd-root .pa-namebtn.pa-drop-open {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+#mcd-root .pa-namebtn > i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.48;
+}
+#mcd-root .pa-chev-ud {
+  width: 14px !important;
+  height: 14px !important;
+  stroke-width: 2 !important;
+}
+#mcd-root .pa-char-picker .pa-namebtn {
+  padding-left: 7px !important;
+}
+
+/* 2. 下拉浮层：透明外罩（不再压暗整屏）+ 真正从触发胶囊长出的 clip-path 弹性变形 */
+#mcd-root .pa-sheet-mask.pa-mask-drop {
+  background: transparent !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop {
+  border-radius: 16px !important;
+  border: 1px solid var(--pa-line) !important;
+  box-shadow: 0 12px 40px -12px rgba(0, 0, 0, 0.24), 0 2px 8px -2px rgba(0, 0, 0, 0.06) !important;
+  animation: pa-rare-drop-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+  overflow: hidden !important;
+}
+#mcd-root.pa-dark .pa-sheet.pa-sheet-pop.pa-pop-drop {
+  box-shadow: 0 14px 44px -10px rgba(0, 0, 0, 0.68) !important;
+}
+#mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop {
+  animation: pa-rare-drop-out 240ms cubic-bezier(0.32, 0.72, 0, 1) forwards !important;
+}
+@keyframes pa-rare-drop-in {
+  from { clip-path: var(--pa-clip-from); opacity: 0.92; }
+  to { clip-path: inset(0px round 16px); opacity: 1; }
+}
+@keyframes pa-rare-drop-out {
+  from { clip-path: inset(0px round 16px); opacity: 1; }
+  to { clip-path: var(--pa-clip-from); opacity: 0; }
+}
+
+/* 3. 面板内部：顶部无框搜索栏（1px 底线）+ 6px 内边距列表 + 10px 同心圆角行 + 无回弹跟手高亮 */
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop > .pa-sheet-body {
+  padding: 0 !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick {
+  gap: 0 !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-top {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--pa-line);
+  padding-right: 8px;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-top .pa-npick-qwrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-bottom: 0;
+}
+#mcd-root .pa-npick-qwrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--pa-line);
+  color: var(--pa-dim);
+}
+#mcd-root .pa-npick-qico {
+  width: 14px !important;
+  height: 14px !important;
+  flex: none;
+  opacity: 0.65;
+  stroke-width: 2 !important;
+}
+#mcd-root .pa-npick-qwrap > .pa-npick-q {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  font-size: var(--pa-fs-c) !important;
+  color: var(--pa-text) !important;
+  outline: none !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list {
+  padding: 6px !important;
+  gap: 0 !important;
+  max-height: min(44vh, 320px) !important;
+  scrollbar-width: none;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list::-webkit-scrollbar { display: none; }
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list .pa-npick-item {
+  min-height: 36px !important;
+  padding: 6px 34px 6px 10px !important;
+  border-radius: 10px !important;
+  font-size: var(--pa-fs-c) !important;
+  font-weight: 500 !important;
+  color: color-mix(in srgb, var(--pa-text) 72%, transparent);
+  transition: color 120ms ease-out;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list .pa-npick-item:hover,
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list .pa-npick-item:focus-visible,
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list .pa-npick-item.on {
+  color: var(--pa-text) !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list .pa-npick-item .pa-mi-check svg {
+  width: 14px !important;
+  height: 14px !important;
+  opacity: 0.7;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-pop-hl {
+  border-radius: 10px !important;
+  background: color-mix(in srgb, var(--pa-text) 6%, transparent) !important;
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1), width 180ms cubic-bezier(0.2, 0, 0, 1), height 180ms cubic-bezier(0.2, 0, 0, 1), opacity 120ms ease-out !important;
+}
+#mcd-root.pa-dark .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-pop-hl {
+  background: rgba(255, 255, 255, 0.08) !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-foot {
+  margin-top: 0 !important;
+  padding: 6px 8px !important;
+  border-top: 1px solid var(--pa-line) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop,
+  #mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop { animation: none !important; }
+  #mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-pop-hl { transition: none !important; }
+}
+
+
+/* ==================== 2.13.8 浮层质感重塑：通透瓷白卡片 + 触发态联动 + 丝滑下展 ==================== */
+
+/* 1. 触发胶囊打开时保持可见并给出柔和激活描边，不再凭空消失 */
+#mcd-root .pa-namebtn.pa-drop-active {
+  border-color: var(--pa-thread) !important;
+  background: var(--pa-tint) !important;
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--pa-thread) 14%, transparent);
+}
+#mcd-root .pa-namebtn.pa-drop-active > i {
+  opacity: 0.85;
+  color: var(--pa-thread);
+}
+
+/* 2. 所有贴边短弹窗与下拉浮层：用通透纯净瓷白/炭黑表面，不再把整页水彩压扁糊在小卡片上 */
+#mcd-root .pa-sheet.pa-sheet-pop,
+#mcd-root.pa-painted:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="bud"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="colony"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="bean"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="mist"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="oat"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="sage"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="goose"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="taro"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme="dusk"]:not(.pa-has-bg) .pa-sheet.pa-sheet-pop {
+  background: color-mix(in srgb, var(--pa-tint) 92%, #ffffff) !important;
+  border: 1px solid var(--pa-line) !important;
+  box-shadow: 0 10px 30px -8px rgba(32, 28, 30, 0.16), 0 2px 6px -1px rgba(32, 28, 30, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+}
+#mcd-root.pa-dark .pa-sheet.pa-sheet-pop {
+  background: color-mix(in srgb, var(--pa-tint) 92%, #ffffff) !important;
+  box-shadow: 0 14px 36px -8px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* 3. 下拉浮层丝滑下展动效（不遮挡顶栏页签，干净利落） */
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop {
+  border-radius: 14px !important;
+  animation: pa-clean-drop-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+#mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop {
+  animation: pa-clean-drop-out 140ms ease-out forwards !important;
+}
+@keyframes pa-clean-drop-in {
+  from { opacity: 0; transform: translate3d(0, -6px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pa-clean-drop-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, -4px, 0) scale(0.98); }
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list {
+  padding: 5px !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-npick-list .pa-npick-item {
+  border-radius: 9px !important;
+  min-height: 36px !important;
+  padding: 6px 32px 6px 10px !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop .pa-pop-hl {
+  border-radius: 9px !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop,
+  #mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop { animation: none !important; }
+}
+
+
+/* ==================== 2.13.9 全面设计重构（弹窗重做 + 毛玻璃检查页 + 隐形细滚动条） ==================== */
+
+/* 1. 全局隐形细滚动条（彻底消灭 p2/p5 难看的灰色原生滚动条） */
+#mcd-root * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--pa-text) 16%, transparent) transparent;
+}
+#mcd-root *::-webkit-scrollbar {
+  width: 4px !important;
+  height: 4px !important;
+}
+#mcd-root *::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+#mcd-root *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--pa-text) 18%, transparent) !important;
+  border-radius: 999px !important;
+}
+#mcd-root *::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--pa-text) 32%, transparent) !important;
+}
+#mcd-root *::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* 2. p2 所有大小弹窗彻底重做（Vaul 底部抽屉 + Radix 轻浮中窗 + 纯净瓷白/炭黑表面） */
+#mcd-root .pa-sheet-mask:not(.pa-mask-pop) {
+  background: rgba(18, 18, 22, 0.34) !important;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+}
+#mcd-root.pa-dark .pa-sheet-mask:not(.pa-mask-pop) {
+  background: rgba(0, 0, 0, 0.52) !important;
+}
+
+/* 所有弹窗统一纯净高质感表面，不再把整页水彩渐变硬塞进弹窗里 */
+
+
+/* 居中短弹窗（备份列表、确认框、重命名）：精致居中卡片 */
+#mcd-root .pa-sheet.pa-sheet-center {
+  width: min(calc(100% - 32px), 392px) !important;
+  margin: auto 16px !important;
+  border-radius: 20px !important;
+  box-shadow: 0 20px 50px -12px rgba(18, 16, 20, 0.28), 0 4px 12px -2px rgba(18, 16, 20, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.85) !important;
+  animation: pa-dialog-in 230ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+#mcd-root .pa-sheet-mask.pa-out .pa-sheet.pa-sheet-center {
+  animation: pa-dialog-out 140ms ease-out forwards !important;
+}
+@keyframes pa-dialog-in {
+  from { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes pa-dialog-out {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, 4px, 0) scale(0.97); }
+}
+
+/* 弹窗顶栏、正文、底栏统一舒展比例 */
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-head {
+  padding: 14px 12px 10px 16px;
+  border-bottom: 1px solid color-mix(in srgb, var(--pa-line) 75%, transparent) !important;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-head b {
+  font-size: 15px !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-head .pa-sheet-x {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 999px !important;
+  background: var(--pa-card) !important;
+  color: var(--pa-dim) !important;
+  transition: background-color 140ms ease-out, color 140ms ease-out, transform 120ms ease-out;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-head .pa-sheet-x:hover {
+  background: var(--pa-card-2) !important;
+  color: var(--pa-text) !important;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-head .pa-sheet-x:active {
+  transform: scale(0.94);
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-body {
+  padding: 12px 16px 14px !important;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-actions {
+  padding: 10px 16px calc(12px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+  border-top: 1px solid color-mix(in srgb, var(--pa-line) 75%, transparent) !important;
+  gap: 8px !important;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-actions .pa-btn {
+  min-height: 36px !important;
+  height: 36px !important;
+  padding: 0 15px !important;
+  border-radius: 10px !important;
+}
+
+/* 3. p3 缝合「到」页面顶部融合落点条 */
+#mcd-root .pa-dst-topslot {
+  padding: 4px 12px 6px;
+}
+#mcd-root .pa-dst-topbtn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 6px 12px;
+  border-radius: 11px;
+  border: 1px dashed var(--pa-line-strong, var(--pa-line));
+  background: color-mix(in srgb, var(--pa-tint) 60%, transparent);
+  color: var(--pa-text);
+  font: inherit;
+  font-size: var(--pa-fs-c);
+  cursor: pointer;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, transform 120ms ease-out;
+}
+#mcd-root .pa-dst-topbtn:active { transform: scale(0.985); }
+#mcd-root .pa-dst-topbtn.on {
+  border-style: solid;
+  border-color: var(--pa-thread);
+  background: var(--pa-sel);
+  color: var(--pa-thread);
+  font-weight: 600;
+}
+#mcd-root .pa-dst-topico {
+  width: 22px; height: 22px; border-radius: 999px; flex: none;
+  display: grid; place-items: center;
+  background: var(--pa-card-2); color: var(--pa-dim);
+}
+#mcd-root .pa-dst-topbtn.on .pa-dst-topico {
+  background: var(--pa-thread); color: var(--pa-on-accent);
+}
+#mcd-root .pa-dst-topico svg { width: 13px; height: 13px; stroke-width: 2.2; }
+#mcd-root .pa-dst-toplbl { flex: none; white-space: nowrap; }
+#mcd-root .pa-dst-tophint {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--pa-dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 4. p4 备份列表弹窗精修：一张分组细线卡，给标题留足宽度 */
+#mcd-root .pa-bkmodal-note {
+  margin: 0 2px 10px !important;
+  font-size: 12px !important;
+  color: var(--pa-dim) !important;
+}
+#mcd-root .pa-bklist-v2 {
+  gap: 0 !important;
+  border: 1px solid var(--pa-line);
+  border-radius: 13px;
+  overflow: hidden;
+  background: var(--pa-card);
+}
+#mcd-root .pa-bklist-v2 .pa-bkrow {
+  border: 0 !important;
+  border-radius: 0 !important;
+  border-bottom: 1px solid var(--pa-line) !important;
+  background: transparent !important;
+  padding: 9px 10px 9px 12px !important;
+  gap: 8px !important;
+  transition: background-color 140ms ease-out;
+}
+#mcd-root .pa-bklist-v2 .pa-bkrow:last-child { border-bottom: 0 !important; }
+#mcd-root .pa-bklist-v2 .pa-bkrow:hover { background: color-mix(in srgb, var(--pa-text) 3%, transparent) !important; }
+#mcd-root .pa-bk-namebtn {
+  display: inline-flex; align-items: center; gap: 5px; max-width: 100%; min-width: 0;
+  padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+#mcd-root .pa-bk-namebtn .pa-bk-name { font-size: var(--pa-fs-c); font-weight: 600; }
+#mcd-root .pa-bk-pen {
+  width: 12px !important; height: 12px !important; flex: none; opacity: 0.42;
+  transition: opacity 140ms ease-out, color 140ms ease-out;
+}
+#mcd-root .pa-bk-namebtn:hover .pa-bk-pen { opacity: 0.9; color: var(--pa-thread); }
+#mcd-root .pa-bklist-v2 .pa-crow-btns { gap: 5px !important; }
+#mcd-root .pa-bklist-v2 .pa-crow-btns .pa-btn {
+  height: 28px !important; min-height: 28px !important;
+  padding: 0 10px !important; border-radius: 999px !important;
+  font-size: 12px !important;
+}
+
+/* 5. p5 检查页（思维链 / 变量 / 回复）通透毛玻璃卡片质感 */
+#mcd-root:not(.pa-dark) :is([data-page="cot"], [data-page="vars"], [data-page="reply"]) :is(.pa-card, .pa-cot-sum) {
+  background: rgba(255, 255, 255, 0.56) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.35);
+  backdrop-filter: blur(14px) saturate(1.35);
+  border: 1px solid rgba(255, 255, 255, 0.72) !important;
+  box-shadow: 0 4px 18px -6px rgba(36, 30, 34, 0.08), 0 0 0 0.5px var(--pa-line), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+#mcd-root.pa-dark :is([data-page="cot"], [data-page="vars"], [data-page="reply"]) :is(.pa-card, .pa-cot-sum) {
+  background: rgba(38, 42, 50, 0.68) !important;
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+#mcd-root :is([data-page="cot"], [data-page="vars"], [data-page="reply"]) .pa-cot-sum {
+  border-radius: 14px !important;
+}
+
+/* 6. p7 回复页「检测范围说明」折叠细则样式 */
+#mcd-root .pa-rscope-fold {
+  width: 100%;
+}
+#mcd-root .pa-rscope-fold > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--pa-fs-s);
+  font-weight: 500;
+  color: var(--pa-dim);
+  cursor: pointer;
+  padding: 2px 0;
+}
+#mcd-root .pa-rscope-fold > summary::-webkit-details-marker { display: none; }
+#mcd-root .pa-rscope-fold > summary::before {
+  content: "";
+  width: 11px; height: 11px; flex: none;
+  background: var(--pa-dim);
+  -webkit-mask: var(--pa-caret-mask) center / 11px 11px no-repeat;
+  mask: var(--pa-caret-mask) center / 11px 11px no-repeat;
+  transition: transform 200ms ease-out;
+}
+#mcd-root .pa-rscope-fold[open] > summary::before { transform: rotate(90deg); }
+#mcd-root .pa-rscope-fold > .pa-notes {
+  margin-top: 8px !important;
+  padding-left: 16px !important;
+  display: grid;
+  gap: 5px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--pa-dim);
+}
+
+/* 7. Item 8 连接页导入导出紧凑双按钮弹窗 */
+#mcd-root .pa-sheet.pa-sheet-pop:has(.pa-sitesmore-v2) {
+  min-width: 168px !important;
+  max-width: 204px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center),
+  #mcd-root .pa-sheet.pa-sheet-center { animation: none !important; }
+}
+
+
+/* ==================== 2.14.0 Emil Kowalski + Animate UI 动效与细节精修 ==================== */
+
+:root, #mcd-root {
+  --pa-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --pa-ease-soft: cubic-bezier(0.215, 0.61, 0.355, 1);
+  --pa-ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --pa-ease-away: cubic-bezier(0.33, 0.17, 0.67, 0.5);
+  --pa-ease-in: cubic-bezier(0.4, 0, 1, 1);
+}
+
+/* 0. 全局（含外层容器）极细隐形滚动条，消灭任何残余原生粗滑条 */
+html, body, #mcd-root, #mcd-root * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--pa-text, #666) 15%, transparent) transparent;
+}
+html::-webkit-scrollbar, body::-webkit-scrollbar,
+#mcd-root::-webkit-scrollbar, #mcd-root *::-webkit-scrollbar {
+  width: 4px !important;
+  height: 4px !important;
+}
+html::-webkit-scrollbar-track, body::-webkit-scrollbar-track,
+#mcd-root::-webkit-scrollbar-track, #mcd-root *::-webkit-scrollbar-track {
+  background: transparent !important;
+}
+html::-webkit-scrollbar-thumb, body::-webkit-scrollbar-thumb,
+#mcd-root::-webkit-scrollbar-thumb, #mcd-root *::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--pa-text, #666) 16%, transparent) !important;
+  border-radius: 999px !important;
+}
+html::-webkit-scrollbar-button, body::-webkit-scrollbar-button,
+#mcd-root::-webkit-scrollbar-button, #mcd-root *::-webkit-scrollbar-button {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* 1. p1 Sonner 风格 Toast：可打断 CSS 过渡 + 细描边毛玻璃胶囊 */
+#mcd-root .pa-toast {
+  transition: opacity 280ms ease, transform 280ms ease !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  box-shadow: 0 10px 28px -8px rgba(18, 16, 20, 0.28), 0 2px 6px rgba(18, 16, 20, 0.1) !important;
+}
+
+/* 2. p2 弹窗/抽屉/下拉彻底遵循 Animate UI + Emil Kowalski 规范 */
+#mcd-root .pa-sheet-mask:not(.pa-mask-pop) {
+  animation: pa-mask-in 240ms var(--pa-ease-soft) both !important;
+}
+#mcd-root .pa-sheet-mask:not(.pa-mask-pop).pa-out {
+  animation: pa-mask-out 180ms var(--pa-ease-soft) forwards !important;
+}
+@keyframes pa-mask-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pa-mask-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* 居中短弹窗 & 桌面端大弹窗：Animate UI 轻透视微倾 + 柔焦归位，退场 ease.away 干脆利落 */
+#mcd-root .pa-sheet.pa-sheet-center,
+#mcd-root .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center) {
+  transform-origin: center center;
+}
+#mcd-root .pa-sheet.pa-sheet-center {
+  animation: pa-aui-dialog-in 260ms var(--pa-ease-out) both !important;
+}
+#mcd-root .pa-sheet-mask.pa-out .pa-sheet.pa-sheet-center {
+  animation: pa-aui-dialog-out 160ms var(--pa-ease-away) forwards !important;
+}
+@media (min-width: 760px) {
+  #mcd-root .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center) {
+    border-radius: 20px !important;
+    width: min(calc(100% - 48px), 520px) !important;
+    box-shadow: 0 24px 56px -14px rgba(18, 16, 20, 0.28), 0 4px 14px -2px rgba(18, 16, 20, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.82) !important;
+    animation: pa-aui-dialog-in 260ms var(--pa-ease-out) both !important;
+  }
+  #mcd-root .pa-sheet-mask.pa-out .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center) {
+    animation: pa-aui-dialog-out 160ms var(--pa-ease-away) forwards !important;
+  }
+}
+@keyframes pa-aui-dialog-in {
+  from {
+    opacity: 0;
+    transform: perspective(560px) rotateX(-6deg) scale(0.95);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(560px) rotateX(0deg) scale(1);
+    filter: none;
+  }
+}
+@keyframes pa-aui-dialog-out {
+  from {
+    opacity: 1;
+    transform: perspective(560px) rotateX(0deg) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: perspective(560px) rotateX(-4deg) scale(0.96);
+  }
+}
+
+/* 触发点跟随下拉与小菜单（Origin-aware, scale 0.94 -> 1, 200ms ease-out / 140ms 退场） */
+#mcd-root .pa-sheet.pa-sheet-pop {
+  animation: pa-aui-menu-in 200ms var(--pa-ease-out) both !important;
+}
+#mcd-root .pa-sheet-mask.pa-out .pa-sheet.pa-sheet-pop {
+  animation: pa-aui-menu-out 140ms var(--pa-ease-out) forwards !important;
+}
+@keyframes pa-aui-menu-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, var(--pa-pop-dy, -6px), 0) scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes pa-aui-menu-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, var(--pa-pop-dy, -4px), 0) scale(0.96);
+  }
+}
+
+/* 下拉列表与备份列表非均匀错峰进场（Emil 30-80ms 节奏，不阻断点击） */
+#mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item):nth-child(-n+8),
+#mcd-root .pa-bklist-v2 .pa-bkrow:nth-child(-n+8) {
+  animation: pa-row-stagger 220ms var(--pa-ease-out) both;
+}
+#mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item):nth-child(2),
+#mcd-root .pa-bklist-v2 .pa-bkrow:nth-child(2) { animation-delay: 24ms; }
+#mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item):nth-child(3),
+#mcd-root .pa-bklist-v2 .pa-bkrow:nth-child(3) { animation-delay: 44ms; }
+#mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item):nth-child(4),
+#mcd-root .pa-bklist-v2 .pa-bkrow:nth-child(4) { animation-delay: 62ms; }
+#mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item):nth-child(5),
+#mcd-root .pa-bklist-v2 .pa-bkrow:nth-child(5) { animation-delay: 78ms; }
+#mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item):nth-child(6),
+#mcd-root .pa-bklist-v2 .pa-bkrow:nth-child(6) { animation-delay: 92ms; }
+#mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item):nth-child(7),
+#mcd-root .pa-bklist-v2 .pa-bkrow:nth-child(7) { animation-delay: 104ms; }
+#mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item):nth-child(8),
+#mcd-root .pa-bklist-v2 .pa-bkrow:nth-child(8) { animation-delay: 114ms; }
+@keyframes pa-row-stagger {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 全局按钮按压反馈（scale 0.97, 140ms ease-out）与精细指针悬停门控 */
+#mcd-root :is(.pa-btn, .pa-icon-btn, .pa-sm-pill, .pa-dst-toppill) {
+  transition: transform 140ms var(--pa-ease-out), background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+#mcd-root :is(.pa-btn, .pa-icon-btn, .pa-sm-pill, .pa-dst-toppill):not(:disabled):active {
+  transform: scale(0.97);
+}
+
+/* 3. p3 缝合「到」页面顶部统一落点状态条（替代突兀浮钮与虚线框） */
+#mcd-root .pa-dst-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 12px 8px;
+  padding: 7px 10px 7px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--pa-line);
+  background: color-mix(in srgb, var(--pa-card) 82%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+#mcd-root .pa-dst-st-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  flex: none;
+  background: var(--pa-dim);
+  opacity: 0.45;
+  transition: background-color 180ms ease, opacity 180ms ease, transform 180ms var(--pa-ease-out);
+}
+#mcd-root .pa-dst-st-dot.on {
+  background: var(--pa-thread);
+  opacity: 1;
+  transform: scale(1.1);
+}
+#mcd-root .pa-dst-st-txt {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  overflow: hidden;
+}
+#mcd-root .pa-dst-st-txt small {
+  font-size: 11px;
+  color: var(--pa-dim);
+  flex: none;
+}
+#mcd-root .pa-dst-st-txt b {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--pa-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#mcd-root .pa-dst-toppill {
+  flex: none;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--pa-line);
+  background: var(--pa-tint);
+  color: var(--pa-text);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+#mcd-root .pa-dst-toppill.on {
+  border-color: var(--pa-thread);
+  background: var(--pa-thread);
+  color: var(--pa-on-accent);
+}
+@media (hover: hover) and (pointer: fine) {
+  #mcd-root .pa-dst-toppill:not(.on):hover {
+    background: var(--pa-card-2);
+    border-color: var(--pa-line-strong, var(--pa-line));
+  }
+}
+
+/* 4. p4 备份列表行精细悬停门控 */
+@media (hover: hover) and (pointer: fine) {
+  #mcd-root .pa-bklist-v2 .pa-bkrow:hover {
+    background: color-mix(in srgb, var(--pa-text) 3.5%, transparent) !important;
+  }
+  #mcd-root .pa-bk-namebtn:hover .pa-bk-pen {
+    opacity: 0.92;
+    color: var(--pa-thread);
+  }
+}
+
+/* 5. p5 检查页（思维链 / 变量 / 回复）更通透的毛玻璃层次 */
+#mcd-root:not(.pa-dark) :is([data-page="cot"], [data-page="vars"], [data-page="reply"]) :is(.pa-card, .pa-cot-sum, .pa-cot-card, .pa-var-card) {
+  background: rgba(255, 255, 255, 0.62) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  box-shadow: 0 6px 22px -8px rgba(36, 30, 34, 0.09), 0 0 0 0.5px var(--pa-line), inset 0 1px 0 rgba(255, 255, 255, 0.94) !important;
+}
+#mcd-root.pa-dark :is([data-page="cot"], [data-page="vars"], [data-page="reply"]) :is(.pa-card, .pa-cot-sum, .pa-cot-card, .pa-var-card) {
+  background: rgba(36, 40, 48, 0.68) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+}
+
+/* 6. p7 回复页「更多规则与检测范围」分区小标题 */
+#mcd-root .pa-rmore-cat {
+  padding: 10px 14px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: var(--pa-dim);
+  background: color-mix(in srgb, var(--pa-text) 2.5%, transparent);
+  border-top: 1px solid var(--pa-line);
+}
+#mcd-root .pa-rmore-cat:first-child {
+  border-top: 0;
+}
+
+/* 减少动态效果：保留淡入淡出，取消所有位移动效与错峰 */
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center),
+  #mcd-root .pa-sheet.pa-sheet-center,
+  #mcd-root .pa-sheet.pa-sheet-pop,
+  #mcd-root .pa-sheet-pop :is(.pa-pick-item, .pa-npick-item, .pa-mpick-item),
+  #mcd-root .pa-bklist-v2 .pa-bkrow {
+    animation: pa-mask-in 160ms ease both !important;
+    animation-delay: 0ms !important;
+  }
+  #mcd-root .pa-sheet-mask.pa-out :is(.pa-sheet, .pa-sheet-center, .pa-sheet-pop) {
+    animation: pa-mask-out 120ms ease forwards !important;
+  }
+}
+
+
+/* ==================== 2.15.0 全局毛玻璃 + 消灭全部硬切 + 细节精修 ==================== */
+
+/* 1. 正则/世界书长按删除：内部 SVG 不抢指针事件，确保长按稳定触发 */
+#mcd-root .pa-rdb-drawer svg,
+#mcd-root .pa-rdb-drawer path,
+#mcd-root .pa-rdb-drawer circle,
+#mcd-root .pa-rdb-drawer span {
+  pointer-events: none !important;
+}
+
+/* 3 & 4. 缝合「从」「到」搜索框宽度与 p1 一致（保留最右侧按钮，不遮满整行） */
+#mcd-root .pa-suture .pa-pane.pa-pane-q-active > .pa-pane-head {
+  opacity: 1 !important;
+  transform: none !important;
+  pointer-events: auto !important;
+}
+
+
+
+/* 5. 全局所有下拉框、弹窗、抽屉、面板与悬浮胶囊统一毛玻璃质感 */
+#mcd-root:not(.pa-dark) :is(.pa-sheet, .pa-sheet.pa-sheet-pop, .pa-sheet.pa-pop-drop, .pa-sheet.pa-sheet-center) {
+  background: rgba(252, 252, 250, 0.78) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.5) !important;
+  backdrop-filter: blur(22px) saturate(1.5) !important;
+  border: 1px solid rgba(255, 255, 255, 0.82) !important;
+  box-shadow: 0 18px 46px -12px rgba(24, 22, 28, 0.22), 0 0 0 0.5px var(--pa-line), inset 0 1px 0 rgba(255, 255, 255, 0.94) !important;
+}
+#mcd-root.pa-dark :is(.pa-sheet, .pa-sheet.pa-sheet-pop, .pa-sheet.pa-pop-drop, .pa-sheet.pa-sheet-center) {
+  background: rgba(32, 36, 44, 0.80) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.35) !important;
+  backdrop-filter: blur(22px) saturate(1.35) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 20px 50px -12px rgba(0, 0, 0, 0.50), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+#mcd-root:not(.pa-dark) :is(.pa-card, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg, .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-delpill, .pa-dst-status) {
+  background: rgba(255, 255, 255, 0.64) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.42) !important;
+  backdrop-filter: blur(16px) saturate(1.42) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  box-shadow: 0 5px 20px -8px rgba(30, 26, 32, 0.09), 0 0 0 0.5px var(--pa-line), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
+#mcd-root.pa-dark :is(.pa-card, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg, .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-delpill, .pa-dst-status) {
+  background: rgba(36, 40, 48, 0.68) !important;
+  -webkit-backdrop-filter: blur(16px) saturate(1.28) !important;
+  backdrop-filter: blur(16px) saturate(1.28) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+}
+#mcd-root:not(.pa-dark) .pa-namebtn {
+  background: rgba(255, 255, 255, 0.68) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.3);
+  backdrop-filter: blur(12px) saturate(1.3);
+}
+#mcd-root.pa-dark .pa-namebtn {
+  background: rgba(42, 46, 56, 0.72) !important;
+  -webkit-backdrop-filter: blur(12px) saturate(1.25);
+  backdrop-filter: blur(12px) saturate(1.25);
+}
+
+/* 6. 回复页顶栏：「最近回复 | 粘贴」顶右对齐 */
+#mcd-root .pa-rcard-head {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px !important;
+  flex-wrap: nowrap !important;
+}
+#mcd-root .pa-rcard-t-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+#mcd-root .pa-rcard-head .pa-rmode {
+  margin-left: auto !important;
+  flex: none !important;
+}
+
+/* 8. 本地备份与「最近删除」按分类折叠收纳，整洁清爽 */
+#mcd-root .pa-trash-card {
+  padding: 12px 12px 10px !important;
+  margin-bottom: 10px;
+}
+#mcd-root .pa-trash-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+#mcd-root .pa-trash-ht {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+#mcd-root .pa-trash-ht b {
+  font-size: 14px;
+  font-weight: 600;
+}
+#mcd-root .pa-trash-ht small {
+  font-size: 11.5px;
+  color: var(--pa-dim);
+}
+#mcd-root .pa-trash-cats {
+  display: grid;
+  gap: 8px;
+}
+#mcd-root .pa-trash-cat {
+  border: 1px solid var(--pa-line);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--pa-card) 55%, transparent);
+  overflow: hidden;
+}
+#mcd-root .pa-trash-cat > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--pa-text);
+  transition: background-color 140ms ease;
+}
+#mcd-root .pa-trash-cat > summary::-webkit-details-marker { display: none; }
+#mcd-root .pa-trash-cat > summary::before {
+  content: "";
+  width: 11px;
+  height: 11px;
+  flex: none;
+  background: var(--pa-dim);
+  -webkit-mask: var(--pa-caret-mask) center / 11px 11px no-repeat;
+  mask: var(--pa-caret-mask) center / 11px 11px no-repeat;
+  transition: transform 280ms var(--pa-ease-soft);
+}
+#mcd-root .pa-trash-cat[open] > summary::before {
+  transform: rotate(90deg);
+}
+#mcd-root .pa-trash-ccnt {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--pa-dim);
+  font-variant-numeric: tabular-nums;
+}
+#mcd-root .pa-trash-cat .pa-trash-list {
+  display: grid;
+  gap: 0 !important;
+  border-top: 1px solid var(--pa-line);
+}
+#mcd-root .pa-trash-cat .pa-trash-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  border: 0 !important;
+  border-radius: 0 !important;
+  border-bottom: 1px solid var(--pa-line) !important;
+  background: transparent !important;
+}
+#mcd-root .pa-trash-cat .pa-trash-row:last-child {
+  border-bottom: 0 !important;
+}
+#mcd-root .pa-trash-cat .pa-trash-info {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+#mcd-root .pa-trash-cat .pa-trash-info b {
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#mcd-root .pa-trash-cat .pa-trash-info small {
+  font-size: 11px;
+  color: var(--pa-dim);
+  flex: none;
+}
+#mcd-root .pa-trash-cat .pa-trash-acts {
+  display: flex;
+  gap: 5px;
+  flex: none;
+}
+#mcd-root .pa-trash-cat .pa-trash-acts .pa-btn {
+  height: 26px !important;
+  min-height: 26px !important;
+  padding: 0 10px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+}
+
+/* 9. 全局彻底消灭硬切（子页签、主栏目、标题、折叠面板、分段切换、浮层胶囊） */
+#mcd-root .pa-page.pa-subenter {
+  animation: pa-smooth-sub 240ms var(--pa-ease-out) both !important;
+}
+@keyframes pa-smooth-sub {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--pa-sub-dx, 10px), 0, 0);
+    filter: blur(2.5px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: none;
+  }
+}
+#mcd-root .pa-page.pa-secenter {
+  animation: pa-smooth-sec 280ms var(--pa-ease-out) both !important;
+}
+@keyframes pa-smooth-sec {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--pa-sec-dx, 14px), 0, 0);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+    filter: none;
+  }
+}
+#mcd-root .pa-title.pa-title-swap {
+  animation: pa-title-blur 200ms var(--pa-ease-out) both;
+}
+@keyframes pa-title-blur {
+  from { opacity: 0; transform: translate3d(0, 3px, 0); filter: blur(2px); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); filter: none; }
+}
+
+/* 原生 <details>（检测范围、最近删除分类等）丝滑展开收起，不再硬切 */
+#mcd-root details {
+  interpolate-size: allow-keywords;
+}
+#mcd-root details::details-content {
+  height: 0;
+  overflow: clip;
+  opacity: 0;
+  filter: blur(2px);
+  transition:
+    height 300ms var(--pa-ease-soft),
+    opacity 260ms var(--pa-ease-soft),
+    filter 260ms var(--pa-ease-soft),
+    content-visibility 300ms var(--pa-ease-soft) allow-discrete;
+}
+#mcd-root details[open]::details-content {
+  height: auto;
+  opacity: 1;
+  filter: none;
+}
+
+/* 悬浮底栏胶囊与搜索框出现平滑过渡 */
+#mcd-root .pa-delpill:not([hidden]),
+#mcd-root .pa-movepill:not([hidden]),
+#mcd-root .pa-createpill:not([hidden]) {
+  animation: pa-pill-rise 220ms var(--pa-ease-out) both;
+}
+@keyframes pa-pill-rise {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.96); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* 分段按钮、标签切换、模式块丝滑过渡 */
+#mcd-root .pa-seg button,
+#mcd-root .pa-subnav [role="tab"] {
+  transition: color 180ms ease, background-color 180ms ease, box-shadow 180ms ease, transform 140ms var(--pa-ease-out);
+}
+#mcd-root [data-rm]:not([hidden]) {
+  animation: pa-soft-reveal 200ms var(--pa-ease-out) both;
+}
+@keyframes pa-soft-reveal {
+  from { opacity: 0; transform: translate3d(0, 4px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* 减少动态效果：取消位移，仅保留柔和淡入淡出 */
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-page.pa-subenter,
+  #mcd-root .pa-page.pa-secenter,
+  #mcd-root .pa-title.pa-title-swap,
+  #mcd-root .pa-delpill:not([hidden]),
+  #mcd-root .pa-movepill:not([hidden]),
+  #mcd-root .pa-createpill:not([hidden]),
+  #mcd-root [data-rm]:not([hidden]) {
+    animation: pa-mask-in 150ms ease both !important;
+  }
+  #mcd-root details::details-content {
+    transition-property: opacity, filter, content-visibility;
+  }
+}
+
+
+/* ==================== 2.16.0 外框长按红线 + 真透毛玻璃 + 缝合搜索对齐 + 回复与备份重排 ==================== */
+
+/* 1. p1 长按删除进度红线画在最外层大胶囊（包含垃圾桶和勾选圈）外框上，手机拇指不遮挡 */
+#mcd-root .pa-rdb-host {
+  position: relative !important;
+  overflow: visible !important;
+}
+#mcd-root .pa-rdb-outer-ring {
+  position: absolute;
+  inset: -1.5px;
+  width: calc(100% + 3px);
+  height: calc(100% + 3px);
+  pointer-events: none !important;
+  opacity: 0;
+  transition: opacity 150ms ease;
+  z-index: 4;
+}
+#mcd-root .pa-rdb-host.pa-rdb-open.is-holding .pa-rdb-outer-ring {
+  opacity: 1;
+}
+#mcd-root .pa-rdb-outer-fg {
+  fill: none;
+  stroke: var(--pa-danger, #c9473a);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 180ms var(--pa-ease-out);
+}
+#mcd-root .pa-rdb-host.pa-rdb-open.is-holding .pa-rdb-outer-fg {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 780ms linear;
+}
+#mcd-root .pa-rdb-host.pa-rdb-open.is-holding .pa-rdb-ok {
+  transform: scale(0.92);
+  background: color-mix(in srgb, var(--pa-danger, #c9473a) 16%, var(--pa-card)) !important;
+  color: var(--pa-danger, #c9473a) !important;
+}
+
+/* 3. p3/p4/p5 真正通透的毛玻璃下拉框与弹窗（清除内部列表不透明底色遮挡） */
+#mcd-root:not(.pa-dark) :is(.pa-sheet.pa-sheet-pop, .pa-sheet.pa-pop-drop) {
+  background: rgba(255, 255, 255, 0.56) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.65) !important;
+  backdrop-filter: blur(22px) saturate(1.65) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  box-shadow: 0 18px 44px -12px rgba(22, 20, 26, 0.22), 0 0 0 0.5px var(--pa-line), inset 0 1px 0 rgba(255, 255, 255, 0.94) !important;
+}
+#mcd-root.pa-dark :is(.pa-sheet.pa-sheet-pop, .pa-sheet.pa-pop-drop) {
+  background: rgba(28, 32, 40, 0.62) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.45) !important;
+  backdrop-filter: blur(22px) saturate(1.45) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 20px 48px -12px rgba(0, 0, 0, 0.54), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+#mcd-root .pa-sheet-pop :is(.pa-sheet-body, .pa-npick, .pa-npick-list, .pa-mpick, .pa-mpick-list, .pa-pick) {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+#mcd-root .pa-sheet-pop :is(.pa-npick-q, .pa-mpick-q) {
+  background: color-mix(in srgb, var(--pa-card) 42%, transparent) !important;
+}
+#mcd-root .pa-sheet-pop :is(.pa-npick-item, .pa-mpick-item, .pa-pick-item) {
+  background: transparent !important;
+  border-color: transparent !important;
+}
+#mcd-root .pa-sheet-pop :is(.pa-npick-item.on, .pa-mpick-item.on, .pa-pick-item.on) {
+  background: color-mix(in srgb, var(--pa-text) 7%, transparent) !important;
+}
+#mcd-root .pa-sheet-pop .pa-pop-hl {
+  background: color-mix(in srgb, var(--pa-text) 7.5%, transparent) !important;
+  transition: transform 170ms var(--pa-ease-out), height 170ms var(--pa-ease-out), opacity 140ms ease !important;
+}
+
+/* 4. p6 缝合「从/到」搜索展开时仅隐藏下拉框与放大镜，保留「从/到」「预设▾」与最右按钮 */
+#mcd-root .pa-suture .pa-pane.pa-pane-q-active > .pa-pane-head > :is(.pa-ft, .pa-typebtn, .pa-src-menu, [data-st="newgroup"]) {
+  opacity: 1 !important;
+  transform: none !important;
+  pointer-events: auto !important;
+}
+#mcd-root .pa-suture .pa-pane.pa-pane-q-active > .pa-pane-head > :is(.pa-src-pick, .pa-dst-picker, .pa-dst-wbslot, .pa-qbtn) {
+  opacity: 0 !important;
+  transform: scale(0.96);
+  pointer-events: none !important;
+}
+
+/* 5. p7 回复页：「检查格式 / AI 语义审查」等宽双按钮行 + 「审查模型」全宽下拉 */
+#mcd-root .pa-rcheck.pa-racts:not([hidden]) {
+  display: grid !important;
+  grid-template-columns: 1fr 1fr !important;
+  gap: 8px !important;
+  margin-top: 10px !important;
+}
+#mcd-root .pa-rcheck.pa-racts .pa-btn {
+  width: 100% !important;
+  min-height: 38px !important;
+  height: 38px !important;
+  border-radius: 11px !important;
+  justify-content: center !important;
+  font-weight: 500 !important;
+}
+
+/* 6. 主 API 站点编辑态勾选框与「导出选中」胶囊 */
+#mcd-root .pa-site-chk {
+  width: 20px;
+  height: 20px;
+  border-radius: 6px;
+  border: 1.5px solid var(--pa-line-strong, var(--pa-line));
+  background: transparent;
+  color: var(--pa-on-accent);
+  font-size: 12px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-right: 4px;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, transform 140ms var(--pa-ease-out);
+}
+#mcd-root .pa-site-chk.on {
+  background: var(--pa-thread);
+  border-color: var(--pa-thread);
+}
+#mcd-root .pa-site-chk:active { transform: scale(0.92); }
+#mcd-root .pa-exp-pill {
+  margin-right: 4px;
+}
+#mcd-root .pa-exp-pill.on {
+  background: color-mix(in srgb, var(--pa-thread) 14%, transparent) !important;
+  color: var(--pa-thread) !important;
+  border-color: color-mix(in srgb, var(--pa-thread) 40%, transparent) !important;
+}
+
+/* 7. 本地备份一体化毛玻璃卡（统计 + 列表收在同一张卡里，不再裸露在外） */
+#mcd-root .pa-bk-panel {
+  padding: 12px 12px 8px !important;
+  margin-bottom: 10px !important;
+}
+#mcd-root .pa-bk-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px 8px;
+}
+#mcd-root .pa-bk-panel-meta {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+#mcd-root .pa-bk-panel-meta b {
+  font-size: 14px;
+  font-weight: 600;
+}
+#mcd-root .pa-bk-panel-meta small {
+  font-size: 12px;
+  color: var(--pa-dim);
+  font-variant-numeric: tabular-nums;
+}
+#mcd-root .pa-bk-panel-acts {
+  display: flex;
+  gap: 8px;
+  padding: 0 2px 10px;
+  border-bottom: 1px solid var(--pa-line);
+  margin-bottom: 4px;
+}
+#mcd-root .pa-bk-panel-acts .pa-btn {
+  height: 30px !important;
+  min-height: 30px !important;
+  padding: 0 12px !important;
+  border-radius: 999px !important;
+  font-size: 12px !important;
+}
+#mcd-root .pa-bk-panel .pa-bkrank {
+  margin: 0 !important;
+  gap: 0 !important;
+}
+#mcd-root .pa-bk-panel .pa-bkrank-row {
+  border-radius: 9px !important;
+  padding: 9px 6px !important;
+}
+#mcd-root .pa-bk-panel .pa-bk-cnt {
+  font-size: 11.5px;
+  color: var(--pa-dim);
+  font-weight: 400;
+}
+#mcd-root .pa-bk-panel .pa-bk-empty {
+  margin: 8px 2px 4px;
+}
+
+
+/* ==================== 2.17.0 1560ms长按 + 真毛玻璃高优先级修复 + 全居中视觉中心弹窗 ==================== */
+
+/* 1. 长按删除外框进度条时长翻倍至 1560ms */
+#mcd-root .pa-rdb-host.pa-rdb-open.is-holding .pa-rdb-outer-fg {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1560ms linear !important;
+}
+
+/* 4. 高优先级真毛玻璃（彻底覆盖所有主题与 bud/pa-painted，确保清晰透出底层模糊色块） */
+#mcd-root:not(.pa-dark) .pa-sheet,
+#mcd-root.pa-painted:not(.pa-dark) .pa-sheet,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-pop.pa-pop-drop,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-center {
+  background: rgba(255, 255, 255, 0.46) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.75) !important;
+  backdrop-filter: blur(22px) saturate(1.75) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  box-shadow: 0 20px 50px -14px rgba(20, 18, 26, 0.24), 0 0 0 0.5px rgba(0, 0, 0, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
+#mcd-root.pa-dark .pa-sheet,
+#mcd-root.pa-dark[data-theme] .pa-sheet,
+#mcd-root.pa-dark[data-theme] .pa-sheet.pa-sheet-pop,
+#mcd-root.pa-dark[data-theme] .pa-sheet.pa-sheet-pop.pa-pop-drop,
+#mcd-root.pa-dark[data-theme] .pa-sheet.pa-sheet-center {
+  background: rgba(26, 30, 38, 0.56) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.5) !important;
+  backdrop-filter: blur(22px) saturate(1.5) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 22px 54px -14px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.09) !important;
+}
+/* 弹窗与下拉内部容器全透明，防止实底遮盖毛玻璃 */
+#mcd-root .pa-sheet > .pa-sheet-head,
+#mcd-root .pa-sheet > .pa-sheet-body,
+#mcd-root .pa-sheet > .pa-sheet-actions,
+#mcd-root .pa-sheet :is(.pa-npick, .pa-npick-list, .pa-mpick, .pa-mpick-list, .pa-pick) {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+/* 全局页面卡片与面板同样高通透毛玻璃 */
+#mcd-root[data-theme]:not(.pa-dark) :is(.pa-card, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg, .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-delpill, .pa-dst-status, .pa-bk-panel) {
+  background: rgba(255, 255, 255, 0.48) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.65) !important;
+  backdrop-filter: blur(18px) saturate(1.65) !important;
+  border: 1px solid rgba(255, 255, 255, 0.76) !important;
+  box-shadow: 0 6px 22px -8px rgba(24, 20, 28, 0.10), 0 0 0 0.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
+#mcd-root.pa-dark[data-theme] :is(.pa-card, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg, .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-delpill, .pa-dst-status, .pa-bk-panel) {
+  background: rgba(30, 34, 42, 0.56) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.4) !important;
+  backdrop-filter: blur(18px) saturate(1.4) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 8px 26px -8px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+/* 5. 所有弹窗（长/短、手机/电脑）全部改为视觉中心居中浮窗，彻底取消底端升起抽屉 */
+#mcd-root .pa-sheet-mask:not(.pa-mask-pop) {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 16px 14px calc(16px + 4vh) !important;
+  background: rgba(16, 18, 24, 0.28) !important;
+  -webkit-backdrop-filter: blur(3px) !important;
+  backdrop-filter: blur(3px) !important;
+}
+#mcd-root.pa-dark .pa-sheet-mask:not(.pa-mask-pop) {
+  background: rgba(0, 0, 0, 0.48) !important;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop)::after {
+  display: none !important;
+  content: none !important;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) {
+  margin: auto !important;
+  width: min(calc(100% - 8px), 480px) !important;
+  max-width: min(calc(100% - 8px), 480px) !important;
+  max-height: min(82dvh, 660px) !important;
+  border-radius: 22px !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  transform-origin: center center !important;
+  animation: pa-center-pop-in 240ms var(--pa-ease-out) both !important;
+}
+#mcd-root .pa-sheet.pa-sheet-center {
+  width: min(calc(100% - 16px), 384px) !important;
+  max-width: min(calc(100% - 16px), 384px) !important;
+}
+#mcd-root .pa-sheet-mask.pa-out .pa-sheet:not(.pa-sheet-pop) {
+  animation: pa-center-pop-out 150ms var(--pa-ease-away) forwards !important;
+}
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-head {
+  padding: 14px 12px 10px 16px !important;
+  cursor: default !important;
+  touch-action: auto !important;
+}
+@keyframes pa-center-pop-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes pa-center-pop-out {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0) scale(0.96);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-sheet:not(.pa-sheet-pop) {
+    animation: pa-mask-in 150ms ease both !important;
+  }
+  #mcd-root .pa-sheet-mask.pa-out .pa-sheet:not(.pa-sheet-pop) {
+    animation: pa-mask-out 120ms ease forwards !important;
+  }
+}
+
+
+/* ==================== 2.18.0 奶油毛玻璃精调 + 弹窗舒适比例 + 全页去滑条 + 更多页与自检毛玻璃 ==================== */
+
+/* 7. 彻底隐藏所有原生滚动条与上下箭头（保留正常触屏/滚轮滚动） */
+html, body, #mcd-root, #mcd-root * {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
+}
+html::-webkit-scrollbar, body::-webkit-scrollbar,
+#mcd-root::-webkit-scrollbar, #mcd-root *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+/* 1, 6 & 9. 奶油质感毛玻璃（稍微更糊更润一点点，覆盖弹窗、下拉、思维链自检、以及更多页全部卡片） */
+#mcd-root:not(.pa-dark) .pa-sheet,
+#mcd-root.pa-painted:not(.pa-dark) .pa-sheet,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-pop.pa-pop-drop,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-center {
+  background: rgba(252, 252, 250, 0.64) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(1.65) !important;
+  backdrop-filter: blur(28px) saturate(1.65) !important;
+  border: 1px solid rgba(255, 255, 255, 0.76) !important;
+  box-shadow: 0 18px 46px -14px rgba(20, 18, 26, 0.22), 0 0 0 0.5px rgba(0, 0, 0, 0.06) !important;
+}
+#mcd-root.pa-dark .pa-sheet,
+#mcd-root.pa-dark[data-theme] .pa-sheet,
+#mcd-root.pa-dark[data-theme] .pa-sheet.pa-sheet-pop,
+#mcd-root.pa-dark[data-theme] .pa-sheet.pa-sheet-pop.pa-pop-drop,
+#mcd-root.pa-dark[data-theme] .pa-sheet.pa-sheet-center {
+  background: rgba(28, 32, 40, 0.68) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(1.45) !important;
+  backdrop-filter: blur(28px) saturate(1.45) !important;
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  box-shadow: 0 20px 50px -14px rgba(0, 0, 0, 0.54) !important;
+}
+
+/* 所有页面卡片（含思维链自检 details.pa-card、以及更多页：方案/清理/体检/设置全部面板）统一奶油毛玻璃 */
+#mcd-root[data-theme]:not(.pa-dark) :is(
+  .pa-card, details.pa-card, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg,
+  .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-delpill, .pa-dst-status, .pa-bk-panel,
+  .pa-sgroup, .pa-scheme, .pa-look-sec, .pa-setcard, .pa-health-card, .pa-trash-card,
+  [data-page="schemes"] .pa-card, [data-page="clean"] .pa-card, [data-page="health"] .pa-card, [data-page="look"] .pa-card,
+  [data-page="cot"] details.pa-card
+) {
+  background: rgba(255, 255, 255, 0.60) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.55) !important;
+  backdrop-filter: blur(24px) saturate(1.55) !important;
+  border: 1px solid rgba(255, 255, 255, 0.74) !important;
+  box-shadow: 0 6px 20px -8px rgba(24, 20, 28, 0.09), 0 0 0 0.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.88) !important;
+}
+#mcd-root.pa-dark[data-theme] :is(
+  .pa-card, details.pa-card, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg,
+  .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-delpill, .pa-dst-status, .pa-bk-panel,
+  .pa-sgroup, .pa-scheme, .pa-look-sec, .pa-setcard, .pa-health-card, .pa-trash-card,
+  [data-page="schemes"] .pa-card, [data-page="clean"] .pa-card, [data-page="health"] .pa-card, [data-page="look"] .pa-card,
+  [data-page="cot"] details.pa-card
+) {
+  background: rgba(32, 36, 44, 0.66) !important;
+  -webkit-backdrop-filter: blur(24px) saturate(1.38) !important;
+  backdrop-filter: blur(24px) saturate(1.38) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.07) !important;
+}
+#mcd-root details.pa-card > summary {
+  background: transparent !important;
+}
+
+/* 2b. p3 小弹窗内说明文字正常折行、留足右边距不贴边裁切 */
+#mcd-root .pa-sheet.pa-sheet-pop .pa-pick-item {
+  padding: 9px 14px !important;
+  white-space: normal !important;
+  word-break: break-word !important;
+}
+#mcd-root .pa-sheet.pa-sheet-pop .pa-pick-item small {
+  white-space: normal !important;
+  word-break: break-word !important;
+  line-height: 1.45 !important;
+  padding-right: 4px !important;
+}
+
+/* 3. p4 缝合底部内联新建分组悬浮胶囊 */
+#mcd-root .pa-ngbar {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 7px 10px !important;
+  border-radius: 16px !important;
+}
+#mcd-root .pa-ngbar .pa-ng-in {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  height: 34px !important;
+  padding: 0 12px !important;
+  border-radius: 999px !important;
+  font-size: 13px !important;
+}
+
+/* 4. p5 弹窗单层利落圆角边框 + 手机端人眼最舒服的高度比例（72dvh） */
+#mcd-root .pa-sheet:not(.pa-sheet-pop) {
+  overflow: hidden !important;
+  width: min(calc(100% - 28px), 440px) !important;
+  max-width: min(calc(100% - 28px), 440px) !important;
+  max-height: min(72dvh, 560px) !important;
+  border-radius: 20px !important;
+}
+#mcd-root .pa-sheet.pa-sheet-center {
+  width: min(calc(100% - 32px), 376px) !important;
+  max-width: min(calc(100% - 32px), 376px) !important;
+  max-height: min(68dvh, 500px) !important;
+}
+
+/* 5. p6 思维链顶部结论行严格控制在一行内 */
+#mcd-root .pa-verdict-top {
+  flex-wrap: nowrap !important;
+  gap: 6px !important;
+}
+#mcd-root .pa-verdict-top > p {
+  font-size: 12px !important;
+  letter-spacing: -0.015em;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  min-width: 0 !important;
+}
+
+
+/* ==================== 2.19.0 弹窗四角圆角与舒适高度彻底修正 + 全页零弹窗新建胶囊 ==================== */
+
+/* 弹窗（无论长短、手机电脑）：四角完整 20px 圆角、四边完整描边、人眼最舒适的 66dvh 黄金高度 */
+#mcd-root .pa-sheet:not(.pa-sheet-pop),
+#mcd-root .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center),
+#mcd-root .pa-sheet.pa-sheet-tall-float,
+#mcd-root .pa-sheet.pa-sheet-center {
+  margin: auto !important;
+  width: min(calc(100% - 28px), 440px) !important;
+  max-width: min(calc(100% - 28px), 440px) !important;
+  max-height: min(66dvh, 500px) !important;
+  border-radius: 20px !important;
+  border: 1px solid rgba(255, 255, 255, 0.76) !important;
+  overflow: hidden !important;
+  transform-origin: center center !important;
+  animation: pa-center-pop-in 240ms var(--pa-ease-out) both !important;
+}
+#mcd-root.pa-dark .pa-sheet:not(.pa-sheet-pop),
+#mcd-root.pa-dark .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center),
+#mcd-root.pa-dark .pa-sheet.pa-sheet-tall-float,
+#mcd-root.pa-dark .pa-sheet.pa-sheet-center {
+  border: 1px solid rgba(255, 255, 255, 0.14) !important;
+}
+#mcd-root .pa-sheet.pa-sheet-center {
+  width: min(calc(100% - 36px), 372px) !important;
+  max-width: min(calc(100% - 36px), 372px) !important;
+  max-height: min(62dvh, 460px) !important;
+}
+#mcd-root .pa-sheet-mask.pa-out .pa-sheet:not(.pa-sheet-pop),
+#mcd-root .pa-sheet-mask.pa-out .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center),
+#mcd-root .pa-sheet-mask.pa-out .pa-sheet.pa-sheet-center {
+  animation: pa-center-pop-out 150ms var(--pa-ease-away) forwards !important;
+}
+/* 弹窗底栏去掉额外安全区底部留白，防止底边显得过高 */
+#mcd-root .pa-sheet:not(.pa-sheet-pop) > .pa-sheet-actions {
+  padding: 10px 14px 12px !important;
+}
+
+/* 世界书 / 正则 统一底部悬浮零弹窗新建胶囊 */
+#mcd-root .pa-inline-createpill {
+  position: fixed !important;
+  left: 14px !important;
+  right: 14px !important;
+  bottom: calc(68px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+  z-index: 45 !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 8px !important;
+  padding: 10px 12px !important;
+  border-radius: 18px !important;
+  max-width: 440px;
+  margin: 0 auto !important;
+}
+#mcd-root .pa-cp-scopes {
+  display: flex;
+  gap: 6px;
+}
+#mcd-root .pa-cp-sc {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--pa-line);
+  background: color-mix(in srgb, var(--pa-card) 55%, transparent);
+  color: var(--pa-dim);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms var(--pa-ease-out);
+}
+#mcd-root .pa-cp-sc.on {
+  background: var(--pa-thread);
+  border-color: var(--pa-thread);
+  color: var(--pa-on-accent);
+}
+#mcd-root .pa-cp-sc:active { transform: scale(0.96); }
+#mcd-root .pa-cp-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#mcd-root .pa-cp-row .pa-create-in {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+
+
+/* ==================== 2.20.0 亮奶油毛玻璃弹窗 + 清理与自检毛玻璃 + 新建胶囊与缝合预览修复 ==================== */
+
+/* 3. p3 修复底部新建胶囊被 pa-delpill 的 translateX(-50%) 拉偏到左外侧的 bug */
+#mcd-root .pa-inline-createpill {
+  transform: none !important;
+  left: 12px !important;
+  right: 12px !important;
+  width: auto !important;
+  max-width: 440px !important;
+  margin: 0 auto !important;
+  bottom: calc(68px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+}
+#mcd-root .pa-inline-createpill:not([hidden]) {
+  animation: pa-cp-rise 220ms var(--pa-ease-out) both !important;
+}
+@keyframes pa-cp-rise {
+  from { opacity: 0; transform: translate3d(0, 12px, 0) scale(0.97); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+/* 5. p5 搜索框文字字号微调，保证不截断 */
+#mcd-root .pa-suture .pa-morph-in {
+  font-size: 12.5px !important;
+}
+
+/* 6. p6 缝合预览弹窗：「全关 | 按来源 | 全开」紧凑不裁切 */
+#mcd-root .pa-seg {
+  flex: none !important;
+  max-width: 100%;
+}
+#mcd-root .pa-seg button {
+  padding: 0 9px !important;
+  font-size: 12px !important;
+  white-space: nowrap !important;
+}
+
+/* 7. p7/p8/p9/p10 思维链自检、清理页(预设/扩展数据/自动备份)、更多页全部卡片通透毛玻璃 */
+#mcd-root[data-theme]:not(.pa-dark) :is(
+  .pa-card, details.pa-card, .pa-crow, .pa-bk-set, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg,
+  .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-delpill, .pa-dst-status, .pa-bk-panel,
+  .pa-sgroup, .pa-scheme, .pa-look-sec, .pa-setcard, .pa-health-card, .pa-trash-card,
+  [data-page="cot"] details.pa-card, [data-page="clean"] .pa-crow, [data-page="clean"] .pa-bk-set
+) {
+  background: rgba(255, 253, 249, 0.48) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.75) !important;
+  backdrop-filter: blur(18px) saturate(1.75) !important;
+  border: 1px solid rgba(255, 253, 248, 0.78) !important;
+  box-shadow: 0 6px 20px -8px rgba(30, 24, 20, 0.08), 0 0 0 0.5px rgba(0, 0, 0, 0.045), inset 0 1px 0 rgba(255, 255, 255, 0.92) !important;
+}
+#mcd-root.pa-dark[data-theme] :is(
+  .pa-card, details.pa-card, .pa-crow, .pa-bk-set, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg,
+  .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-delpill, .pa-dst-status, .pa-bk-panel,
+  .pa-sgroup, .pa-scheme, .pa-look-sec, .pa-setcard, .pa-health-card, .pa-trash-card,
+  [data-page="cot"] details.pa-card, [data-page="clean"] .pa-crow, [data-page="clean"] .pa-bk-set
+) {
+  background: rgba(32, 36, 44, 0.58) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.4) !important;
+  backdrop-filter: blur(18px) saturate(1.4) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+}
+
+/* 8. 弹窗与下拉框提亮加暖奶油色（去灰暗感，通透明亮） */
+#mcd-root:not(.pa-dark) .pa-sheet-mask:not(.pa-mask-pop) {
+  background: rgba(36, 30, 24, 0.14) !important;
+  -webkit-backdrop-filter: blur(3px) !important;
+  backdrop-filter: blur(3px) !important;
+}
+#mcd-root:not(.pa-dark) .pa-sheet,
+#mcd-root.pa-painted:not(.pa-dark) .pa-sheet,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-pop.pa-pop-drop,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-center {
+  background: rgba(255, 252, 245, 0.78) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(1.55) !important;
+  backdrop-filter: blur(26px) saturate(1.55) !important;
+  border: 1px solid rgba(255, 253, 248, 0.92) !important;
+  box-shadow: 0 18px 46px -14px rgba(32, 26, 20, 0.16), 0 0 0 0.5px rgba(0, 0, 0, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.96) !important;
+}
+
+
+/* ==================== 2.21.0 弹窗专属暖奶油 + 下拉/底栏高通透 + p3圆角溢色修复 + 秋樱透亮毛玻璃 ==================== */
+
+/* 1. 仅居中/编辑类弹窗使用暖亮奶油毛玻璃；下拉框与小弹窗恢复轻盈高通透毛玻璃 */
+#mcd-root:not(.pa-dark) .pa-sheet:not(.pa-sheet-pop),
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet:not(.pa-sheet-pop),
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-center {
+  background: rgba(255, 252, 244, 0.72) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(1.6) !important;
+  backdrop-filter: blur(26px) saturate(1.6) !important;
+  border: 1px solid rgba(255, 253, 248, 0.90) !important;
+}
+#mcd-root:not(.pa-dark) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-pop,
+#mcd-root[data-theme]:not(.pa-dark) .pa-sheet.pa-sheet-pop.pa-pop-drop {
+  background: rgba(255, 255, 255, 0.48) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.8) !important;
+  backdrop-filter: blur(22px) saturate(1.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+}
+
+/* 2. p2 底部导航胶囊与所有底部悬浮条调更通透轻盈，去掉厚重发硬感 */
+#mcd-root:not(.pa-dark) .pa-tabs,
+#mcd-root.pa-glass:not(.pa-dark) .pa-tabs,
+#mcd-root[data-theme]:not(.pa-dark) .pa-tabs,
+#mcd-root[data-theme]:not(.pa-dark) :is(.pa-delpill, .pa-movepill, .pa-createpill, .pa-inline-createpill) {
+  background: color-mix(in srgb, var(--pa-tint) 38%, rgba(255, 255, 255, 0.24)) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.8) !important;
+  backdrop-filter: blur(22px) saturate(1.8) !important;
+  border: 1px solid rgba(255, 255, 255, 0.74) !important;
+  box-shadow: 0 10px 30px -10px rgba(24, 20, 26, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.9) !important;
+}
+#mcd-root.pa-dark .pa-tabs,
+#mcd-root.pa-dark[data-theme] .pa-tabs,
+#mcd-root.pa-dark[data-theme] :is(.pa-delpill, .pa-movepill, .pa-createpill, .pa-inline-createpill) {
+  background: rgba(28, 32, 40, 0.56) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.45) !important;
+  backdrop-filter: blur(22px) saturate(1.45) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+}
+
+/* 3. p3 修复设置/偏好卡片四角方形底色溢出（裁切圆角 + 清空内层重复实底） */
+#mcd-root :is(.pa-card, details.pa-card, .pa-sgroup, .pa-bk-set, .pa-bk-panel, .pa-trash-card, .pa-rxg, .pa-site, .pa-aux-fn, .pa-aux-ch) {
+  overflow: hidden !important;
+}
+#mcd-root .pa-sgroup > header,
+#mcd-root .pa-sgroup > .pa-sgbody,
+#mcd-root .pa-sgroup .pa-srow,
+#mcd-root .pa-bk-set > *,
+#mcd-root .pa-rxg > header {
+  background: transparent !important;
+  background-color: transparent !important;
+}
+#mcd-root .pa-opts,
+#mcd-root .pa-look-opts {
+  background: transparent !important;
+}
+
+/* 4. 秋樱（oat）及所有水彩美化主题毛玻璃调更透亮，不再发实发闷 */
+#mcd-root.pa-painted:not(.pa-dark) :is(
+  .pa-card, details.pa-card, .pa-crow, .pa-bk-set, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg,
+  .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-dst-status, .pa-bk-panel, .pa-sgroup, .pa-scheme, .pa-trash-card
+) {
+  background: rgba(255, 254, 252, 0.38) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.85) !important;
+  backdrop-filter: blur(20px) saturate(1.85) !important;
+  border: 1px solid rgba(255, 255, 255, 0.74) !important;
+}
+#mcd-root[data-theme="oat"]:not(.pa-dark) :is(
+  .pa-card, details.pa-card, .pa-crow, .pa-bk-set, .pa-sum, .pa-site, .pa-aux-fn, .pa-aux-ch, .pa-rxg,
+  .pa-cot-sum, .pa-cot-card, .pa-var-card, .pa-dst-status, .pa-bk-panel, .pa-sgroup, .pa-scheme, .pa-trash-card
+) {
+  background: rgba(255, 252, 250, 0.34) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.85) !important;
+  backdrop-filter: blur(20px) saturate(1.85) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+}
+
+
+/* ==================== 2.22.0 新建胶囊对齐p3 + 思维链/偏好真毛玻璃 + 粘贴模式与站点多选修正 ==================== */
+
+/* 1 & 4. p1/p2/p6 世界书、正则、缝合新建胶囊完全对齐条目新建胶囊(p3)样式，无多层边框 */
+#mcd-root .pa-inline-createpill {
+  bottom: calc(10px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+  padding: 6px 8px !important;
+  border-radius: 999px !important;
+  min-height: 50px;
+  gap: 6px !important;
+}
+#mcd-root .pa-inline-createpill.has-scopes {
+  border-radius: 22px !important;
+  padding: 8px 10px 7px !important;
+}
+#mcd-root .pa-inline-createpill .pa-cp-scopes {
+  justify-content: flex-start;
+  padding-left: 2px;
+}
+#mcd-root .pa-inline-createpill .pa-cp-row {
+  gap: 6px !important;
+}
+#mcd-root .pa-inline-createpill .pa-create-in,
+#mcd-root .pa-ngbar .pa-ng-in {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 6px !important;
+  height: 36px !important;
+  border-radius: 0 !important;
+}
+#mcd-root .pa-inline-createpill .pa-create-in:focus,
+#mcd-root .pa-ngbar .pa-ng-in:focus {
+  outline: none !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#mcd-root .pa-inline-createpill [data-cp="ok"] {
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 14px !important;
+  border-radius: 999px !important;
+}
+#mcd-root .pa-inline-createpill [data-cp="cancel"],
+#mcd-root .pa-ngbar [data-st="ngcancel"] {
+  width: 34px !important;
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+}
+#mcd-root .pa-ngbar {
+  border-radius: 999px !important;
+  padding: 6px 8px !important;
+  min-height: 50px !important;
+  margin: 6px 10px 8px !important;
+}
+
+/* 2. p4 备份列表弹窗内部列表柔和通透，不再发白突兀 */
+#mcd-root .pa-bklist-v2 {
+  background: color-mix(in srgb, var(--pa-tint) 36%, rgba(255, 255, 255, 0.24)) !important;
+  border: 1px solid color-mix(in srgb, var(--pa-line) 72%, transparent) !important;
+  border-radius: 14px !important;
+}
+
+/* 5. p7 清除 .pa-cards 外层不透明实底，让「思维链自检」真正呈现通透毛玻璃 */
+#mcd-root .pa-cards {
+  background: transparent !important;
+  border: 0 !important;
+  gap: 8px !important;
+  overflow: visible !important;
+}
+#mcd-root .pa-cards > details.pa-card,
+#mcd-root .pa-cards > .pa-card {
+  border-radius: 14px !important;
+  border: 1px solid rgba(255, 255, 255, 0.74) !important;
+}
+
+/* 6. p8 回复页「粘贴」模式下 3 个按钮排成整洁一行，不重复显示 */
+#mcd-root .pa-rcheck.pa-racts[data-rm="paste"]:not([hidden]) {
+  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
+#mcd-root .pa-rcheck.pa-racts[data-rm="paste"]:not([hidden]) .pa-btn {
+  padding: 0 6px !important;
+  font-size: 12.5px !important;
+}
+
+/* 7. 主 API 站点编辑态选中高亮，一眼分清是否已选中 */
+#mcd-root .pa-site.is-selected {
+  border: 1.5px solid var(--pa-thread) !important;
+  background: color-mix(in srgb, var(--pa-thread) 12%, rgba(255, 255, 255, 0.45)) !important;
+}
+#mcd-root.pa-dark .pa-site.is-selected {
+  background: color-mix(in srgb, var(--pa-thread) 20%, rgba(32, 36, 44, 0.65)) !important;
+}
+#mcd-root .pa-selall-pill {
+  margin-right: 4px;
+}
+
+/* 8. p9 清除 .pa-plan-opts 方形外底，让偏好卡片真正通透圆角无溢色 */
+#mcd-root .pa-plan-opts {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+#mcd-root[data-theme]:not(.pa-dark) .pa-plan-opts .pa-optgroup {
+  background: rgba(255, 254, 252, 0.42) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.75) !important;
+  backdrop-filter: blur(20px) saturate(1.75) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  border-radius: 14px !important;
+  overflow: hidden !important;
+  box-shadow: 0 5px 18px -8px rgba(24, 20, 26, 0.08) !important;
+}
+#mcd-root.pa-dark[data-theme] .pa-plan-opts .pa-optgroup {
+  background: rgba(32, 36, 44, 0.58) !important;
+  -webkit-backdrop-filter: blur(20px) saturate(1.4) !important;
+  backdrop-filter: blur(20px) saturate(1.4) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  border-radius: 14px !important;
+  overflow: hidden !important;
+}
+
+
+/* ==================== 2.23.0 API模型框清理 + 站点底胶囊与长按删 + 偏好卡分离 ==================== */
+
+/* p1 主 API 模型选择器去内层硬边框，舒展清透 */
+#mcd-root .pa-sheet-pop .pa-mpick {
+  padding: 6px 8px 8px !important;
+  gap: 8px !important;
+}
+#mcd-root .pa-sheet-pop .pa-mpick-list {
+  border: 0 !important;
+  border-radius: 12px !important;
+  padding: 2px 0 !important;
+  gap: 3px !important;
+  background: transparent !important;
+}
+#mcd-root .pa-sheet-pop .pa-mpick-item {
+  border: 0 !important;
+  border-radius: 10px !important;
+  padding: 8px 10px !important;
+}
+#mcd-root .pa-sheet-pop .pa-mpick-item + .pa-mpick-item {
+  border-top: 0 !important;
+}
+
+/* p2/p3/p4 站点编辑态底部悬浮毛玻璃胶囊 + 强辨识度选中高亮 */
+#mcd-root .pa-sites-pill {
+  position: fixed !important;
+  left: 12px !important;
+  right: 12px !important;
+  bottom: calc(10px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+  transform: none !important;
+  width: auto !important;
+  max-width: 440px !important;
+  margin: 0 auto !important;
+  z-index: 45 !important;
+  border-radius: 999px !important;
+  padding: 6px 8px !important;
+  min-height: 50px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+}
+#mcd-root .pa-sites-pill .pa-exp-on {
+  background: color-mix(in srgb, var(--pa-thread) 15%, transparent) !important;
+  color: var(--pa-thread) !important;
+  border-color: color-mix(in srgb, var(--pa-thread) 42%, transparent) !important;
+}
+#mcd-root .pa-site.is-selected {
+  border: 1.5px solid var(--pa-thread) !important;
+  background: color-mix(in srgb, var(--pa-thread) 15%, rgba(255, 255, 255, 0.50)) !important;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--pa-thread) 18%, transparent), 0 6px 18px -8px rgba(20, 24, 22, 0.14) !important;
+}
+#mcd-root.pa-dark .pa-site.is-selected {
+  background: color-mix(in srgb, var(--pa-thread) 24%, rgba(32, 36, 44, 0.72)) !important;
+}
+#mcd-root .grip-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* p5 站点单个原位长按删除红圈（1560ms linear，与世界书/正则同一套手感） */
+#mcd-root .pa-hold-del {
+  position: relative !important;
+  overflow: visible !important;
+}
+#mcd-root .pa-hold-del svg:not(.pa-hd-ring),
+#mcd-root .pa-hold-del path {
+  pointer-events: none !important;
+}
+#mcd-root .pa-hd-ring {
+  position: absolute;
+  inset: -3px;
+  width: calc(100% + 6px);
+  height: calc(100% + 6px);
+  transform: rotate(-90deg);
+  pointer-events: none !important;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+#mcd-root .pa-hold-del.is-holding .pa-hd-ring {
+  opacity: 1;
+}
+#mcd-root .pa-hd-fg {
+  fill: none;
+  stroke: var(--pa-danger, #c9473a);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 180ms var(--pa-ease-out);
+}
+#mcd-root .pa-hold-del.is-holding .pa-hd-fg {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1560ms linear;
+}
+#mcd-root .pa-hold-del.is-holding {
+  color: var(--pa-danger, #c9473a) !important;
+  transform: scale(0.94);
+}
+
+/* p6 偏好两张卡片清晰分开，不再黏在一起 */
+#mcd-root .pa-plan-opts {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 10px !important;
+}
+#mcd-root .pa-plan-opts .pa-optgroup {
+  margin-bottom: 0 !important;
+}
+
+
+/* ==================== 2.24.0 站点小铅笔左移变形胶囊 + 原位红圈精准居中 ==================== */
+
+/* 小铅笔左移拉出毛玻璃胶囊（同正则删除键变形逻辑） */
+#mcd-root .pa-edit-morph {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  transition: background-color 220ms var(--pa-ease-out), border-color 220ms var(--pa-ease-out), padding 220ms var(--pa-ease-out);
+  border: 1px solid transparent;
+}
+#mcd-root .pa-edit-morph.open {
+  background: rgba(255, 255, 255, 0.56);
+  -webkit-backdrop-filter: blur(18px) saturate(1.7);
+  backdrop-filter: blur(18px) saturate(1.7);
+  border-color: rgba(255, 255, 255, 0.78);
+  box-shadow: 0 6px 18px -8px rgba(24, 20, 26, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  padding: 2px 3px 2px 6px;
+}
+#mcd-root.pa-dark .pa-edit-morph.open {
+  background: rgba(34, 38, 46, 0.68);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+#mcd-root .pa-em-drawer {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 0;
+  opacity: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  transition: max-width 280ms var(--pa-ease-out), opacity 180ms ease, margin-right 220ms var(--pa-ease-out);
+}
+#mcd-root .pa-edit-morph.open .pa-em-drawer {
+  max-width: 240px;
+  opacity: 1;
+  pointer-events: auto;
+  margin-right: 4px;
+}
+#mcd-root .pa-em-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  color: var(--pa-text);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, transform 130ms var(--pa-ease-out);
+}
+#mcd-root .pa-em-btn.on {
+  background: color-mix(in srgb, var(--pa-thread) 16%, transparent);
+  color: var(--pa-thread);
+  font-weight: 600;
+}
+#mcd-root .pa-em-btn:active { transform: scale(0.95); }
+@media (hover: hover) and (pointer: fine) {
+  #mcd-root .pa-em-btn:hover {
+    background: color-mix(in srgb, var(--pa-text) 7%, transparent);
+  }
+}
+#mcd-root .pa-em-trig.on {
+  background: var(--pa-thread) !important;
+  color: var(--pa-on-accent) !important;
+  border-color: transparent !important;
+}
+
+/* 修正单个站点原位长按红圈位置偏移：严格贴合按钮 32x32 居中 */
+#mcd-root .pa-hold-del {
+  display: inline-grid !important;
+  place-items: center !important;
+  width: 32px !important;
+  height: 32px !important;
+  padding: 0 !important;
+  border-radius: 999px !important;
+}
+#mcd-root .pa-hd-ring {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  margin: 0 !important;
+}
+
+
+/* ==================== 2.25.0 站点勾选框裁切修复 + 批量长按删除胶囊 ==================== */
+
+/* 修复 .grip-slot 固定宽度把勾选框裁掉一半的问题 */
+#mcd-root .pa-sites.is-curating .grip-slot,
+#mcd-root .is-curating .grip-slot {
+  width: auto !important;
+  min-width: 44px !important;
+  overflow: visible !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  margin-right: 8px !important;
+  flex: none !important;
+}
+#mcd-root .pa-site-chk {
+  margin-right: 0 !important;
+  flex-shrink: 0 !important;
+}
+
+/* 展开胶囊容纳「全选 / 导入 / 导出 / 删除(N)」 */
+#mcd-root .pa-edit-morph.open .pa-em-drawer {
+  max-width: 310px !important;
+}
+
+/* 批量删除按钮：Emil Kowalski clip-path 长按红底填充进度（1560ms linear，松手 180ms 弹回） */
+#mcd-root .pa-em-del {
+  position: relative;
+  overflow: hidden;
+  color: var(--pa-danger, #c9473a) !important;
+  background: color-mix(in srgb, var(--pa-danger, #c9473a) 10%, transparent) !important;
+}
+#mcd-root .pa-em-del .pa-em-del-lbl {
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+#mcd-root .pa-em-del .pa-em-del-fill {
+  position: absolute;
+  inset: 0;
+  background: var(--pa-danger, #c9473a);
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 180ms var(--pa-ease-out);
+  pointer-events: none;
+}
+#mcd-root .pa-em-del.is-holding {
+  color: #fff !important;
+}
+#mcd-root .pa-em-del.is-holding .pa-em-del-fill {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 1560ms linear;
+}
+
+
+/* ==================== 2.26.0 小铅笔左移无缝丝滑展开 + 垃圾桶图标长按批量删 ==================== */
+
+/* 保持钱包/+按钮常驻DOM，切换编辑态时平滑缩放收起/展开，彻底消灭硬切 */
+#mcd-root .pa-head-idle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 120px;
+  opacity: 1;
+  transform: scale(1);
+  overflow: hidden;
+  transition: max-width 280ms var(--pa-ease-out), opacity 200ms var(--pa-ease-out), transform 240ms var(--pa-ease-out), margin 260ms var(--pa-ease-out);
+}
+#mcd-root .pa-head-idle.is-out {
+  max-width: 0 !important;
+  opacity: 0 !important;
+  transform: scale(0.86);
+  pointer-events: none !important;
+  margin: 0 !important;
+}
+
+/* 展开胶囊内垃圾桶图标按钮（1560ms 红圈长按批量删，与单行垃圾桶同款手感） */
+#mcd-root .pa-em-trash {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--pa-dim);
+  opacity: 0.45;
+  cursor: not-allowed;
+  flex: none;
+  transition: color 160ms ease, background-color 160ms ease, opacity 160ms ease, transform 140ms var(--pa-ease-out);
+}
+#mcd-root .pa-em-trash.ready {
+  opacity: 1;
+  color: var(--pa-danger, #c9473a);
+  background: color-mix(in srgb, var(--pa-danger, #c9473a) 10%, transparent);
+  cursor: pointer;
+}
+#mcd-root .pa-em-trash svg:not(.pa-hd-ring) {
+  width: 15px;
+  height: 15px;
+  pointer-events: none;
+}
+#mcd-root .pa-em-trash .pa-hd-ring {
+  position: absolute;
+  inset: -1px;
+  width: calc(100% + 2px);
+  height: calc(100% + 2px);
+  transform: rotate(-90deg);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+#mcd-root .pa-em-trash.is-holding .pa-hd-ring {
+  opacity: 1;
+}
+#mcd-root .pa-em-trash.is-holding .pa-hd-fg {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 1560ms linear;
+}
+#mcd-root .pa-em-trash.is-holding {
+  transform: scale(0.92);
+}
+
+/* 小铅笔抽屉平滑弹性展开（无硬切） */
+#mcd-root .pa-edit-morph {
+  transition: background-color 260ms var(--pa-ease-out), border-color 260ms var(--pa-ease-out), padding 260ms var(--pa-ease-out), box-shadow 260ms var(--pa-ease-out) !important;
+}
+#mcd-root .pa-em-drawer {
+  transition: max-width 300ms var(--pa-ease-out), opacity 220ms var(--pa-ease-out), margin-right 260ms var(--pa-ease-out) !important;
+}
+
+
+/* ==================== 2.27.0 Animate UI 风格文字大小滑块 ==================== */
+#mcd-root .pa-fs-track.pa-aui-slider {
+  position: relative !important;
+  flex: 1 1 auto;
+  height: 28px !important;
+  display: flex !important;
+  align-items: center !important;
+  background: transparent !important;
+  touch-action: none;
+  user-select: none;
+}
+#mcd-root .pa-aui-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pa-text) 14%, transparent);
+  overflow: hidden;
+}
+#mcd-root .pa-aui-range {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--pa-fs-p, 0.375) * 100%);
+  border-radius: 999px;
+  background: var(--pa-thread);
+  transition: width 220ms var(--pa-ease-out);
+}
+#mcd-root .pa-aui-slider .pa-fs-stdmark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 37.5%;
+  width: 1.5px;
+  background: color-mix(in srgb, var(--pa-text) 28%, transparent);
+  pointer-events: none;
+}
+#mcd-root .pa-aui-thumb {
+  position: absolute;
+  top: 50%;
+  left: calc(var(--pa-fs-p, 0.375) * (100% - 14px));
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1.5px solid var(--pa-thread);
+  box-shadow: 0 1px 4px rgba(18, 16, 20, 0.18);
+  transform: translate3d(0, -50%, 0) scale(1);
+  pointer-events: none;
+  z-index: 2;
+  transition:
+    left 220ms var(--pa-ease-out),
+    transform 180ms var(--pa-ease-out),
+    box-shadow 160ms ease;
+}
+#mcd-root .pa-aui-slider:hover .pa-aui-thumb,
+#mcd-root .pa-aui-slider:focus-within .pa-aui-thumb {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--pa-thread) 22%, transparent), 0 1px 4px rgba(18, 16, 20, 0.2);
+}
+#mcd-root .pa-aui-slider.is-dragging .pa-aui-range,
+#mcd-root .pa-aui-slider.is-dragging .pa-aui-thumb {
+  transition: transform 160ms var(--pa-ease-out), box-shadow 140ms ease !important;
+}
+#mcd-root .pa-aui-slider.is-dragging .pa-aui-thumb {
+  transform: translate3d(0, -50%, 0) scaleX(1.16) scaleY(0.88);
+  box-shadow: 0 0 0 5px color-mix(in srgb, var(--pa-thread) 28%, transparent), 0 2px 6px rgba(18, 16, 20, 0.22);
+}
+#mcd-root .pa-aui-input {
+  position: absolute !important;
+  inset: -4px 0 !important;
+  width: 100% !important;
+  height: calc(100% + 8px) !important;
+  margin: 0 !important;
+  opacity: 0 !important;
+  cursor: pointer;
+  z-index: 3;
+  -webkit-appearance: none;
+  appearance: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-aui-range,
+  #mcd-root .pa-aui-thumb {
+    transition: none !important;
+  }
+}
+
+/* 2.27.1 清除旧 .pa-fs-track::before/after 双轨重影 */
+#mcd-root .pa-fs-track.pa-aui-slider::before,
+#mcd-root .pa-fs-track.pa-aui-slider::after,
+#mcd-root .pa-aui-slider .pa-fs-stdmark {
+  display: none !important;
+  content: none !important;
+}

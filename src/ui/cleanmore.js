@@ -556,13 +556,55 @@ function mountCleanKind(kind, box) {
     const draw = () => {
       if (!info) { box.innerHTML = setCard() + '<p class="pa-hint">正在统计…</p>'; return; }
       const max = info.groups[0]?.size || 1;
+      const trashed = trashLoad();
+      const kindLabel = { world: "世界书", regex: "正则", preset: "预设" };
+      const daysLeft = (at) => Math.max(1, Math.ceil((TRASH_DAYS * 86400000 - (Date.now() - at)) / 86400000));
+      const trashGroups = [
+        { key: "world", title: "世界书", list: trashed.filter((t) => t.kind === "world" || t.kind === "wb") },
+        { key: "regex", title: "正则", list: trashed.filter((t) => t.kind === "regex") },
+        { key: "preset", title: "预设", list: trashed.filter((t) => t.kind === "preset") }
+      ].filter((g) => g.list.length);
+      const trashCard = trashGroups.length ? `
+        <div class="pa-card pa-trash-card">
+          <div class="pa-trash-head">
+            <div class="pa-trash-ht"><b>最近删除</b><small>留存 ${TRASH_DAYS} 天 · 按分类收纳</small></div>
+            <button type="button" class="pa-link" data-x="trashclear">清空</button>
+          </div>
+          <div class="pa-trash-cats">${trashGroups.map((g) => `
+            <details class="pa-trash-cat">
+              <summary><span class="pa-trash-ctitle">${g.title}</span><span class="pa-trash-ccnt">${g.list.length} 项</span></summary>
+              <div class="pa-trash-list">${g.list.map((t) => `
+                <div class="pa-trash-row">
+                  <div class="pa-trash-info">
+                    <b>${esc(t.name)}</b>
+                    <small>剩 ${daysLeft(t.at)} 天</small>
+                  </div>
+                  <div class="pa-trash-acts">
+                    <button type="button" class="pa-btn pa-btn-s" data-x="trashdl" data-tid="${esc(t.id)}">备份</button>
+                    <button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-x="trashrestore" data-tid="${esc(t.id)}">恢复</button>
+                  </div>
+                </div>`).join("")}
+              </div>
+            </details>`).join("")}
+          </div>
+        </div>` : "";
       box.innerHTML = setCard() + `
-        <div class="pa-sum"><p class="pa-sum-main">备份 <b>${info.count}</b> 份 · <b>${fmtSize(info.total)}</b>${info.draftN ? ` · 草稿 ${info.draftN} 份` : ""}</p>
-          ${tip(`<p>这些备份只存在这个浏览器里，不影响酒馆打开速度；占用过多时，iPad、手机可能清除网站数据或重新加载页面。</p>
-            ${info.draftN ? `<p>未保存的草稿约 ${fmtSize(info.drafts)}。</p>` : ""}
-            ${info.est?.usage ? `<p>这个网站在本浏览器中共占用约 ${fmtSize(info.est.usage)}（含酒馆和其他扩展）。</p>` : ""}`)}
-          <div class="pa-card-act"><button class="pa-btn pa-btn-s" data-x="trim" ${extra().list.length ? "" : "disabled"}>立即精简</button><button class="pa-btn pa-btn-s pa-btn-danger-soft" data-x="clear" ${info.count ? "" : "disabled"}>删除全部备份</button></div></div>
-        <div class="pa-rank pa-bkrank">${info.groups.map((g) => `<button type="button" class="pa-bkrank-row" data-x="bk" data-k="${esc(g.name)}" title="查看「${esc(g.name)}」的备份，下载或恢复"><span>${esc(g.name)}（${g.list.length} 份）</span><i class="pa-bar"><b style="width:${Math.max(2, Math.round(g.size / max * 100))}%"></b></i><em>${fmtSize(g.size)}</em><i class="pa-bkrank-go" aria-hidden="true">›</i></button>`).join("") || '<p class="pa-hint">没有备份。</p>'}</div>`;
+        <div class="pa-card pa-bk-panel">
+          <div class="pa-bk-panel-head">
+            <div class="pa-bk-panel-meta">
+              <b>本地备份</b>
+              <small>${info.count} 份 · ${fmtSize(info.total)}${info.draftN ? ` · 草稿 ${info.draftN} 份` : ""}</small>
+            </div>
+            ${tip(`<p>这些备份只存在这个浏览器里，不影响酒馆打开速度；占用过多时，iPad、手机可能清除网站数据或重新加载页面。</p>
+              ${info.draftN ? `<p>未保存的草稿约 ${fmtSize(info.drafts)}。</p>` : ""}
+              ${info.est?.usage ? `<p>这个网站在本浏览器中共占用约 ${fmtSize(info.est.usage)}（含酒馆和其他扩展）。</p>` : ""}`)}
+          </div>
+          <div class="pa-bk-panel-acts">
+            <button class="pa-btn pa-btn-s" data-x="trim" ${extra().list.length ? "" : "disabled"}>立即精简</button>
+            <button class="pa-btn pa-btn-s pa-btn-danger-soft" data-x="clear" ${info.count ? "" : "disabled"}>清空备份</button>
+          </div>
+          <div class="pa-rank pa-bkrank">${info.groups.map((g) => `<button type="button" class="pa-bkrank-row" data-x="bk" data-k="${esc(g.name)}" title="查看「${esc(g.name)}」的备份，下载或恢复"><span>${esc(g.name)}<small class="pa-bk-cnt"> ${g.list.length} 份</small></span><i class="pa-bar"><b style="width:${Math.max(3, Math.round(g.size / max * 100))}%"></b></i><em>${fmtSize(g.size)}</em><i class="pa-bkrank-go" aria-hidden="true">›</i></button>`).join("") || '<p class="pa-hint pa-bk-empty">暂无历史备份</p>'}</div>
+        </div>` + trashCard;
     };
     const setMax = (v) => {
       const n = Math.min(30, Math.max(1, Math.round(Number(v)) || backupMax()));
@@ -599,6 +641,42 @@ function mountCleanKind(kind, box) {
       }
       const xb = e.target.closest("[data-x]");
       const x = xb?.dataset.x;
+      if (x === "trashclear") {
+        trashClear();
+        toast("已清空最近删除");
+        return draw();
+      }
+      if (x === "trashdl") {
+        const item = trashLoad().find((t) => t.id === xb.dataset.tid);
+        if (!item) return;
+        const payload = item.kind === "regex" ? (item.data?.rule || item.data) : item.data;
+        downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }), `${item.name}.json`);
+        return toast(`已下载「${item.name}」备份`, "success");
+      }
+      if (x === "trashrestore") {
+        const item = trashLoad().find((t) => t.id === xb.dataset.tid);
+        if (!item) return;
+        try {
+          if (item.kind === "world") {
+            await mods.wi.saveWorldInfo(item.name, item.data, true);
+            if (Array.isArray(mods.wi.world_names) && !mods.wi.world_names.includes(item.name)) mods.wi.world_names.push(item.name);
+            trashRemove(item.id);
+            toast(`已恢复世界书「${item.name}」`, "success");
+          } else if (item.kind === "regex") {
+            const rule = item.data?.rule || item.data;
+            const d = getDraft(focusPreset());
+            mutate(d, `恢复正则「${item.name}」`, (px) => { presetRegexList(px).push(clone(rule)); });
+            trashRemove(item.id);
+            toast(`已恢复正则「${item.name}」`, "success");
+          } else {
+            downloadBlob(new Blob([JSON.stringify(item.data, null, 2)], { type: "application/json" }), `${item.name}.json`);
+            toast(`已导出「${item.name}」用于导入恢复`, "success");
+          }
+        } catch (err) {
+          toast("恢复失败：" + (err?.message || err), "error");
+        }
+        return draw();
+      }
       if (!x || S.busy || !info) return;
       // 2.12.16 点一行：这个预设或世界书的备份，可下载、恢复
       if (x === "bk") return backupsSheet(xb.dataset.k, { onChange: () => load().then(draw) });
