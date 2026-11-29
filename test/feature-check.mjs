@@ -13,15 +13,14 @@ await page.waitForFunction(() => window.__mcdonalds?.open, null, { timeout: 1500
 const ok = (m) => console.log("✓", m);
 const live = () => page.evaluate(() => window.__mock.live.prompts);
 
-// 1) 新建条目：放在选中的条目后面，编辑角色、插入位置、深度，点保存才写进去
+// 1) 新建条目：2.14.0 在底部胶囊里填名称，再点列表里的条目，放在它后面；编辑角色、插入位置、深度，点保存才写进去
 await page.evaluate(() => window.__mcdonalds.open("organize"));
 await page.waitForTimeout(400);
 await expandAll(page); await page.waitForTimeout(200);
 const firstId = await page.locator(".pa-list .pa-row").first().getAttribute("data-id");
-await page.locator(".pa-list .pa-row").first().click();
 await organizeTool(page, "newentry"); await page.waitForTimeout(200);
-await page.fill(".pa-sheet input", "测试新条目");
-await page.click(".pa-sheet-actions .pa-btn-primary"); await page.waitForTimeout(400);
+await page.fill("[data-page=organize] .pa-createpill .pa-create-in", "测试新条目");
+await page.locator(".pa-list .pa-row").first().click(); await page.waitForTimeout(400);
 // 2.7.2 宽屏在右侧编辑栏里编辑
 assert.equal(await page.$eval(".pa-editpane-head b", (x) => x.textContent), "测试新条目");
 await page.fill(".pa-editpane [data-f=content]", "新条目的正文");
@@ -37,7 +36,7 @@ assert.equal(made.role, "user");
 assert.equal(made.injection_position, 1);
 assert.equal(made.injection_depth, 2);
 const order = await page.evaluate(() => window.__mock.live.prompt_order.find((o) => Number(o.character_id) === 100001).order.map((o) => o.identifier));
-assert.equal(order[order.indexOf(firstId) + 1], made.identifier, "放在选中的条目后面");
+assert.equal(order[order.indexOf(firstId) + 1], made.identifier, "放在点选的条目后面");
 ok("新建条目，编辑角色和插入位置");
 
 // 1b) 搜索：先列名称、标签、分组名匹配的；只在正文里出现的要点开才列，并显示正文里匹配的那一句
@@ -57,7 +56,8 @@ ok("搜索分名称和正文两层");
 
 // 2) 复制：副本放在原条目后面
 await page.locator(".pa-list .pa-row", { hasText: "测试新条目" }).first().click();
-await page.click('[data-sel="copy"]'); await page.waitForTimeout(800);
+await page.click('[data-sel="more"]'); // 2.14.0「复制」收在多选胶囊的「更多」里
+await page.locator(".pa-sheet-mask:not(.pa-out) .pa-pick-item", { hasText: "复制" }).click(); await page.waitForTimeout(800);
 const copy = (await live()).find((p) => p.name === "测试新条目（副本）");
 assert.ok(copy && copy.content === "新条目的正文" && copy.identifier !== made.identifier);
 ok("复制条目");

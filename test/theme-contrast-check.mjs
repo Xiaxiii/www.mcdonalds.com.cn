@@ -36,6 +36,8 @@ function actualSurfaces() {
     const groups = [];
     for (const current of chain) {
       const cs = getComputedStyle(current);
+      // 2.14.0 弹窗半透明：遮罩后面实际是面板，不是网页底色，先垫上面板的底色
+      if (current.classList.contains('pa-sheet-mask')) bg = mix(parse(getComputedStyle(root.querySelector('.pa-shell')).backgroundColor), bg);
       groups.push({ behind: bg, opacity: Number(cs.opacity) });
       bg = mix(parse(cs.backgroundColor), bg);
     }
@@ -100,6 +102,7 @@ try {
         const root = document.getElementById('mcd-root');
         return root.style.getPropertyValue('--pa-tint') === `rgb(${theme.bg.join(', ')})` && root._paThemeSignature.includes(theme.text);
       }, theme);
+      await page.waitForTimeout(400); // 2.14.0 按钮底色有过渡动画，等它走完再读
       const colors = await page.evaluate(() => {
         const root = document.getElementById('mcd-root'), label = root.querySelector('.pa-tc-from .pa-inline-check'), input = label.querySelector('input');
         const cs = getComputedStyle(root), ctl = getComputedStyle(input), button = getComputedStyle(root.querySelector('.pa-sheet-actions .pa-btn-primary'));
@@ -117,7 +120,7 @@ try {
       assert.equal(colors.width, '17px'); assert.equal(colors.height, '17px');
       assert.equal(colors.shadow, 'none'); assert.equal(colors.filter, 'none'); assert.equal(colors.mask, 'none');
       assert.equal(colors.pseudo, 'none');
-      assert.equal(colors.shellBlur, 'none'); assert.equal(colors.sheetBlur, 'none');
+      assert.equal(colors.shellBlur, 'none'); assert.match(colors.sheetBlur, /blur\(/); // 2.14.0 弹窗统一毛玻璃
       const actual = await page.evaluate(actualSurfaces);
       assert.ok(actual.some(x => x.name.includes('/BUTTON/') && x.name !== ''), '真实预览包含「归入分组」分段按钮'); // 2.13.0 下拉框改成分段按钮
       assert.ok(actual.some(x => x.name.includes('/INPUT/')), '展开条目包含标题输入框');
@@ -145,6 +148,7 @@ try {
         window.SillyTavern.getContext().extensionSettings.mcdonalds.theme = theme;
         window.__mcdonalds.open('suture');
       }, theme);
+      await page.waitForTimeout(400); // 2.14.0 换配色后按钮颜色有过渡，等它走完
       for (const surface of await page.evaluate(actualSurfaces)) assert.ok(ratio(surface.painted, surface.bg) >= 4.5, `${theme}: ${surface.name} 在实际表面上的对比度 ${ratio(surface.painted, surface.bg).toFixed(3)}`);
       const palette = await page.evaluate(() => {
         const cs = getComputedStyle(document.getElementById('mcd-root'));

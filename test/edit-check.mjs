@@ -1,4 +1,4 @@
-// 编辑条目：弹窗占 80% 高度，正文框随内容增高、整个窗口一起滚动（2.8.5）；展开按钮让正文占满整屏，再点恢复
+// 编辑条目：弹窗居中、至少占半屏高度（2.14.0；原为 80%），正文框随内容增高、整个窗口一起滚动（2.8.5）；展开按钮让正文占满整屏，再点恢复
 import { chromium } from "playwright";
 import assert from "node:assert";
 const S = new URL("./shots/", import.meta.url).pathname;
@@ -17,7 +17,8 @@ await page.evaluate(() => {
 await page.waitForTimeout(400);
 const box = async (sel) => page.locator(sel).boundingBox();
 const sh = await box(".pa-sheet-edit");
-assert.ok(sh && sh.height >= 844 * 0.78, `弹窗高度约 80%：${sh?.height}`);
+// 2.14.0 编辑窗改为浮在中间的窗口（不再贴底）：上下都留出空白，高度不低于屏高一半
+assert.ok(sh && sh.height >= 844 * 0.5 && sh.y >= 40 && 844 - sh.y - sh.height >= 40, `编辑窗浮在中间、高度够用：${JSON.stringify(sh)}`);
 const fits = () => page.evaluate(() => { const t = document.querySelector(".pa-sheet-edit .pa-edit-text"); return t.scrollHeight <= t.clientHeight + 2; });
 assert.ok(await fits(), "正文框不在框里单独滚动");
 await page.fill(".pa-sheet [data-f=content]", Array.from({ length: 80 }, (_, i) => `第 ${i + 1} 行`).join("\n")); await page.waitForTimeout(150);

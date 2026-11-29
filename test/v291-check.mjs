@@ -1,4 +1,4 @@
-// 2.9.1 手机上的几处：长条目名省略、撤销与完成在页头、多选栏含「复制」并顶替底部导航、模型行不挤、
+// 2.9.1 手机上的几处：长条目名省略、撤销与完成在页头、多选栏可「复制」并顶替底部导航、模型行不挤、
 // 余额报错不跨站点、「显示余额」开关、备注随内容增高。先构建并在仓库根目录运行 8765 静态服务。
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -37,14 +37,16 @@ try {
   ok('长条目名末尾省略');
 
   await row.locator('.pa-check').click();
-  assert.equal(await page.locator('.pa-selbar [data-sel="copy"]').isVisible(), true);
+  // 2.14.0 多选胶囊：全选、移动、删除、更多（复制等收在「更多」里）
+  assert.equal(await page.locator('.pa-selbar [data-sel="more"]').isVisible(), true);
   assert.equal(await page.locator('.pa-tabs').isVisible(), false, '多选时底部导航让位');
-  await page.locator('.pa-selbar [data-sel="on"], .pa-selbar [data-sel="off"]').click();
+  await page.locator('.pa-selbar [data-sel="more"]').click();
+  await page.locator('.pa-sheet-mask:not(.pa-out) .pa-pick-item', { hasText: '复制' }).click();
   await page.locator('.pa-top .pa-savebar [data-g="undo"]').waitFor();
   assert.equal(await page.locator('.pa-shell > .pa-savebar').count(), 0, '底部没有批次栏');
   await page.locator('.pa-selbar [data-sel="none"]').click().catch(() => {});
   assert.equal(await page.locator('.pa-tabs').isVisible(), true);
-  ok('撤销、完成在页头；多选栏含「复制」，多选时占用底部导航的位置');
+  ok('撤销、完成在页头；多选胶囊的「更多」里有「复制」，多选时占用底部导航的位置');
 
   await page.evaluate(() => window.__mcdonalds.open('conn'));
   await page.locator('.pa-live [data-a="livemodel"]').click();

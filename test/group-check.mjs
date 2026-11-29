@@ -46,12 +46,13 @@ await page.locator(".pa-list .pa-group").first().locator(".pa-row").nth(1).click
 await page.click('[data-sel="more"]'); await page.waitForTimeout(200);
 await page.click(".pa-pick-item >> text=移入分组"); await page.waitForTimeout(250);
 await page.click(".pa-pick-item >> text=新建分组"); await page.waitForTimeout(300);
-await page.fill(".pa-sheet input.pa-input", "新组测试"); await page.click(".pa-sheet .pa-btn-primary"); await page.waitForTimeout(2500);
+// 2.14.0 新分组名称在底部胶囊里填
+await page.fill(".pa-inline-createpill .pa-create-in", "新组测试"); await page.click('.pa-inline-createpill [data-cp="ok"]'); await page.waitForTimeout(2500);
 check((await groups()).includes("新组测试"), "建成分组后保存仍在");
 // 缝合页：新建空白分组
 await page.evaluate(() => window.__mcdonalds.open("suture")); await page.waitForTimeout(300);
 await page.click('[data-st="newgroup"]'); await page.waitForTimeout(300);
-await page.fill(".pa-sheet input.pa-input", "空白组"); await page.click(".pa-sheet .pa-btn-primary"); await page.waitForTimeout(300);
+await page.fill(".pa-ngbar .pa-ng-in", "空白组"); await page.waitForTimeout(100); // 2.14.0 在底部胶囊里填名称，再点列表选位置
 await page.locator(".pa-dst-list .pa-ghead .pa-gname").first().click(); await page.waitForTimeout(2500);
 check((await groups()).includes("空白组"), "新建空白分组后保存仍在");
 check(await page.evaluate(() => window.__autoImportCalls === 0), "普通保存不触发导入自动迁移");

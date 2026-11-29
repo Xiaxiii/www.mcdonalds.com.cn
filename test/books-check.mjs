@@ -140,7 +140,8 @@ await page.click('.pa-wbe-row[data-uid="0"]');
 await page.waitForSelector(".pa-sheet-wbentry");
 await page.fill('.pa-sheet-wbentry [data-w=content]', "常年起雾的港口城市，码头在西边。");
 // 2.12.11 关键词占满触发下面一行，自动换行、高度跟着内容
-const trigRow = await page.$eval(".pa-wb-trig", (r) => { const a = r.querySelector("[data-w=constant]").getBoundingClientRect(), b = r.querySelector("[data-w=key]").getBoundingClientRect(), w = r.getBoundingClientRect(); return b.top > a.bottom && b.width > w.width - 4; });
+// 2.14.0 新表单：触发、顺序一行，关键词在下面占满一行
+const trigRow = await page.$eval(".pa-wb-meta-card", (r) => { const a = r.querySelector("[data-w=constant]").getBoundingClientRect(), b = r.querySelector("[data-w=key]").getBoundingClientRect(), w = r.querySelector(".pa-wb-row2").getBoundingClientRect(); return b.top > a.bottom && b.width > w.width - 4; });
 assert.ok(trigRow, "关键词在触发下面，占满一行");
 await page.fill('.pa-sheet-wbentry [data-w=key]', "雾港，港口, 码头, 一个很长很长的关键词用来看能不能全部显示出来, 另一个很长的关键词, 第三个很长的关键词");
 await page.waitForTimeout(150);

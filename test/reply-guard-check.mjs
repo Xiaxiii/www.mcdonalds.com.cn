@@ -179,6 +179,7 @@ try {
 
   const mobile = await openPage({ mobile: true });
   await dialog(mobile);
+  await mobile.waitForTimeout(400); // 2.14.0 换页有滑入动效，等它走完再量位置
   const layout = await mobile.locator('[data-page=reply] .pa-scroll').evaluate((sheet) => {
     const rect = sheet.getBoundingClientRect();
     return { width: innerWidth, left: rect.left, right: rect.right, overflow: sheet.scrollWidth > sheet.clientWidth + 2, fields: [...sheet.querySelectorAll('input:not([type=checkbox]),textarea')].map((field) => { const r = field.getBoundingClientRect(); return { left: r.left, right: r.right }; }) };

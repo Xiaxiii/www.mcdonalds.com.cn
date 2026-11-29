@@ -772,7 +772,9 @@ function mountSuture(page, app) {
       anchor.classList.add("pa-after-at");
       anchor.after(mark);
     }
-    dstList.querySelectorAll('.pa-dst-chip[data-act="top"]').forEach((c) => c.classList.toggle("on", m.at === "top"));
+    // 顶部「插入落点」状态条跟着换成新位置（和整个重画时一样）
+    const status = dstList.querySelector(".pa-dst-status");
+    if (status) status.replaceWith(el2(topChip(m, target())));
     return true;
   }
   // ---- 🔍 搜索：点放大镜在栏头下方展开输入框，边打边在「从」「到」的列表里筛出来（和预设页一样）；

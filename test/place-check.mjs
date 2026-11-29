@@ -48,7 +48,8 @@ const where = () => page.evaluate(() => document.querySelector(".pa-where").text
 const ghead = (name, root) => page.evaluate(({ name, root }) => [...document.querySelectorAll(`${root} .pa-ghead`)].findIndex((h) => h.querySelector(".pa-gname").textContent.trim().startsWith(name)), { name, root });
 const clickHead = async (name, root = ".pa-dst-list") => { const i = await ghead(name, root); await page.locator(`${root} .pa-ghead .pa-gname`).nth(i).click(); await page.waitForTimeout(250); };
 const clickCaret = async (name, root = ".pa-dst-list") => { const i = await ghead(name, root); await page.locator(`${root} .pa-ghead`).nth(i).locator(".pa-caret").click(); await page.waitForTimeout(200); };
-const fillPrompt = async (text) => { await page.fill(".pa-sheet input.pa-input", text); await page.click(".pa-sheet .pa-btn-primary"); await page.waitForTimeout(300); };
+// 2.14.0 新建分组：在底部胶囊里填名称，再点列表选位置
+const fillName = async (sel, text) => { await page.fill(sel, text); await page.waitForTimeout(150); };
 const commit = async () => { await page.click('[data-st="go"]'); await page.waitForTimeout(600); await page.click(".pa-sheet-actions .pa-btn-primary"); await page.waitForTimeout(1500); };
 
 console.log("before:", (await layout()).join(" | "));
@@ -84,9 +85,9 @@ check((await where()) === "位置：「写作指导」组内，「🖋️人物�
 await commit();
 check((await layout()).includes("[写作指导: 🖋️人物塑造、🎨开场白、🎬场景推进]"), "开场白进了写作指导组内");
 
-// 3) 缝合页「＋ 新建分组」：起名 → 点「思维链」组名 → 空分组在思维链后面，位置自动定在新组里
+// 3) 缝合页「＋ 新建分组」：在底部胶囊起名 → 点「思维链」组名 → 空分组在思维链后面，位置自动定在新组里
 await page.click('[data-st="newgroup"]'); await page.waitForTimeout(250);
-await fillPrompt("新组A");
+await fillName(".pa-ngbar .pa-ng-in", "新组A");
 await page.screenshot({ path: "test/shots/p-3-newgroup-pick.png" });
 await clickHead("思维链");
 await page.waitForTimeout(800);
@@ -118,7 +119,7 @@ check(L[L.findIndex((x) => x.startsWith("[思维链:")) + 1] === "[顶部: 🎭�
 // 手机上「新建分组」在「＋」菜单里
 await page.click('[data-tool="add"]'); await page.waitForTimeout(200);
 await page.click(".pa-pick-item >> text=新建分组"); await page.waitForTimeout(250);
-await fillPrompt("新组B");
+await fillName("[data-page=organize] .pa-createpill .pa-create-in", "新组B");
 await page.screenshot({ path: "test/shots/p-5-organize-newgroup.png" });
 await clickHead("正文规则", ".pa-list");
 await page.waitForTimeout(800);

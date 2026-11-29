@@ -21,6 +21,11 @@ try {
     window.__mcdonalds.open("conn");
   });
   await page.waitForTimeout(400);
+  // 2.14.0 导出：点站点区的铅笔，在左侧展开的胶囊里点「导出」（没勾选站点时导出全部）
+  const exportSites = async () => {
+    if (await page.locator("[data-a=sitesedit]").isVisible()) { await page.click("[data-a=sitesedit]"); await page.waitForTimeout(350); }
+    await page.click("[data-a=exportsitesnow]"); await page.waitForTimeout(250);
+  };
   const importFile = async (name, text) => {
     // 2.12.19 选文件的输入框常驻在站点区里（⋯ 菜单的「导入」和空列表的「从文件导入」都点它）
     const file = { name, mimeType: "application/json", buffer: Buffer.from(text) };
@@ -44,11 +49,9 @@ try {
   const mcdBal = (secretId, url = "https://a.example.com/v1") => page.evaluate(([sid, u]) => JSON.parse(localStorage.getItem(`mcdonalds:balance:default-user:custom\u0001${u}\u0001${sid}`) || "[]"), [secretId, url]);
 
   // 1) 别处的写法：数组、baseUrl / apiKey、api_url + keys
-  await page.click("[data-a=sitesmore]"); await page.waitForTimeout(200);
-  assert.equal(await page.locator(".pa-sheet-mask:not(.pa-out) [data-a=exportsites]").isDisabled(), true, "没有站点时导出不能点");
-  assert.equal(await page.locator(".pa-sheet-mask:not(.pa-out) [data-a=importsites]").isEnabled(), true, "没有站点时照样能导入");
-  assert.equal(await page.locator(".pa-sheet-mask:not(.pa-out) [data-a=sitesedit]").count(), 0, "没有站点时没有排序与删除");
-  await page.keyboard.press("Escape"); await page.waitForTimeout(200);
+  // 2.14.0 没有站点时不显示铅笔（导出、排序与删除都在铅笔里），空列表里照样能「从文件导入」
+  assert.equal(await page.locator("[data-a=sitesedit], [data-a=exportsitesnow]").count(), 0, "没有站点时没有导出、排序与删除");
+  assert.equal(await page.locator(".pa-plan-sites .pa-empty [data-a=importsites]").isEnabled(), true, "没有站点时照样能导入");
   await importFile("my-apis.json", JSON.stringify([
     { name: "A站", baseUrl: "https://a.example.com/v1", apiKey: "sk-aaaa1111", model: "m1", models: ["m1", "m2"], remark: "月卡" },
     { title: "B站", api_url: "https://b.example.com/v1/", keys: [{ name: "按次", key: "sk-bbbb0001" }, { name: "按量", key: "sk-bbbb0002" }] },
@@ -71,7 +74,7 @@ try {
   ok("导入别处写法的文件：预览后新增两个站点，密钥存进密钥库");
 
   // 2) 导出（含密钥）
-  await page.click("[data-a=sitesmore]"); await page.waitForTimeout(200); await page.click(".pa-sheet-mask:not(.pa-out) [data-a=exportsites]"); await page.waitForTimeout(250);
+  await exportSites();
   const [dl] = await Promise.all([page.waitForEvent("download"), page.click(".pa-pick-item >> text=含密钥")]);
   assert.match(dl.suggestedFilename(), /^api-sites-\d{8}-\d{4}\.json$/);
   const text = fs.readFileSync(await dl.path(), "utf8");
@@ -127,7 +130,7 @@ try {
   assert.deepEqual([t.url, t.model, t.models, t.keyMask, !!t.secretId], ["https://tree.example.ai/v1", "[AWS-A]Claude-opus-4-6", ["[AWS-A-S]Claude-opus-4-6", "[AWS-A]Claude-opus-4-6"], "sk-…1111", true]);
   assert.deepEqual(t.modelCats.map((c) => [c.name, c.models]), [["Claude", ["[AWS-A-S]Claude-opus-4-6", "[AWS-A]Claude-opus-4-6"]], ["常用", ["[AWS-A]Claude-opus-4-6"]]]);
   ok("别的扩展的分组格式：网址、密钥、模型（去掉站点前缀和占位）、当前模型、分类都导进来");
-  await page.click("[data-a=sitesmore]"); await page.waitForTimeout(200); await page.click(".pa-sheet-mask:not(.pa-out) [data-a=exportsites]"); await page.waitForTimeout(250);
+  await exportSites();
   const [dl2] = await Promise.all([page.waitForEvent("download"), page.click(".pa-pick-item >> text=不含密钥")]);
   const f2 = JSON.parse(fs.readFileSync(await dl2.path(), "utf8"));
   const tree = f2.sites.find((x) => x.name === "🌲");
@@ -139,7 +142,7 @@ try {
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("mcdonalds:keycopy:")) localStorage.removeItem(k); });
   await page.route("**/api/secrets/find", (r) => r.fulfill({ status: 403, body: "Forbidden" }));
   await toasts();
-  await page.click("[data-a=sitesmore]"); await page.waitForTimeout(200); await page.click(".pa-sheet-mask:not(.pa-out) [data-a=exportsites]"); await page.waitForTimeout(250);
+  await exportSites();
   const [dl3] = await Promise.all([page.waitForEvent("download"), page.click(".pa-pick-item >> text=含密钥")]);
   assert.ok(JSON.parse(fs.readFileSync(await dl3.path(), "utf8")).sites.every((x) => x.keys.every((k) => !k.key)));
   assert.match((await toasts()).join("|"), /warning:.*密钥未写入：酒馆不允许读回已保存的密钥。在酒馆 config\.yaml 中将 allowKeysExposure 改为 true/);

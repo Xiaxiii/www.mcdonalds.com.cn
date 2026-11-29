@@ -55,7 +55,7 @@ try {
   assert.equal(await page.evaluate(()=>JSON.stringify(window.SillyTavern.getContext().chatMetadata.variables)),before);
   await page.check('[data-vf=watch]');
   await page.evaluate(async()=>{const c=window.SillyTavern.getContext();await c.eventSource.emit(c.eventTypes.GENERATION_STARTED,'normal',{},false);await c.eventSource.emit(c.eventTypes.GENERATION_AFTER_COMMANDS,'normal',{},false);c.chatMetadata.variables.audit_zero=1;await c.eventSource.emit(c.eventTypes.GENERATION_ENDED);});
-  await go(page,'vars');await page.locator('[data-vf=result] details').filter({hasText:'最近一次生成前后变化'}).locator('summary').click();assert.match(await page.locator('[data-vf=result]').innerText(),/audit_zero.*变化/);await page.uncheck('[data-vf=watch]');
+  await go(page,'vars');await page.locator('[data-vf=result] details').filter({hasText:'最近一次生成前后变化'}).locator('summary').click();await page.waitForTimeout(500);/* 2.14.0 <details> 展开有动效，等内容出现 */assert.match(await page.locator('[data-vf=result]').innerText(),/audit_zero.*变化/);await page.uncheck('[data-vf=watch]');
   console.log('✓ 顺序风险、变量快照、只读状态与默认关闭的生成前后对比');
 
   await goAi(page);

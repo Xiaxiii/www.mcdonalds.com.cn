@@ -58,12 +58,12 @@ try {
 
     // 确定的建议与未识别条目可以在同一次操作中确认；预览包含实际归属与最终顺序。
     await smart(page, mobile);
-    await sheet.locator('[data-grouping-unassigned] > summary').click();
+    await sheet.locator('[data-grouping-unassigned] > summary').click(); await page.waitForTimeout(400); // 2.14.0 <details> 展开有动效
     await sheet.locator('[data-grouping-on="3"]').check();
     assert.equal(await sheet.locator('.pa-btn-primary').isDisabled(), true);
     await sheet.locator('[data-grouping-target="3"]').selectOption('group:base-group');
     assert.equal(await sheet.locator('[data-grouping-on="3"]').isChecked(), true);
-    await sheet.locator('[data-grouping-preview] > details > summary').click();
+    await sheet.locator('[data-grouping-preview] > details > summary').click(); await page.waitForTimeout(400); // 2.14.0 <details> 展开有动效
     assert.match(await sheet.locator('[data-grouping-preview-id="unknown"]').innerText(), /基础需求分区/);
     const preview = await sheet.locator('[data-grouping-preview-id]').evaluateAll(rows => rows.map(r => r.dataset.groupingPreviewId));
     await sheet.locator('.pa-btn-primary').click();
@@ -99,7 +99,7 @@ try {
   await smart(page, true);
   assert.match(await dialog(page).innerText(), /暂未识别出明确归属/);
   assert.equal(await dialog(page).locator('.pa-btn-primary').isDisabled(), true);
-  await dialog(page).locator('[data-grouping-unassigned] > summary').click();
+  await dialog(page).locator('[data-grouping-unassigned] > summary').click(); await page.waitForTimeout(400); // 2.14.0 <details> 展开有动效
   const row = dialog(page).locator('[data-grouping-row]').filter({ hasText: '普通条目unknown' });
   await row.locator('select').selectOption('group:base-group');
   assert.equal(await row.locator('input[type=checkbox]').isChecked(), true);

@@ -24,7 +24,7 @@ const names = () => page.evaluate(() => [...document.querySelectorAll(".pa-list 
 const before = await names();
 await page.locator(".pa-list .pa-row").nth(1).click();
 await page.locator(".pa-list .pa-row").nth(2).click();
-assert.match(await page.$eval(".pa-selcount", (x) => x.textContent), /已选 2 条/);
+assert.equal(await page.$eval(".pa-selpill-n", (x) => x.textContent), "2"); // 2.14.0 已选数显示在多选胶囊左边
 await page.click('[data-sel="moveto"]'); await page.waitForTimeout(200);
 const target = before[6];
 await page.locator(".pa-list .pa-row").nth(6).click(); await page.waitForTimeout(300);

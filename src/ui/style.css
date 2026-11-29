@@ -7167,3 +7167,19 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   display: none !important;
   content: none !important;
 }
+
+/* 2.14.1 回复页「匹配标签」：行里有提示、说明或出错信息时换到下一行，不再挤出屏幕 */
+#mcd-root .pa-replypage .pa-rtable .pa-rt-in:has(> .pa-rt-inline-note, > .pa-whynote:not([hidden]), > .pa-field-err:not([hidden])) {
+  flex-wrap: wrap !important;
+}
+
+/* 2.14.1 站点页头钱包与 ＋ 间距 6px：点击区左右各扩 3px，不再重叠（外观不变） */
+#mcd-root .pa-plan-sites .pa-head-idle .pa-head-ico::before {
+  inset: -6px -3px;
+}
+
+/* 2.14.1 酒馆给 <html> 加了 transform 和 perspective，而 <html> 高度为 0：面板里 fixed 定位的胶囊（多选、移动、新建、删除）
+   会以它为基准，用 bottom 定位就跑到屏幕上方外面。面板本身铺满视口，让面板做基准，位置和以视口为基准时一样。 */
+#mcd-root {
+  transform: translateZ(0);
+}

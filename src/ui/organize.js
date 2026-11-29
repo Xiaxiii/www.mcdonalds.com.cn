@@ -309,11 +309,6 @@ function mountOrganize(page) {
     const vis = visibleRows();
     const allSel = vis.length && vis.every((id) => st.selected.has(id));
     page.querySelector('[data-sel="all"]').textContent = allSel ? "全不选" : "全选";
-    // 所选全部开着时按钮为「关闭」，否则为「开启」
-    const allOn = [...st.selected].every((id) => d.order.find((o) => o.identifier === id)?.enabled !== false);
-    const tg = page.querySelector(".pa-seltoggle");
-    tg.dataset.sel = allOn ? "off" : "on";
-    tg.textContent = allOn ? "关闭" : "开启";
   }
   // 2.12.6 token 数：页签行右侧是生效条目的合计；数字陆续数出来时就地改，不重画列表。2.12.8 开关是「● 共 N tk」那个按钮
   function paintTkTotal(d) {

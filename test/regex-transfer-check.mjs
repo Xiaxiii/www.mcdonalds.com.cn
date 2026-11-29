@@ -124,14 +124,13 @@ async function boot(width, targetPreset = target) {
   await choose(page, '.pa-dst-picker .pa-namebtn', targetName);
   return page;
 }
-// 2.12.17：缝合正则在来源旁「⋯」工具菜单里；正则文件读入后点来源栏的「选择正则…」或自动打开
+// 2.14.0：来源类型选「正则」直接打开缝合正则窗口；正则文件读入后点来源栏的「选择正则」或自动打开
 async function clickRegex(page) {
   await page.waitForTimeout(150);
   if (await page.locator('.pa-sheet-mask:not(.pa-out) .pa-regex-transfer').count()) return;
   if (await page.locator('.pa-rx-src [data-st=regex]').isVisible()) return page.click('.pa-rx-src [data-st=regex]');
-  // 2.12.17 来源旁「⋯」→「缝合正则…」
-  await page.click('[data-st=srcmenu]'); await page.waitForTimeout(200);
-  await page.locator('.pa-sheet-mask:not(.pa-out) .pa-pick-item', { hasText: '缝合正则' }).click();
+  // 2.14.0 来源类型选「正则」：直接打开缝合正则窗口（来源是已选的来源预设）
+  await chooseSrcType(page, 'regex');
   await page.waitForTimeout(300);
 }
 async function openRegex(page) {
@@ -262,7 +261,8 @@ try {
     equal(nativeEvents[0].rules, (await stored(page)).extensions.regex_scripts, '原生监听读取到保存后的新规则');
     assert.equal(nativeEvents[0].sourceConnected && nativeEvents[0].sourceSame, true, '自身刷新不重画来源 DOM');
     assert.equal(nativeEvents[0].refreshName, targetName, '自身事件派发期间持有精确预设标记');
-    assert.equal(await page.locator('.pa-src-name').innerText(), sourceName + '\n▾');
+    assert.equal(await page.locator('.pa-src-name').innerText(), sourceName); // 2.14.0「▾」改为上下箭头图标
+    assert.equal(await page.locator('.pa-src-name .pa-chev-ud').count(), 1);
     assert.equal(await page.locator('[data-st=go]').isDisabled(), true, '仍未选提示词或位置');
     equal(await stored(page, sourceName), source, '刷新没有修改来源');
     await page.click('[data-g=undo]');

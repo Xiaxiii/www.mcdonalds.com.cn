@@ -92,7 +92,7 @@ await chooseSrcType(page, "preset"); await page.waitForTimeout(200);
 await choose(page, ".pa-src-name", T); await page.waitForTimeout(200);
 await choose(page, ".pa-dst-picker .pa-namebtn", "众生相-v1.9"); await page.waitForTimeout(300);
 await page.click('[data-st="srcmenu"]'); await page.waitForTimeout(200);
-await page.click(".pa-pick-item >> text=搬到新版…"); await page.waitForTimeout(500);
+await page.click(".pa-pick-item >> text=搬到新版"); // 2.14.0 菜单项去掉「…」 await page.waitForTimeout(500);
 const mig = await page.$$eval(".pa-sheet .pa-mig .pa-crow", (xs) => xs.map((x) => `${x.querySelector("input").checked ? "☑" : "☐"} ${x.textContent.replace(/\s+/g, " ").trim()}`));
 console.log(mig.join("\n"));
 assert.ok(mig.some((x) => x.startsWith("☑ 示例条目") && x.includes("缝合记录") && x.includes("「正文规则」组之后")), "有记录的条目已勾选，位置对应");

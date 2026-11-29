@@ -264,7 +264,8 @@ function updateSavebar() {
   const gUndo = (window.__paGlobalUndo || []).length > 0;
   const pending = (!!d?.history.length && !d.confirming) || gUndo;
   const saving = !err && !blocked && !!(saveJobs.has(d?.name) || d?.dirty || d?.confirming);
-  bar.hidden = !pending && !err && !blocked && !saving;
+  // 预设以外的页面不显示预设的保存状态，只在有可撤销的站点删除、或保存出错时显示
+  bar.hidden = isPresetPage() ? !pending && !err && !blocked && !saving : !gUndo && !err && !blocked;
   bar.classList.toggle("pa-save-err", !!(err || blocked));
   bar.classList.toggle("pa-saving", saving);
   const dirtyText = rootEl2.querySelector(".pa-dirty-text");

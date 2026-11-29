@@ -24,6 +24,7 @@ assert.equal(await page.locator("[data-page=health] .pa-jank-line").evaluate((x)
 assert.equal(await page.locator("[data-page=health] .pa-jank details", { hasText: "卡顿时在运行的脚本" }).evaluate((x) => x.open).catch(() => false), false, "卡顿时在运行的脚本默认折叠");
 await page.click("[data-page=health] .pa-jank-top .pa-tip");
 await page.locator("[data-page=health] .pa-jank details", { hasText: "卡顿时在运行的脚本" }).locator("summary").click().catch(() => {});
+await page.waitForTimeout(400); // 2.14.0 <details> 展开有动效
 const text = await page.locator("[data-page=health] .pa-jank").innerText();
 const loaf = await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("long-animation-frame"));
 if (loaf) {
@@ -33,6 +34,7 @@ if (loaf) {
   console.log("✓ 卡顿归到具体扩展：扩展「Fake-Heavy」");
 } else assert.match(text, /都没有在处理，原因在酒馆本身或其他扩展/, text);
 await page.locator("[data-page=health] .pa-jank summary", { hasText: "各项处理耗时" }).click();
+await page.waitForTimeout(400);
 const own = await page.locator("[data-page=health] .pa-jank details", { hasText: "各项处理耗时" }).locator(".pa-kvl").innerText();
 assert.match(own, /事件：切换聊天/);
 assert.match(own, /显示页面：预设/);

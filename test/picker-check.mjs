@@ -11,9 +11,14 @@ await page.waitForFunction(() => window.__mcdonalds?.open, null, { timeout: 1500
 await page.evaluate(() => window.__mcdonalds.open("suture"));
 await page.waitForTimeout(500);
 assert.equal(await page.$(".pa-src .pa-findrow:not([hidden]), .pa-src-q"), null, "缝合页的条目搜索框默认收起");
-const n = await page.evaluate(() => window.SillyTavern.getContext().getPresetManager().getPresetList().preset_names.length ?? 0).catch(() => 0);
+// 2.14.0 列表有 6 项以上才带搜索
+const presetCount = () => page.evaluate(() => Object.keys(window.SillyTavern.getContext().getPresetManager().getPresetList().preset_names).length);
 await page.click(".pa-src-pick .pa-namebtn"); await page.waitForSelector(".pa-npick-item");
-assert.ok(await page.$(".pa-npick-q"), `预设列表带搜索（${n} 个预设）`);
+assert.equal(await page.$(".pa-npick-q"), null, `预设少时不带搜索（${await presetCount()} 个预设）`);
+await page.keyboard.press("Escape"); await page.waitForTimeout(250);
+await page.evaluate(() => { const m = window.__mock; for (let i = 1; i <= 6; i++) { m.names.push(`备用预设${i}`); m.presets.push(structuredClone(m.presets[0])); } });
+await page.click(".pa-src-pick .pa-namebtn"); await page.waitForSelector(".pa-npick-item");
+assert.ok(await page.$(".pa-npick-q"), `预设列表带搜索（${await presetCount()} 个预设）`);
 const before = await page.$$eval(".pa-npick-item", (x) => x.length);
 const first = await page.$eval(".pa-npick-item span", (x) => x.textContent);
 await page.fill(".pa-npick-q", first);

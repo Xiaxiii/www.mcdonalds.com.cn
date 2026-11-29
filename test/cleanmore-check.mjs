@@ -184,7 +184,7 @@ await page.unroute("**/api/worldinfo/delete");
 // 本地备份
 await page.evaluate(async () => { for (let i = 0; i < 5; i++) await new Promise((res, rej) => { const rq = indexedDB.open("mcdonalds", 2); rq.onupgradeneeded = () => { const d = rq.result; if (!d.objectStoreNames.contains("backups")) d.createObjectStore("backups", { keyPath: "id", autoIncrement: true }).createIndex("preset", "preset"); if (!d.objectStoreNames.contains("assets")) d.createObjectStore("assets"); }; rq.onerror = () => rej(rq.error); rq.onsuccess = () => { const t = rq.result.transaction("backups", "readwrite"); t.objectStore("backups").add({ preset: "P1", reason: "x", time: i, data: { prompts: ["z".repeat(1000)] } }); t.oncomplete = () => { rq.result.close(); res(); }; t.onerror = () => rej(t.error); }; }); });
 await page.click('[data-kind="local"]'); await page.waitForTimeout(600);
-assert.match(await page.$eval(".pa-clean-other", (x) => x.innerText), /备份 5 份/);
+assert.match(await page.$eval(".pa-clean-other", (x) => x.innerText), /本地备份\n5 份 · /); // 2.14.0 备份统计改为「本地备份 / N 份 · 大小」
 await page.screenshot({ path: S + "m-4-local.png" });
 // 2.4.2：保留份数、立即精简、自动备份开关
 assert.ok(await page.$eval('[data-x="trim"]', (x) => x.disabled), "没超出默认 10 份时不能精简");
@@ -199,7 +199,7 @@ await page.fill('[data-bk="n"]', "3"); await page.press('[data-bk="n"]', "Tab");
 await page.click('[data-x="trim"]'); await page.waitForTimeout(200);
 assert.match(await page.$eval(".pa-sheet", (x) => x.innerText), /精简至每个预设 3 份[\s\S]*1 个预设超出，共 2 份/);
 await page.click(".pa-sheet .pa-btn-danger"); await page.waitForTimeout(800);
-assert.match(await page.$eval(".pa-clean-other", (x) => x.innerText), /备份 3 份/);
+assert.match(await page.$eval(".pa-clean-other", (x) => x.innerText), /本地备份\n3 份 · /);
 await page.screenshot({ path: S + "m-4b-local-trim.png" });
 await page.click(".pa-bk-set .pa-switch"); await page.waitForTimeout(150);
 assert.equal(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.autoBackup), false);

@@ -32,6 +32,8 @@ try {
   await page.locator('.pa-plan-sites .pa-site-mhead .pa-srow-main').click();
   const keyNames = () => page.locator('.pa-sheet .pa-key-name').evaluateAll((xs) => xs.map((x) => x.value).join(''));
   await page.locator('.pa-sheet .pa-keyrow').first().waitFor();
+  // 2.14.0 弹窗居中、变矮：先把要拖的那行滚到弹窗中间，免得被底栏盖住或贴着边缘自动滚动
+  await page.locator('.pa-sheet .pa-key-grip').nth(2).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   const top = (await page.locator('.pa-sheet .pa-keyrow').first().boundingBox()).y;
   await touchDrag(page.locator('.pa-sheet .pa-key-grip').nth(2), top + 4);
   assert.equal(await keyNames(), 'CAB', '拖过两行，不止挪一格');
@@ -45,8 +47,7 @@ try {
   ok('站点编辑窗口：密钥可触屏拖动、方向键调整顺序，保存后生效');
 
   assert.equal(await page.locator('.pa-plan-sites .pa-site-grip').count(), 0, '平时不显示把手');
-  await page.click('[data-a="sitesmore"]'); await page.waitForTimeout(200);
-  await page.click('.pa-sheet-mask:not(.pa-out) [data-a="sitesedit"]'); await page.waitForTimeout(300);
+  await page.click('[data-a="sitesedit"]'); await page.waitForTimeout(300); // 2.14.0 页头铅笔直接进入编辑
   const t0 = (await page.locator('.pa-plan-sites .pa-site').first().boundingBox()).y;
   await touchDrag(page.locator('.pa-plan-sites .pa-site-grip').nth(3), t0 + 4);
   assert.equal((await settingsNow()).sites.map((s) => s.name).join(','), '站点3,多组,站点1,站点2');
@@ -68,6 +69,7 @@ try {
   });
   await mp.locator('.pa-plan-sites .pa-site-mhead .pa-srow-main').click();
   await mp.locator('.pa-sheet .pa-keyrow').first().waitFor();
+  await mp.locator('.pa-sheet .pa-key-grip').nth(2).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   const g = await mp.locator('.pa-sheet .pa-key-grip').nth(2).boundingBox();
   const r0 = await mp.locator('.pa-sheet .pa-keyrow').first().boundingBox();
   await mp.mouse.move(g.x + g.width / 2, g.y + g.height / 2);

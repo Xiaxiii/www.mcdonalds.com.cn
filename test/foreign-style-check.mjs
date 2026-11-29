@@ -33,11 +33,15 @@ try {
 
   // 选预设的列表、选择模型的搜索框（2.13.0 搜索框原位展开盖住工具栏，先收起）
   await page.click('#mcd-root [data-page=organize] [data-tool=searchclose]'); await page.waitForTimeout(250);
+  // 2.14.0 列表有 6 项以上才显示搜索框：先多放几个预设
+  await page.evaluate(() => { const m = window.__mock; for (let i = 1; i <= 6; i++) { m.names.push(`备用预设${i}`); m.presets.push(structuredClone(m.presets[0])); } });
   await page.click('#mcd-root .pa-toolbar .pa-namebtn');
   const nq = page.locator('.pa-sheet .pa-npick-q');
   await nq.waitFor();
   const n = await look(nq);
-  assert.notEqual(n.radius, '0px'); assert.equal(n.margin, '0px');
+  // 2.14.0 下拉里的搜索栏本来就是无框直角、只有一条底线；检查外来的边框、白底、下边距都没加上
+  assert.equal(n.margin, '0px');
+  assert.deepEqual(await nq.evaluate((x) => { const s = getComputedStyle(x); return [s.borderTopWidth, s.backgroundColor === 'rgb(255, 255, 255)']; }), ['0px', false], '没有外来的边框和白底');
   // 2.5.17 列表外面几层和列表行不被刷成白底（弹窗的画要透出来）
   const bgs = await page.evaluate(() => ['.pa-npick', '.pa-npick-list', '.pa-npick-item'].map((q) => getComputedStyle(document.querySelector('.pa-sheet ' + q)).backgroundColor));
   assert.deepEqual(bgs.slice(0, 2), ['rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)'], '列表外层没有外来的底色');

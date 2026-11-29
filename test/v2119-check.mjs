@@ -83,48 +83,50 @@ try {
   assert.ok(Math.abs(sw.auto - (sw.stream ?? sw.any)) <= 1 && sw.auto <= 28, "「自动」「流式」开关同高：" + JSON.stringify(sw));
   ok("2.12.20 「自动」「流式」开关同高");
 
-  // ② 站点顶栏：钱包 32px 圆钮，三个按钮热区不重叠；⋯ → 排序与删除：「完成」钉在 ⋯ 原位，把手滑出，点站点名不弹编辑窗
+  // ② 站点顶栏：钱包 32px 圆钮，按钮热区不重叠；2.14.0 点铅笔进入编辑：铅笔原位变「完成」，把手和勾选框滑出，点站点是勾选、不弹编辑窗
   const box = (sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; }, sel);
   const wb = await box(".pa-plan-sites [data-a=balall]");
   assert.equal(wb.w, 32, "钱包平时是 32px 圆钮");
   assert.equal((await page.locator(".pa-plan-sites [data-a=balall]").innerText()).trim(), "", "平时不带文字");
-  const hits = await page.evaluate(() => [...document.querySelectorAll(".pa-plan-sites .pa-head-btns > .pa-head-ico")].map((b) => {
+  const hits = await page.evaluate(() => [...document.querySelectorAll(".pa-plan-sites .pa-head-btns .pa-head-ico")].filter((b) => b.offsetParent).map((b) => {
     const r = b.getBoundingClientRect(), c = getComputedStyle(b, "::before");
     const ins = c.inset.split(" ").map(parseFloat);
     const [t, rr, bb, l] = ins.length === 2 ? [ins[0], ins[1], ins[0], ins[1]] : ins;
     return { l: r.left + l, r: r.right - rr, h: r.height - t - bb };
   }));
-  for (let i = 1; i < hits.length; i++) assert.ok(hits[i].l >= hits[i - 1].r, "相邻热区不重叠");
+  for (let i = 1; i < hits.length; i++) assert.ok(hits[i].l >= hits[i - 1].r, "相邻热区不重叠：" + JSON.stringify(hits));
   assert.ok(hits.every((x) => x.h >= 44), "热区高 ≥ 44px：" + hits.map((x) => x.h).join(","));
-  const more0 = await box(".pa-plan-sites [data-a=sitesmore]");
-  await page.click(".pa-plan-sites [data-a=sitesmore]");
-  await page.locator(`${top} [data-a=sitesedit]`).click();
-  await page.waitForTimeout(350);
+  const more0 = await box(".pa-plan-sites [data-a=sitesedit]");
+  await page.click(".pa-plan-sites [data-a=sitesedit]");
+  await page.waitForTimeout(450);
   const done = await box(".pa-plan-sites [data-a=sitesdone]");
-  assert.ok(Math.abs(done.r - more0.r) <= 1 && Math.abs(done.h - more0.h) <= 1, `「完成」钉在 ⋯ 原位：Δx=${done.r - more0.r} Δh=${done.h - more0.h}`);
-  const slot = await page.evaluate(() => getComputedStyle(document.querySelector(".pa-plan-sites .grip-slot")).width);
-  assert.equal(slot, "28px", "把手槽滑出");
+  // 2.14.0 铅笔被展开的胶囊包住，胶囊内边距让它左移 3px
+  assert.ok(Math.abs(done.r - more0.r) <= 3 && Math.abs(done.h - more0.h) <= 1, `「完成」留在铅笔原位：Δx=${done.r - more0.r} Δh=${done.h - more0.h}`);
+  assert.ok(await page.locator(".pa-plan-sites .pa-edit-morph.open [data-a=exportsitesnow]").isVisible(), "左侧展开全选、导入、导出");
+  const slot = await page.evaluate(() => { const g = document.querySelector(".pa-plan-sites .grip-slot"); return { grip: !!g.querySelector(".pa-site-grip"), chk: !!g.querySelector(".pa-site-chk"), w: g.getBoundingClientRect().width }; });
+  assert.ok(slot.grip && slot.chk && slot.w >= 28, "把手和勾选框滑出：" + JSON.stringify(slot));
   await page.locator(".pa-plan-sites .pa-site", { hasText: "月栖" }).locator(".site-main").click();
   await page.waitForTimeout(250);
   assert.equal(await page.locator(top).count(), 0, "整理态点站点名不弹编辑窗");
+  assert.ok(await page.locator(".pa-plan-sites .pa-site.is-selected", { hasText: "月栖" }).count() === 1, "整理态点站点是勾选它");
   const dels = await page.evaluate(() => [...document.querySelectorAll(".pa-plan-sites .pa-site-del")].map((b) => Math.round(b.getBoundingClientRect().right)));
   assert.ok(dels.length === 3 && new Set(dels).size === 1, "垃圾桶竖成一条线：" + dels.join(","));
   await page.click(".pa-plan-sites [data-a=sitesdone]");
   await page.waitForTimeout(400);
   assert.equal(await page.locator(".pa-plan-sites .pa-site-grip").count(), 0, "完成后把手收回");
-  ok("站点顶栏钱包 32px、热区不重叠；整理态「完成」零跳位、把手滑出、点卡片不误开编辑");
+  ok("站点顶栏钱包 32px、热区不重叠；整理态「完成」留在铅笔原位、把手和勾选框滑出、点卡片是勾选");
 
-  // 2.12.20 ① 顶栏 [＋] 与 [钱包][⋯] 同一套圆钮：没有主题色粗边、蓝底；③「使用中」是绿色系；④ 折叠胶囊里是 SVG 箭头
-  const heads = await page.evaluate(() => [...document.querySelectorAll(".pa-plan-sites .pa-head-btns > .pa-head-ico")].map((b) => { const c = getComputedStyle(b); return { a: b.dataset.a, bg: c.backgroundColor, sh: c.boxShadow, bc: c.borderTopColor, bw: c.borderTopWidth }; }));
-  const plus = heads.find((x) => x.a === "new"), more = heads.find((x) => x.a === "sitesmore");
-  assert.ok(plus && more && plus.bg === more.bg && plus.sh === more.sh, "＋ 与 ⋯ 同底色、同阴影：" + JSON.stringify(heads));
+  // 2.12.20 ① 顶栏 [＋] 与 [钱包][铅笔] 同一套圆钮：没有主题色粗边、蓝底；③「使用中」是绿色系；④ 折叠胶囊里是 SVG 箭头
+  const heads = await page.evaluate(() => [...document.querySelectorAll(".pa-plan-sites .pa-head-btns .pa-head-ico")].map((b) => { const c = getComputedStyle(b); return { a: b.dataset.a, bg: c.backgroundColor, sh: c.boxShadow, bc: c.borderTopColor, bw: c.borderTopWidth }; }));
+  const plus = heads.find((x) => x.a === "new"), more = heads.find((x) => x.a === "sitesedit"); // 2.14.0 ⋯ 换成铅笔
+  assert.ok(plus && more && plus.bg === more.bg && plus.sh === more.sh, "＋ 与铅笔同底色、同阴影：" + JSON.stringify(heads));
   const thread = await page.evaluate(() => { const p = document.createElement("i"); p.style.color = "var(--pa-thread)"; document.getElementById("mcd-root").append(p); const c = getComputedStyle(p).color; p.remove(); return c; });
   assert.ok(!(plus.bw !== "0px" && plus.bc === thread) && !plus.sh.includes(thread), "＋ 没有 1px 主题色实线框");
   const chip = await page.evaluate(() => { const c = document.querySelector(".pa-plan-sites .pa-site-on-chip"); const cs = getComputedStyle(c); const ok = getComputedStyle(document.getElementById("mcd-root")).getPropertyValue("--pa-ok").trim(); const p = document.createElement("i"); p.style.color = ok; document.body.append(p); const okc = getComputedStyle(p).color; p.remove(); return { color: cs.color, okc, bg: cs.backgroundColor, h: c.getBoundingClientRect().height }; });
   assert.ok(chip.color === chip.okc && chip.h <= 27, "「使用中」用语义绿：" + JSON.stringify(chip));
   const pill = await page.evaluate(() => { const b = document.querySelector(".pa-plan-sites [data-a=sitefold]"); return { svg: !!b.querySelector("svg"), text: b.textContent }; });
   assert.ok(pill.svg && !/[▸▾▶]/.test(pill.text), "「N 组」胶囊用细线 SVG 箭头：" + pill.text);
-  ok("2.12.20 顶栏 ＋ 与钱包、⋯ 同款；「使用中」柔绿；折叠胶囊 SVG 箭头");
+  ok("2.12.20 顶栏 ＋ 与钱包、铅笔同款；「使用中」柔绿；折叠胶囊 SVG 箭头");
 
   // ③ 切换站点、分组：卡片节点原地复用；展开的多密钥分组保持打开；顶部卡片回响
   await page.evaluate(() => { window.__nodes = [...document.querySelectorAll(".pa-plan-sites .pa-sitecard")]; window.__liveNode = document.querySelector(".pa-live"); });
@@ -196,7 +198,7 @@ try {
   await ap.waitForTimeout(250);
   const popW = await ap.evaluate(() => [document.querySelector(".pa-sheet-mask:not(.pa-out) .pa-sheet").getBoundingClientRect().width, document.querySelector('.pa-aux-row[data-use="review"]').getBoundingClientRect().width]);
   assert.ok(Math.abs(popW[0] - popW[1]) <= 1, "下拉与模型框等宽：" + popW.join(","));
-  assert.equal(await ap.locator(`${top} .pa-auxpick-add`).count(), 1, "下拉底部有「添加渠道」");
+  assert.equal(await ap.locator(`${top} .pa-auxpick-add`).count(), 0, "2.14.0 下拉底部不再放「添加渠道」");
   await ap.locator(`${top} .pa-npick-item[data-v="c1"]`).click();
   await ap.waitForTimeout(300);
   assert.equal((await chPill("c2").innerText()).trim(), "缝合在用");

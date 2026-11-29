@@ -1184,15 +1184,24 @@ function initDelMorph(root) {
     window.addEventListener(ev, () => {
       if (holdTimer) stopHold(ev === "pointerup");
       if (sHoldT) stopSHold(ev === "pointerup");
+      // 松手后的那次点击已经吞掉；触屏长按后浏览器不一定补发点击，过一会儿也清掉，免得吞掉下一次正常点按
+      if (holdDone) setTimeout(() => { holdDone = false; }, 350);
     }, true);
   });
   root.addEventListener("click", (e) => {
     const host = e.target.closest?.(".pa-rdb-host");
-    if (!host || !host.classList.contains("pa-rdb-open")) return;
+    if (!host) return;
+    // 2.14.1 长按删完、删除模式已经收起时，松手补发的这次点击也吞掉，不再把删除模式又打开
+    if (holdDone) {
+      holdDone = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    if (!host.classList.contains("pa-rdb-open")) return;
     if (e.target.closest(".pa-rdb-drawer")) {
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (holdDone) { holdDone = false; return; }
       const c = confirmOf(host);
       if (!c || c.disabled) return toast("先点选要删除的项");
       return;

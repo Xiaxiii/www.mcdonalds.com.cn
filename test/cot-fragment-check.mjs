@@ -65,6 +65,7 @@ try {
 
   const nsfw = cards.filter({ hasText: 'NSFWcot' });
   await nsfw.locator('summary').click();
+  await page.waitForTimeout(400); // 2.14.0 <details> 展开有 300ms 动效
   assert.match(await nsfw.innerText(), /另一套思维链/);
   assert.equal(await nsfw.locator('[data-fix]').count(), 0, '不提供开启另一套思维链');
   assert.equal(await nsfw.locator('[data-cotread]').count(), 1);

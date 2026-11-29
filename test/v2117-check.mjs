@@ -39,8 +39,9 @@ try {
   await page.click("[data-page=books] [data-b=add]");
   await page.locator(`${top} .pa-pick-item`, { hasText: "新建空白世界书" }).click();
   await page.waitForTimeout(300);
-  await page.fill(`${top} input`, "新的书");
-  await page.locator(`${top} .pa-btn-primary`).click();
+  // 2.14.0 名称在底部胶囊里填
+  await page.fill(".pa-inline-createpill .pa-create-in", "新的书");
+  await page.click('.pa-inline-createpill [data-cp="ok"]');
   await page.waitForTimeout(600);
   assert.ok(await page.evaluate(async () => (await import("/test/site/scripts/world-info.js")).world_names.includes("新的书")), "进了世界书列表");
   assert.equal(await page.locator(".pa-bk-detail .pa-bk-dname").innerText(), "新的书", "新建后直接打开");
@@ -54,7 +55,9 @@ try {
   await page.click("[data-page=rx] [data-r=add]");
   await page.locator(`${top} .pa-pick-item`, { hasText: "新建正则" }).click();
   await page.waitForTimeout(300);
-  await page.locator(`${top} .pa-pick-item`, { hasText: "全局" }).click();
+  // 2.14.0 存放位置在底部胶囊里选，再点「继续」打开编辑窗
+  await page.click('.pa-inline-createpill .pa-cp-sc[data-sc="global"]');
+  await page.click('.pa-inline-createpill [data-cp="ok"]');
   await page.waitForTimeout(300);
   assert.match(await page.locator(`${top} .pa-sheet-head`).innerText(), /新建正则/);
   const form = page.locator(`${top} .pa-sheet-body`);
@@ -71,19 +74,17 @@ try {
   assert.ok(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.regex.some((r) => r.scriptName === "测试新正则（副本）")), "复制一条，名字带「副本」");
   ok("正则页「＋」新建到全局；编辑窗里复制一条");
 
-  // 条目：一步新建；编辑窗里复制、删除
+  // 条目：底部胶囊里新建；编辑窗里复制、删除
   await page.evaluate(() => window.__mcdonalds.open("organize"));
   await page.waitForTimeout(400);
   await page.click("[data-page=organize] [data-tool=add]");
   await page.locator(`${top} .pa-pick-item`, { hasText: "新建条目" }).click();
   await page.waitForTimeout(300);
-  assert.match(await page.locator(`${top} .pa-sheet-head`).innerText(), /新建条目/, "不先问名称，直接打开编辑窗");
-  await page.waitForTimeout(150);
-  // 2.12.27 触屏上不自动把光标放进名称框（不弹键盘）
-  assert.equal(await page.evaluate(() => document.activeElement?.matches("[data-f=name]")), false, "触屏不自动聚焦名称框");
-  await page.fill(`${top} [data-f=name]`, "一步新建");
-  await page.fill(`${top} [data-f=content]`, "正文");
-  await page.locator(`${top} .pa-btn-primary`).click();
+  // 2.14.0 名称在底部胶囊里填，点「确定」放到最后（也可以点列表选位置）
+  assert.equal(await page.locator("[data-page=organize] .pa-createpill").isVisible(), true, "底部出现新建胶囊");
+  assert.equal(await page.evaluate(() => document.activeElement?.matches(".pa-create-in")), false, "触屏不自动聚焦名称框");
+  await page.fill("[data-page=organize] .pa-createpill .pa-create-in", "一步新建");
+  await page.click('[data-page=organize] .pa-createpill [data-cr="ok"]');
   await page.waitForTimeout(500);
   const live = () => page.evaluate(() => window.__mock.live.prompts.map((p) => p.name));
   assert.ok((await live()).includes("一步新建"));

@@ -35,30 +35,43 @@ const confirm = async () => { await page.waitForSelector(`${top} .pa-sheet-actio
 const nextTo = (a, b) => page.evaluate(([a, b]) => { const x = document.querySelector(a).getBoundingClientRect(), y = document.querySelector(b).getBoundingClientRect(); return y.left - x.right; }, [a, b]);
 const pickRows = () => page.$$eval(`${top} .pa-dm-row`, (xs) => xs.map((x) => (x.querySelector("input").disabled ? "×" : x.querySelector("input").checked ? "✓" : "·") + x.querySelector(".pa-dm-name").textContent));
 const tick = (name) => page.locator(`${top} .pa-dm-row`, { hasText: name }).locator("input").check();
+// 2.14.0 多选删除：点一下垃圾桶抽屉里的 ✓ 只提示，按住 1.56 秒才删除，不弹确认框
+const okBox = async (pg) => { await page.waitForTimeout(450); return page.locator(`[data-page=${pg}] .pa-rdb-open .pa-rdb-ok`).boundingBox(); }; // 等抽屉滑出动画结束再量位置
+const tapOk = async (pg) => { const b = await okBox(pg); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(300); };
+const holdOk = async (pg, ms = 1750) => { const b = await okBox(pg); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(ms); await page.mouse.up(); await page.waitForTimeout(500); };
+const trash = () => page.evaluate(() => JSON.parse(localStorage.getItem("mcd_recent_deleted_v1") || "[]").map((x) => `${x.kind}:${x.name}`));
 
 // 正则：原地多选删除模式（留在列表页、底部出现全选、删除栏，不自动展开搜索）
 await page.evaluate(() => window.__mcdonalds.open("rx"));
 await page.waitForTimeout(400);
 assert.strictEqual(await page.locator(".pa-rx-row .pa-del").count(), 0, "行上不再有垃圾桶");
-assert.ok(await nextTo("[data-page=rx] [data-r=search]", "[data-page=rx] [data-r=delmany]") < 12, "垃圾桶紧挨搜索");
+assert.ok(await nextTo("[data-page=rx] [data-r=add]", "[data-page=rx] [data-r=delmany]") < 12, "垃圾桶紧挨 ＋");
 await page.screenshot({ path: S + "delete-1-rx.png" });
 await page.click("[data-page=rx] [data-r=delmany]");
 await page.waitForSelector("[data-page=rx] .pa-rx-delbar:not([hidden])");
 assert.strictEqual(await page.locator(".pa-sheet-mask:not(.pa-out)").count(), 0, "正则多选删除不再弹出底部抽屉");
 assert.ok(await page.locator("[data-page=rx] .pa-findrow").isHidden(), "进多选删除不自动展开搜索框（列表不往下跳）");
-assert.ok(await page.locator("[data-page=rx] [data-rd=confirm]").isDisabled(), "没勾时删除不能点");
+assert.ok(await page.locator("[data-page=rx] [data-rd=confirm]").isHidden(), "底栏不放删除按钮，改为长按 ✓");
+assert.match(await page.textContent("[data-page=rx] .pa-rx-delbar"), /长按右上 ✓ 删除/);
 await page.locator(".pa-rx-row", { hasText: "去掉多余空行" }).click();
-assert.strictEqual((await page.textContent("[data-page=rx] [data-rd=confirm]")).trim(), "删除 1 条");
-await page.click("[data-page=rx] [data-rd=confirm]");
-await confirm();
+assert.match(await page.textContent("[data-page=rx] .pa-rx-delbar"), /已选 1 条/);
+await tapOk("rx");
+assert.strictEqual((await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.regex.length)), 2, "只点一下 ✓ 不删除");
+assert.ok((await toasts()).some((t) => t.includes("长按勾选确认删除")), "只点一下时提示长按：" + (await toasts()).join("|"));
+await holdOk("rx", 600);
+assert.strictEqual((await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.regex.length)), 2, "没按满就松手不删除");
+await holdOk("rx");
+assert.strictEqual(await page.locator(".pa-sheet-mask:not(.pa-out)").count(), 0, "按满直接删除，不弹确认框");
 assert.deepStrictEqual(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.regex.map((r) => r.scriptName)), ["状态栏美化"]);
 assert.ok(await page.locator("[data-page=rx] .pa-rx-delbar").isHidden(), "删完自动退出多选删除模式");
+assert.ok((await toasts()).some((t) => t.includes("已删除 1 条正则（本地备份留存 7 天）")));
+assert.deepStrictEqual(await trash(), ["regex:去掉多余空行"], "删掉的正则进「最近删除」");
 console.log("✓ 正则：原地多选删除");
 
 // 世界书详情页：顶栏只留 ← 书名 + 🔍 + ＋ + ⋯；单条目 ⋯ 支持复制/删除；顶栏 ⋯ 管整本书与批量删条目
 await page.evaluate(() => window.__mcdonalds.open("books"));
 await page.waitForTimeout(400);
-assert.ok(await nextTo("[data-page=books] .pa-bk-bar [data-b=search]", "[data-page=books] .pa-bk-bar [data-b=delmany]") < 12, "列表的垃圾桶紧挨搜索");
+assert.ok(await nextTo("[data-page=books] .pa-bk-bar [data-b=add]", "[data-page=books] .pa-bk-bar [data-b=delmany]") < 12, "列表的垃圾桶紧挨 ＋");
 await page.locator('.pa-bk-row[data-book="示例世界书"] .pa-name').click();
 await page.waitForTimeout(400);
 assert.strictEqual(await page.locator(".pa-bk-dhead .pa-del, .pa-bk-dhead .pa-bk-rename").count(), 0, "详情页顶栏不再外露铅笔和垃圾桶");
@@ -94,10 +107,13 @@ await page.click("[data-page=books] .pa-bk-bar [data-b=delmany]");
 await page.waitForSelector("[data-page=books] .pa-bk-delbar:not([hidden])");
 assert.strictEqual(await page.locator(".pa-sheet-mask:not(.pa-out)").count(), 0, "世界书列表多选删除不弹底部抽屉");
 await page.click("[data-page=books] [data-bd=all]");
-assert.strictEqual((await page.textContent("[data-page=books] [data-bd=confirm]")).trim(), `删除 ${left.length} 本`);
-await page.click("[data-page=books] [data-bd=confirm]");
-await confirm();
+assert.match(await page.textContent("[data-page=books] .pa-bk-delbar"), new RegExp(`已选 ${left.length} 本`));
+await tapOk("books");
+assert.deepStrictEqual(await books(), left, "只点一下 ✓ 不删除");
+await holdOk("books");
+assert.strictEqual(await page.locator(".pa-sheet-mask:not(.pa-out)").count(), 0, "按满直接删除，不弹确认框");
 assert.deepStrictEqual(await books(), [], "勾选的书都删掉");
+assert.deepStrictEqual((await trash()).filter((x) => x.startsWith("world:")).sort(), left.map((n) => `world:${n}`).sort(), "删掉的书进「最近删除」");
 console.log("✓ 世界书：详情页双层 ⋯；列表原地多选删除");
 
 // 预设：工具栏不再外露垃圾桶，收进预设选择器（2.12.24 起为贴着按钮的浮层）
