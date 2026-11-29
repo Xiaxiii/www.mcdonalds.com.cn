@@ -856,8 +856,11 @@ function morphHtml(box, html, onEnter) {
 // 重播一次性动效（呼吸、回响）：去掉类名、强制重排再加上，ms 后去掉
 function replay(node, cls, ms = 700) {
   if (!node) return;
-  node.classList.remove(cls);
-  void node.offsetWidth;
+  // 2.14.3 只有类名还在（上一次没播完）时才需要强制排版来重新开始；不在时直接加上，动画照样从头播
+  if (node.classList.contains(cls)) {
+    node.classList.remove(cls);
+    void node.offsetWidth;
+  }
   node.classList.add(cls);
   clearTimeout(node[`_rp_${cls}`]);
   node[`_rp_${cls}`] = setTimeout(() => node.classList.remove(cls), ms);

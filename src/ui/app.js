@@ -171,7 +171,9 @@ function buildRoot() {
     const was = current;
     show(t.dataset.tab || t.dataset.m);
     // 2.12.19 主动点页签换页：内容区轻轻浮入（160ms）；首屏、状态小刷新不播
-    if (current !== was) replay(rootEl2.querySelector(`.pa-page[data-page="${PAGE_EL[current] || current}"]`), "pa-subenter", 200);
+    // 2.14.3 show() 已经播了进场动画时不再重播一次（重播要强制排版）
+    const pageEl = rootEl2.querySelector(`.pa-page[data-page="${PAGE_EL[current] || current}"]`);
+    if (current !== was && !pageEl?.classList.contains("pa-subenter")) replay(pageEl, "pa-subenter", 200);
   });
   // 2.12.27 底部导航的选中块：宽度变化时跟着重新落位（不播动画）
   if (typeof ResizeObserver === "function") {
