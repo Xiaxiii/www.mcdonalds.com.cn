@@ -5410,16 +5410,15 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button,
     animation: pa-aui-dialog-out 160ms var(--pa-ease-away) forwards !important;
   }
 }
+/* 2.14.2 进场动画只用位移、缩放、透明度，不逐帧模糊（整块内容逐帧 blur 是切页、开弹窗卡顿的主因） */
 @keyframes pa-aui-dialog-in {
   from {
     opacity: 0;
     transform: perspective(560px) rotateX(-6deg) scale(0.95);
-    filter: blur(3px);
   }
   to {
     opacity: 1;
     transform: perspective(560px) rotateX(0deg) scale(1);
-    filter: none;
   }
 }
 @keyframes pa-aui-dialog-out {
@@ -5831,12 +5830,10 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button,
   from {
     opacity: 0;
     transform: translate3d(var(--pa-sub-dx, 10px), 0, 0);
-    filter: blur(2.5px);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-    filter: none;
   }
 }
 #mcd-root .pa-page.pa-secenter {
@@ -5846,20 +5843,18 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button,
   from {
     opacity: 0;
     transform: translate3d(var(--pa-sec-dx, 14px), 0, 0);
-    filter: blur(3px);
   }
   to {
     opacity: 1;
     transform: translate3d(0, 0, 0);
-    filter: none;
   }
 }
 #mcd-root .pa-title.pa-title-swap {
   animation: pa-title-blur 200ms var(--pa-ease-out) both;
 }
 @keyframes pa-title-blur {
-  from { opacity: 0; transform: translate3d(0, 3px, 0); filter: blur(2px); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); filter: none; }
+  from { opacity: 0; transform: translate3d(0, 3px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
 /* 原生 <details>（检测范围、最近删除分类等）丝滑展开收起，不再硬切 */
@@ -5870,17 +5865,14 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button,
   height: 0;
   overflow: clip;
   opacity: 0;
-  filter: blur(2px);
   transition:
     height 300ms var(--pa-ease-soft),
     opacity 260ms var(--pa-ease-soft),
-    filter 260ms var(--pa-ease-soft),
     content-visibility 300ms var(--pa-ease-soft) allow-discrete;
 }
 #mcd-root details[open]::details-content {
   height: auto;
   opacity: 1;
-  filter: none;
 }
 
 /* 悬浮底栏胶囊与搜索框出现平滑过渡 */
@@ -5919,7 +5911,7 @@ html::-webkit-scrollbar-button, body::-webkit-scrollbar-button,
     animation: pa-mask-in 150ms ease both !important;
   }
   #mcd-root details::details-content {
-    transition-property: opacity, filter, content-visibility;
+    transition-property: opacity, content-visibility;
   }
 }
 
@@ -7182,4 +7174,14 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
    会以它为基准，用 bottom 定位就跑到屏幕上方外面。面板本身铺满视口，让面板做基准，位置和以视口为基准时一样。 */
 #mcd-root {
   transform: translateZ(0);
+}
+
+/* 2.14.2 卡顿：毛玻璃只留在看得出效果的地方
+   - 随列表滚动的卡片背后只是静止的水彩底色，模糊前后看不出区别，滚动时却每张卡每帧都要重算
+   - 居中弹窗、底部抽屉在遮罩里：遮罩带透明度动画，弹窗的毛玻璃只取得到遮罩自己的底色，看不出效果；
+     看到的磨砂来自遮罩的模糊，保留遮罩 */
+#mcd-root#mcd-root .pa-scroll :is(.pa-card, .pa-cot-sum, .pa-crow, .pa-setcard, .pa-sgroup, .pa-sum, .pa-site, .pa-rxg, .pa-aux-fn, .pa-aux-ch, .pa-var-card, .pa-cot-card, .pa-bk-panel, .pa-dst-status, .pa-plan-opts):not(.pa-delpill),
+#mcd-root#mcd-root .pa-sheet-mask:not(.pa-mask-pop) .pa-sheet {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }

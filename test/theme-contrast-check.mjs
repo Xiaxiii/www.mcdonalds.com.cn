@@ -120,7 +120,7 @@ try {
       assert.equal(colors.width, '17px'); assert.equal(colors.height, '17px');
       assert.equal(colors.shadow, 'none'); assert.equal(colors.filter, 'none'); assert.equal(colors.mask, 'none');
       assert.equal(colors.pseudo, 'none');
-      assert.equal(colors.shellBlur, 'none'); assert.match(colors.sheetBlur, /blur\(/); // 2.14.0 弹窗统一毛玻璃
+      assert.equal(colors.shellBlur, 'none'); assert.equal(colors.sheetBlur, 'none'); // 2.14.2 弹窗的磨砂来自遮罩，弹窗本身不再模糊
       const actual = await page.evaluate(actualSurfaces);
       assert.ok(actual.some(x => x.name.includes('/BUTTON/') && x.name !== ''), '真实预览包含「归入分组」分段按钮'); // 2.13.0 下拉框改成分段按钮
       assert.ok(actual.some(x => x.name.includes('/INPUT/')), '展开条目包含标题输入框');
