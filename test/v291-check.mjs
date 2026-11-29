@@ -39,6 +39,7 @@ try {
   await row.locator('.pa-check').click();
   // 2.14.0 多选胶囊：全选、移动、删除、更多（复制等收在「更多」里）
   assert.equal(await page.locator('.pa-selbar [data-sel="more"]').isVisible(), true);
+  await page.waitForTimeout(250); // 2.15.0 底部导航淡出后才让位
   assert.equal(await page.locator('.pa-tabs').isVisible(), false, '多选时底部导航让位');
   await page.locator('.pa-selbar [data-sel="more"]').click();
   await page.locator('.pa-sheet-mask:not(.pa-out) .pa-pick-item', { hasText: '复制' }).click();

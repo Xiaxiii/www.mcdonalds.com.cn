@@ -45,7 +45,9 @@ const secHead = (id, label, n, open, sub = "") => `<button type="button" class="
 const viewSeg = (views) => views.length > 1 ? `<div class="pa-seg pa-seg-s pa-kview" role="tablist" aria-label="模型显示方式">${views.map(([v, label]) => `<button type="button" data-v="${v}" role="tab">${label}</button>`).join("")}</div>` : "";
 // 排序把手：两列三行小圆点
 const ICON_GRIP = '<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><g fill="currentColor"><circle cx="6" cy="3.5" r="1.1"/><circle cx="10" cy="3.5" r="1.1"/><circle cx="6" cy="8" r="1.1"/><circle cx="10" cy="8" r="1.1"/><circle cx="6" cy="12.5" r="1.1"/><circle cx="10" cy="12.5" r="1.1"/></g></svg>';
-const CHECK_MARK = '<span class="pa-mcheck" aria-hidden="true">✓</span>';
+const CHECK_MARK = '<span class="pa-mcheck" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>';
+// 2.15.0 模型框右端的上下双箭头（RareUI 选择器的 ChevronsUpDown）：面板以当前模型为中心向上下展开
+const UPDOWN_SVG = '<svg viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>';
 // 1.4.0：模型选择框。系统下拉框在平板上又宽又长，改为带搜索的列表，高度限制在屏幕内
 // 2.5.0：一个选择框管单密钥和多密钥站点。
 // 「按模型」平铺；「按分类」自建分类在前，没分进去的按系列（Claude、Gemini…）自动分段；「按分组」（多密钥）一个分组一段。
@@ -201,7 +203,7 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
   // 2.12.30 从模型框点开时是贴着模型框的下拉（从框里长出来），其他入口仍是底部弹窗
   const anchor = recentAnchor();
   const drop = !!anchor?.matches?.(".pa-model-btn");
-  await sheet({ title: `${title}（${all.length}）`, body, noFocus: true, place: drop ? "pop" : "", anchor: drop ? anchor : null, cls: `pa-sheet-picker${drop ? " pa-pop-model" : all.length > 10 ? " pa-sheet-tall" : ""}`, actions: [], onMount: (w) => {
+  await sheet({ title: `${title}（${all.length}）`, body, noFocus: !drop, place: drop ? "pop" : "", anchor: drop ? anchor : null, cls: `pa-sheet-picker${drop ? " pa-pop-model" : all.length > 10 ? " pa-sheet-tall" : ""}`, actions: [], onMount: (w) => {
     body.querySelector(".pa-kview")?.addEventListener("click", (e) => {
       const b = e.target.closest("[data-v]");
       if (!b || b.dataset.v === mode) return;
@@ -342,11 +344,13 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
       } else picked = b.dataset.m;
       w._close(null);
     });
-    scrollToView(box.querySelector(".pa-krow.on, .pa-mpick-item.on"));
+    // 模型框下拉由 placeRare 定好了滚动位置（当前模型压在模型框上），这里不再居中
+    if (!drop) scrollToView(box.querySelector(".pa-krow.on, .pa-mpick-item.on"));
   } });
   // 2.8.8 选中后先让窗口收起（约 160 毫秒的淡出），再交给酒馆换模型：酒馆换模型要重算提示词，
   // 在手机上要占住页面一两秒，同步做时窗口停在屏幕上、点 ✕ 也没反应
-  if (picked) await sleep(180);
+  // 2.15.0 模型框下拉：等选中的那一行收回模型框（RARE_CLOSE）再换，名字落定后整张卡才重画
+  if (picked) await sleep(drop && !reduceMotion() ? RARE_CLOSE : 180);
   return picked;
 }
 // site：传了就能建分类（分类记在站点上）
@@ -400,7 +404,7 @@ function setModelBtn(b, m, key = "") {
 }
 // arrow：有模型列表可选时才显示 ▾（2.4.1 当前连接拉取到列表后才出现）
 // key：多密钥站点当前分组的名称，跟在模型名后面
-const modelBtn = (cur, attr, arrow = true, key = "") => `<button class="pa-model-btn" ${attr} title="${esc([cur, key].filter(Boolean).join(" · "))}">${cur ? modelLabel(cur) : '<span class="pa-mlabel"><span class="pa-mn">选择模型</span></span>'}${key ? `<em class="pa-chip pa-chip-cot pa-model-key">${esc(key)}</em>` : ""}${arrow ? `<i class="pa-drop-caret" aria-hidden="true">${DOWN_SVG}</i>` : ""}</button>`;
+const modelBtn = (cur, attr, arrow = true, key = "") => `<button class="pa-model-btn" ${attr}${arrow ? ' aria-haspopup="listbox" aria-expanded="false"' : ""} title="${esc([cur, key].filter(Boolean).join(" · "))}">${cur ? modelLabel(cur) : '<span class="pa-mlabel"><span class="pa-mn">选择模型</span></span>'}${key ? `<em class="pa-chip pa-chip-cot pa-model-key">${esc(key)}</em>` : ""}${arrow ? `<i class="pa-drop-caret pa-updown" aria-hidden="true">${UPDOWN_SVG}</i>` : ""}</button>`;
 // 2.3.3 推理格式记录：列表里看每个预设记住的设置，点「修改」手动改
 var REASONING_FLAGS = [["auto_parse", "自动解析"], ["add_to_prompts", "添加到提示词"], ["auto_expand", "自动展开"], ["show_hidden", "显示隐藏内容"]];
 const showBreaks = (s) => String(s ?? "").replace(/\r?\n/g, "↵");

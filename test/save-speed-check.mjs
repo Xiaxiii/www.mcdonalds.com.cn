@@ -82,6 +82,7 @@ try {
   // 不改预设的页面（世界书、连接）不显示预设的保存状态、撤销、备份
   for (const k of ['books', 'conn', 'clean']) {
     await page.evaluate((k) => window.__mcdonalds.open(k), k);
+    await page.waitForTimeout(250); // 2.15.0 保存栏收起时先淡出（160ms），不硬切
     assert.equal(await page.locator('.pa-savebar').isHidden(), true, `「${k}」页不显示预设的保存栏`);
   }
   assert.equal(await page.locator('[data-g=backups]').isHidden(), true, '清理页不显示页头备份按钮');

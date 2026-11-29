@@ -244,9 +244,11 @@ function sheet(opt) {
       // 2.12.19 贴边菜单先播 130ms 柔退（.is-closing），再卸载
       wrap.classList.add("pa-out", "is-closing");
       // 2.14.0 退场时长与 CSS 动效对齐：下拉 180ms、抽屉/中窗 210ms、菜单 150ms
-      const outMs = wrap.querySelector(".pa-pop-drop") ? 180 : wrap.querySelector(".pa-sheet-pop") ? 150 : 210;
-      setTimeout(() => wrap.remove(), outMs);
-      if (place === "pop") rollTrigger(opt.anchor, anchorText0);
+      // 2.15.0 模型下拉（placeRare）自己播收起动画，并等模型框换成新名字后再卸载
+      const rare = wrap._rareClose;
+      const outMs = rare ? rare() : wrap.querySelector(".pa-pop-drop") ? 180 : wrap.querySelector(".pa-sheet-pop") ? 150 : 210;
+      setTimeout(() => rare ? wrap._rareEnd(() => wrap.remove()) : wrap.remove(), outMs);
+      if (place === "pop" && !rare) rollTrigger(opt.anchor, anchorText0);
       document.removeEventListener("keydown", onKey, true);
       wrap.dispatchEvent(new Event("pa-closed"));
       resolve(v);
@@ -317,7 +319,7 @@ function sheet(opt) {
       }
       // 2.11.26 菜单里上下键在选项之间移动，Home / End 到头尾
       if (place === "pop" && ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
-        const f = [...wrap.querySelectorAll(".pa-pick-item, .pa-npick-item")].filter((x) => !x.disabled && x.offsetParent !== null);
+        const f = [...wrap.querySelectorAll(".pa-pick-item, .pa-npick-item, .pa-mpick-item, .pa-kname")].filter((x) => !x.disabled && x.offsetParent !== null);
         if (!f.length) return;
         e.preventDefault();
         const i = f.indexOf(document.activeElement);
@@ -363,6 +365,22 @@ function sheet(opt) {
 
     if (place === "pop") placePop(wrap, opt.anchor, opt.popWidth);
     opt.onMount?.(wrap);
+    // 2.15.0 内容多到要在框里滚的弹窗：上沿留在居中时的位置，下沿一直延伸到屏幕底部
+    if (place !== "pop") {
+      const grow = (late) => {
+        const sh = wrap.querySelector(".pa-sheet"), bd = sh?.querySelector(".pa-sheet-body");
+        if (!sh || !bd || !wrap.isConnected || wrap.classList.contains("pa-mask-grow")) return;
+        if (bd.scrollHeight <= bd.clientHeight + 4) return;
+        const h0 = sh.offsetHeight;
+        wrap.style.setProperty("--pa-grow-top", Math.max(12, Math.round(sh.offsetTop)) + "px");
+        wrap.classList.add("pa-mask-grow");
+        sh.classList.add("pa-sheet-grow");
+        // 已经画出来以后才发现要延伸：从原高度平滑长到底，不跳
+        if (late && !reduceMotion() && sh.animate) sh.animate([{ height: h0 + "px" }, { height: sh.offsetHeight + "px" }], { duration: 260, easing: EASE_OUT });
+      };
+      grow(false);
+      requestAnimationFrame(() => grow(true));
+    }
     if (place === "pop") popHighlight(wrap.querySelector(".pa-sheet"));
     if (opt.guardDirty) snap0 = snap();
     const first = wrap.querySelector("input:not([type=checkbox]):not([type=radio]), textarea");
@@ -427,7 +445,197 @@ function inlineEdit(target, value, { placeholder = "", selectAll = true, wrap = 
 // 宽度不小于选择框、内容更宽时按内容（不超过内容区）；左边和选择框对齐；盖在选择框上展开，
 // 从选择框的形状长出来（clip-path），关时缩回去。标题行和选择框说的是一回事，不显示
 var DROP_TRIGGER = ".pa-namebtn, .pa-typebtn, .pa-model-btn, .pa-raux-card, .pa-select";
+// 2.15.0 弹簧缓动（RareUI 用 motion 的 duration + bounce 弹簧）：阻尼比 = 1 − bounce，在整段时长内衰减到千分之一，
+// 采样成 CSS linear()；不支持 linear() 的浏览器（iOS 16 及更早）退回接近的贝塞尔曲线
+var springCache = {};
+function springEase(bounce) {
+  if (springCache[bounce]) return springCache[bounce];
+  let out = "cubic-bezier(0.22, 1, 0.36, 1)";
+  try {
+    if (window.CSS?.supports?.("animation-timing-function", "linear(0, 1)")) {
+      const z = 1 - bounce, w = 6.9 / z, wd = w * Math.sqrt(1 - z * z), pts = [];
+      for (let i = 0; i <= 40; i++) {
+        const t = i / 40;
+        pts.push(i === 40 ? 1 : +(1 - Math.exp(-z * w * t) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t))).toFixed(4));
+      }
+      out = `linear(${pts.join(", ")})`;
+    }
+  } catch {}
+  return springCache[bounce] = out;
+}
+// 2.15.0 模型下拉复刻 RareUI Model Picker：
+// 面板摆在当前模型那一行正好压住模型框的位置（名字对名字），放不下时整体上移，可以盖到模型框上面；
+// 打开时一个和模型框同形的窗口从框的位置张开成整个面板，底板（阴影、描边）同步从框的大小长到面板大小；
+// 选中后被选的那一行带着名字回到模型框里，其余部分收拢消失；没选就收回当前模型那一行
+var RARE_OPEN = 420, RARE_CLOSE = 360, RARE_ROW = ".pa-krow, .pa-mpick-item";
+function textLeft(node) {
+  const lab = node.querySelector?.(".pa-mlabel");
+  if (lab) return lab.getBoundingClientRect().left;
+  return node.getBoundingClientRect().left + (parseFloat(getComputedStyle(node).paddingLeft) || 0);
+}
+// 颜色字符串（rgb()/rgba()/color(srgb …)）叠在不透明底色 under（[r, g, b]）上，得到不透明的 [r, g, b]
+function opaqueOn(css, under) {
+  const m = String(css || "").match(/[\d.]+/g);
+  if (!m || m.length < 3) return under;
+  const srgb = /^color\(srgb/.test(css);
+  const n = m.map(Number);
+  const c = srgb ? n.slice(0, 3).map((v) => v * 255) : n.slice(0, 3);
+  const al = /transparent/.test(css) ? 0 : n.length > 3 ? n[3] : 1;
+  return c.map((v, i) => Math.round(v * al + under[i] * (1 - al)));
+}
+const rgbStr = (c) => `rgb(${c.join(", ")})`;
+function placeRare(wrap, box, anchor) {
+  wrap.classList.add("pa-mask-drop", "pa-mask-rare");
+  box.classList.add("pa-pop-drop", "pa-pop-plain");
+  // 面板的底色、描边、阴影都交给底板（box 自己透明），底板在模型框的样子和面板的样子之间过渡
+  const bcs = getComputedStyle(box);
+  const panel = { bg: bcs.backgroundColor, bd: bcs.borderTopColor, sh: bcs.boxShadow && bcs.boxShadow !== "none" ? bcs.boxShadow : "" };
+  box.classList.add("pa-pop-rare");
+  anchor.classList.add("pa-drop-active", "pa-rare-src");
+  if (anchor.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "true");
+  const acs = getComputedStyle(anchor);
+  box.style.setProperty("--pa-rare-fs", acs.fontSize);
+  box.style.setProperty("--pa-rare-fw", acs.fontWeight);
+  const host = (rootEl || document.body).getBoundingClientRect();
+  const a = anchor.getBoundingClientRect();
+  const R = Math.min(parseFloat(acs.borderTopLeftRadius) || 0, a.height / 2), PR = 16, edge = 8;
+  const pill = { bg: acs.backgroundColor, bd: acs.borderTopColor, sh: acs.boxShadow && acs.boxShadow !== "none" ? acs.boxShadow : "0 0 0 0 transparent" };
+  // 模型框有底色或描边时，底板一开始就是框的样子；透明的框（RareUI 原版）则底板淡入
+  const solid = !/rgba\(0, 0, 0, 0\)|transparent/.test(pill.bg) || parseFloat(acs.borderTopWidth) > 0;
+  const full = `inset(0px 0px 0px 0px round ${PR}px)`;
+  box.style.left = box.style.top = "0px";
+  box.style.bottom = "auto";
+  box.style.minWidth = "0";
+  box.style.maxWidth = "none";
+  box.style.width = "max-content";
+  const natural = box.offsetWidth;
+  const w = Math.round(Math.min(Math.max(a.width, Math.min(natural, 420), 288), host.width - edge * 2));
+  box.style.width = box.style.maxWidth = w + "px";
+  box.style.maxHeight = Math.round(host.height - edge * 2) + "px";
+  const list = box.querySelector(".pa-mpick-list");
+  const cur = box.querySelector(".pa-krow.on, .pa-mpick-item.on");
+  if (cur && list && list.scrollHeight > list.clientHeight) {
+    const lr = list.getBoundingClientRect(), cr = cur.getBoundingClientRect();
+    list.scrollTop = Math.max(0, list.scrollTop + cr.top - lr.top - (list.clientHeight - cr.height) / 2);
+  }
+  // 滚出列表可视区的行被 overflow 裁掉，对准它会落在一块空白上
+  const shown = (row) => {
+    if (!row?.isConnected) return false;
+    const r = row.getBoundingClientRect(), lr = list?.getBoundingClientRect();
+    return r.height > 0 && (!lr || r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1);
+  };
+  let h = box.offsetHeight;
+  const br = box.getBoundingClientRect();
+  let x = a.left - host.left, y = a.top - host.top;
+  if (shown(cur)) {
+    const cr = cur.getBoundingClientRect();
+    x = textLeft(anchor) - host.left - (textLeft(cur) - br.left);
+    y = a.top + a.height / 2 - host.top - (cr.top + cr.height / 2 - br.top);
+  }
+  const left = Math.round(Math.min(Math.max(x, edge), host.width - edge - w));
+  let top = Math.round(Math.min(Math.max(y, edge), host.height - edge - h));
+  box.style.left = left + "px";
+  box.style.top = top + "px";
+  box.style.maxHeight = Math.round(host.height - edge - top) + "px";
+  // 面板贴到屏幕边、没法再挪时，滚动列表补上差的那段，当前模型仍然压在模型框上
+  if (shown(cur) && list.scrollHeight > list.clientHeight) {
+    const cr = cur.getBoundingClientRect();
+    const delta = cr.top + cr.height / 2 - (a.top + a.height / 2);
+    if (Math.abs(delta) > 1) list.scrollTop += delta;
+    // 当前模型在列表头尾、滚不到位：把列表截短差的那段（列表至少留 200px，约五六行），面板跟着挪，名字尽量对上
+    const cr2 = cur.getBoundingClientRect();
+    const d = cr2.top + cr2.height / 2 - (a.top + a.height / 2);
+    const cut = Math.min(Math.abs(d), list.clientHeight - 200);
+    if (Math.abs(d) > 1 && cut > 1) {
+      list.style.maxHeight = Math.round(list.clientHeight - cut) + "px";
+      h = box.offsetHeight;
+      if (d > 0) list.scrollTop = list.scrollHeight;
+      else {
+        top = Math.round(Math.min(top + cut, host.height - edge - h));
+        box.style.top = top + "px";
+      }
+    }
+  }
+  h = box.offsetHeight;
+  // 底板：阴影和描边在它身上，不被面板的 clip-path 裁掉
+  const surf = el('<i class="pa-rare-surface" aria-hidden="true"></i>');
+  wrap.insertBefore(surf, box);
+  // 面板的玻璃底色是半透明的，叠在页面上会透出底下的按钮和字：和 RareUI 一样用不透明的底。
+  // 在同一色调上合成：先把底板默认色（配色底色 92% + 白）垫成不透明，再把面板色、模型框色叠上去
+  const dark = !!rootEl?.classList.contains("pa-dark");
+  const base = opaqueOn(getComputedStyle(surf).backgroundColor, dark ? [28, 28, 28] : [255, 255, 255]);
+  panel.bg = rgbStr(opaqueOn(panel.bg, base));
+  pill.bg = rgbStr(opaqueOn(pill.bg, base));
+  Object.assign(surf.style, { left: left + "px", top: top + "px", width: w + "px", height: h + "px", borderRadius: PR + "px", backgroundColor: panel.bg, borderColor: panel.bd });
+  if (panel.sh) surf.style.boxShadow = panel.sh;
+  const ax = a.left - host.left, ay = a.top - host.top;
+  const reduce = reduceMotion() || !box.animate;
+  if (!reduce) {
+    const ease = springEase(0.14);
+    box.animate([{ clipPath: `inset(${ay - top}px ${left + w - ax - a.width}px ${top + h - ay - a.height}px ${ax - left}px round ${R}px)` }, { clipPath: full }], { duration: RARE_OPEN, easing: ease });
+    surf.animate([{ left: ax + "px", top: ay + "px", width: a.width + "px", height: a.height + "px", borderRadius: R + "px", backgroundColor: pill.bg, borderColor: pill.bd, boxShadow: pill.sh }, { left: left + "px", top: top + "px", width: w + "px", height: h + "px", borderRadius: PR + "px", backgroundColor: panel.bg, borderColor: panel.bd, boxShadow: panel.sh || "0 0 0 0 transparent" }], { duration: RARE_OPEN, easing: ease });
+    if (!solid) surf.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 120, easing: "linear" });
+  }
+  // 搜索、换显示方式、多选让面板变高变矮：底板跟着
+  let hNow = h, wNow = w;
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => {
+    if (wrap.classList.contains("pa-out")) return;
+    const nh = box.offsetHeight, nw = box.offsetWidth;
+    if (nh === hNow && nw === wNow) return;
+    const from = { width: wNow + "px", height: hNow + "px" };
+    hNow = nh;
+    wNow = nw;
+    surf.style.width = nw + "px";
+    surf.style.height = nh + "px";
+    if (!reduceMotion()) surf.animate([from, { width: nw + "px", height: nh + "px" }], { duration: 300, easing: springEase(0.12) });
+  }) : null;
+  ro?.observe(box);
+  box.addEventListener("click", (e) => {
+    const r = e.target.closest?.("[data-m]");
+    if (r) wrap._rareTo = r.closest(RARE_ROW) || r;
+  }, true);
+  const text0 = anchor.textContent;
+  wrap._rareClose = () => {
+    ro?.disconnect();
+    if (reduceMotion() || !box.animate) return 0;
+    for (const n of [box, surf]) for (const an of n.getAnimations()) { try { an.commitStyles(); } catch {} an.cancel(); }
+    const to = [wrap._rareTo, box.querySelector(".pa-krow.on, .pa-mpick-item.on")].find(shown);
+    const b = box.getBoundingClientRect(), hh = box.offsetHeight, ww = box.offsetWidth;
+    const a2 = anchor.isConnected ? anchor.getBoundingClientRect() : a;
+    let dx = 0, dy = 0;
+    if (to) {
+      const tr = to.getBoundingClientRect();
+      dx = textLeft(anchor) - textLeft(to);
+      dy = a2.top + a2.height / 2 - (tr.top + tr.height / 2);
+    }
+    const lx = a2.left - b.left - dx, ly = a2.top - b.top - dy;
+    const ease = springEase(0.06);
+    box.animate([{ transform: "translate(0px, 0px)", clipPath: box.style.clipPath || full }, { transform: `translate(${dx}px, ${dy}px)`, clipPath: `inset(${ly}px ${ww - lx - a2.width}px ${hh - ly - a2.height}px ${lx}px round ${R}px)` }], { duration: RARE_CLOSE, easing: ease, fill: "forwards" });
+    if (!to) box.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, fill: "forwards" });
+    const ox = b.left - box.offsetLeft, oy = b.top - box.offsetTop;
+    surf.animate([{ left: surf.offsetLeft + "px", top: surf.offsetTop + "px", width: surf.offsetWidth + "px", height: surf.offsetHeight + "px", borderRadius: PR + "px", backgroundColor: panel.bg, borderColor: panel.bd, boxShadow: panel.sh || "0 0 0 0 transparent" }, { left: a2.left - ox + "px", top: a2.top - oy + "px", width: a2.width + "px", height: a2.height + "px", borderRadius: R + "px", backgroundColor: pill.bg, borderColor: pill.bd, boxShadow: pill.sh }], { duration: RARE_CLOSE, easing: ease, fill: "forwards" });
+    if (!solid || !to) surf.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, delay: 100, fill: "forwards" });
+    to?.classList.add("pa-rare-to");
+    return RARE_CLOSE;
+  };
+  // 选了新模型：收回的那一行停在模型框上，等模型框换成新名字（或整张卡重画）再拿掉，中间不露出旧名字
+  wrap._rareEnd = (remove) => {
+    const t0 = Date.now();
+    const tick = () => {
+      if (wrap._rareTo && anchor.isConnected && anchor.textContent === text0 && Date.now() - t0 < 700) return requestAnimationFrame(tick);
+      anchor.classList.remove("pa-rare-src", "pa-drop-active");
+      if (anchor.hasAttribute("aria-expanded")) anchor.setAttribute("aria-expanded", "false");
+      const r = wrap.querySelector(".pa-rare-surface")?.getBoundingClientRect();
+      remove();
+      // 框重新出现时，右端的双箭头淡入（RareUI：0 → 45%，250ms）
+      const now = anchor.isConnected ? anchor : r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest(".pa-model-btn");
+      if (!reduceMotion()) now?.querySelector(".pa-updown")?.animate?.([{ opacity: 0 }, { opacity: 0.45 }], { duration: 250, easing: "ease-out" });
+    };
+    tick();
+  };
+}
 function placeDropdown(wrap, box, anchor) {
+  if (box.classList.contains("pa-pop-model") && anchor.matches?.(".pa-model-btn")) return placeRare(wrap, box, anchor);
   wrap.classList.add("pa-mask-drop");
   box.classList.add("pa-pop-drop", "pa-pop-plain");
   anchor.classList.add("pa-drop-active");
@@ -865,6 +1073,105 @@ function replay(node, cls, ms = 700) {
   clearTimeout(node[`_rp_${cls}`]);
   node[`_rp_${cls}`] = setTimeout(() => node.classList.remove(cls), ms);
 }
+// 2.15.0 动效公共件：系统开了「减少动态效果」时一律直接切换
+const reduceMotion = () => !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+const EASE_OUT = "cubic-bezier(0.2, 0, 0, 1)", EASE_INOUT = "cubic-bezier(0.4, 0, 0.2, 1)";
+// 分组折叠 / 展开：收起时先把组内容收到 0 高再重画；展开时先重画再从 0 高展开。后面的分组被平滑推开或拉回
+// sec：被点的分组；apply：重画；find：重画后找回同一个分组
+function foldMotion(sec, opening, apply, find) {
+  const bodyOf = (s) => s?.querySelector(":scope > .pa-gbody, :scope > .pa-rx-gbody");
+  const caretOf = (s) => s?.querySelector(":scope > .pa-ghead .pa-caret svg, :scope > .pa-rx-ghead .pa-caret svg");
+  if (reduceMotion() || !sec?.isConnected || !sec.animate) return apply();
+  if (!opening) {
+    // 收起动画还没播完又点了一下：倒着播回去，停在展开，不重画
+    const f0 = sec._paFolding;
+    if (f0) {
+      f0.back = !f0.back;
+      f0.anim.reverse();
+      f0.caret?.reverse();
+      clearTimeout(f0.timer);
+      f0.timer = setTimeout(f0.finish, f0.ms + 120);
+      return;
+    }
+    const b = bodyOf(sec), h = b?.offsetHeight || 0;
+    if (!h) return apply();
+    const style0 = b.getAttribute("style");
+    b.style.overflow = "clip";
+    const ms = Math.min(260, 160 + h / 8);
+    const f = { back: false, done: false, ms };
+    sec._paFolding = f;
+    f.caret = caretOf(sec)?.animate([{ transform: "rotate(90deg)" }, { transform: "rotate(0deg)" }], { duration: ms, easing: EASE_INOUT, fill: "forwards" });
+    f.anim = b.animate([{ height: h + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: ms, easing: EASE_INOUT, fill: "forwards" });
+    f.finish = () => {
+      if (f.done) return;
+      f.done = true;
+      sec._paFolding = null;
+      clearTimeout(f.timer);
+      if (f.back) {
+        f.anim.cancel();
+        f.caret?.cancel();
+        restoreStyle(b, style0);
+        return;
+      }
+      apply();
+    };
+    f.anim.onfinish = f.finish;
+    f.timer = setTimeout(f.finish, ms + 120);
+    return;
+  }
+  apply();
+  const s2 = find?.(), b = bodyOf(s2), h = b?.offsetHeight || 0;
+  if (!h) return;
+  const ms = Math.min(300, 180 + h / 8);
+  const style0 = b.getAttribute("style");
+  b.style.overflow = "clip";
+  caretOf(s2)?.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(90deg)" }], { duration: ms, easing: EASE_OUT });
+  const a = b.animate([{ height: "0px", opacity: 0 }, { height: h + "px", opacity: 1 }], { duration: ms, easing: EASE_OUT });
+  a.onfinish = a.oncancel = () => restoreStyle(b, style0);
+}
+// 动画结束后把 style 原样放回（只删属性会改写 style 的文字）
+function restoreStyle(n, s) {
+  if (s == null) n.removeAttribute("style");
+  else n.setAttribute("style", s);
+}
+// 底部输入胶囊等浮层关闭：向下淡出后再移除
+function softRemove(n, ms = 160) {
+  if (!n?.isConnected) return;
+  if (reduceMotion() || !n.animate) return n.remove();
+  n.classList.add("pa-leaving");
+  const a = n.animate([{ opacity: 1, translate: "0 0" }, { opacity: 0, translate: "0 14px" }], { duration: ms, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" });
+  const go = () => n.remove();
+  a.onfinish = a.oncancel = go;
+  setTimeout(go, ms + 120);
+}
+// 列表重排（FLIP）：fn 改动并重画前后量一次位置，留下来的项从旧位置滑到新位置，新出现的项淡入。
+// 只处理视口附近的项；分组整体移动时，组内的行只补自己相对分组的位移，不叠加两次
+function glide(list, sel, keyOf, fn) {
+  if (reduceMotion() || !list?.isConnected) return fn();
+  const nodes = [...list.querySelectorAll(sel)];
+  if (!nodes.length || nodes.length > 240) return fn();
+  const lr = list.getBoundingClientRect(), near = (r) => r.bottom >= lr.top - 120 && r.top <= lr.bottom + 120;
+  const before = new Map();
+  for (const n of nodes) { const r = n.getBoundingClientRect(); if (near(r)) { const k = keyOf(n); if (k && !before.has(k)) before.set(k, r.top); } }
+  fn();
+  if (!list.isConnected) return;
+  const lr2 = list.getBoundingClientRect(), shift = new Map();
+  for (const n of list.querySelectorAll(sel)) {
+    const r = n.getBoundingClientRect();
+    if (r.bottom < lr2.top || r.top > lr2.bottom) continue;
+    const k = keyOf(n), old = k ? before.get(k) : void 0;
+    if (old === void 0) {
+      if (before.size) n.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 200, easing: EASE_OUT });
+      continue;
+    }
+    let dy = old - r.top;
+    const host = n.parentElement?.closest(sel);
+    if (host && shift.has(host)) dy -= shift.get(host);
+    shift.set(n, (shift.get(host) || 0) + dy);
+    if (Math.abs(dy) < 1 || Math.abs(dy) > 560) continue;
+    n.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 240, easing: EASE_OUT });
+  }
+}
 // 刚从隐藏变成显示的元素：CSS 动画本来就会从头播，加上类名即可，不必强制排版
 function replayShown(node, cls, ms = 700) {
   if (!node) return;
@@ -1102,6 +1409,8 @@ function initDelMorph(root) {
     }).finally(() => { selOpenLock = false; });
   }, true);
   const confirmOf = (btn) => {
+    // 2.15.0 下拉框（预设选择）里的垃圾桶：选中状态在下拉框自己的删除栏里
+    if (btn.matches('[data-np="delmany"]')) return btn.closest(".pa-npick")?.querySelector('[data-np="confirm"]') || null;
     const page = btn.closest(".pa-page");
     if (!page) return null;
     if (btn.matches('[data-r="delmany"]')) return page.querySelector('.pa-rx-delbar [data-rd="confirm"]');
@@ -1112,12 +1421,12 @@ function initDelMorph(root) {
     enhanceTrashBtn(btn);
     const open = btn.getAttribute("aria-pressed") === "true";
     btn.classList.toggle("pa-rdb-open", open);
-    btn.closest(".pa-toolbar, .pa-bk-bar")?.classList.toggle("pa-del-active", open);
+    btn.closest(".pa-toolbar, .pa-bk-bar, .pa-npick-top")?.classList.toggle("pa-del-active", open);
     const c = confirmOf(btn);
     btn.querySelector(".pa-rdb-ok")?.classList.toggle("is-ready", !!c && !c.disabled);
   };
   let queued = 0;
-  const scan = () => { queued = 0; root.querySelectorAll('[data-r="delmany"], [data-b="delmany"]').forEach(sync); };
+  const scan = () => { queued = 0; root.querySelectorAll('[data-r="delmany"], [data-b="delmany"], [data-np="delmany"]').forEach(sync); };
   scan();
   new MutationObserver(() => { if (!queued) queued = requestAnimationFrame(scan); })
     .observe(root, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "disabled"] });

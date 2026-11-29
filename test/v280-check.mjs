@@ -149,7 +149,7 @@ try {
   assert.ok(await page.locator('[data-page=suture] .pa-dst').isVisible());
   assert.equal(await page.locator('[data-page=suture] .pa-src').isVisible(), false);
   await page.screenshot({ path: new URL('./shots/v280-suture-switch.png', import.meta.url).pathname });
-  await page.evaluate(() => window.__mcdonalds.open('conn'));
+  await page.evaluate(() => window.__mcdonalds.open('conn')); await page.waitForTimeout(250); // 2.15.0 布局按钮淡出后才隐藏
   assert.equal(await btn.isVisible(), false, '其他页不显示布局按钮');
   await page.evaluate(() => window.__mcdonalds.open('suture'));
   assert.ok(await page.locator('[data-page=suture] .pa-swbar').isVisible(), '布局记在设置里');

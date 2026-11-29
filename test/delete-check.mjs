@@ -33,8 +33,9 @@ const dangerVisible = () => page.evaluate((top) => { const b = document.querySel
 const confirm = async () => { await page.waitForSelector(`${top} .pa-sheet-actions`); assert.ok(await dangerVisible(), "删除按钮红底可见"); await page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "删除" }).click(); await page.waitForTimeout(400); };
 
 const nextTo = (a, b) => page.evaluate(([a, b]) => { const x = document.querySelector(a).getBoundingClientRect(), y = document.querySelector(b).getBoundingClientRect(); return y.left - x.right; }, [a, b]);
-const pickRows = () => page.$$eval(`${top} .pa-dm-row`, (xs) => xs.map((x) => (x.querySelector("input").disabled ? "×" : x.querySelector("input").checked ? "✓" : "·") + x.querySelector(".pa-dm-name").textContent));
-const tick = (name) => page.locator(`${top} .pa-dm-row`, { hasText: name }).locator("input").check();
+// 2.15.0 预设选择浮层的多选删除：行本身是按钮，按下切换勾选（aria-pressed），正在用的禁用
+const pickRows = () => page.$$eval(`${top} .pa-dm-item`, (xs) => xs.map((x) => (x.disabled ? "×" : x.getAttribute("aria-pressed") === "true" ? "✓" : "·") + x.querySelector(".pa-dm-name").textContent));
+const tick = (name) => page.locator(`${top} .pa-dm-item`, { hasText: name }).click();
 // 2.14.0 多选删除：点一下垃圾桶抽屉里的 ✓ 只提示，按住 1.56 秒才删除，不弹确认框
 const okBox = async (pg) => { await page.waitForTimeout(450); return page.locator(`[data-page=${pg}] .pa-rdb-open .pa-rdb-ok`).boundingBox(); }; // 等抽屉滑出动画结束再量位置
 const tapOk = async (pg) => { const b = await okBox(pg); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await page.waitForTimeout(300); };
@@ -122,7 +123,10 @@ await page.waitForTimeout(400);
 assert.strictEqual(await page.locator("[data-page=organize] [data-tool=delpreset]").count(), 0, "条目页工具栏不再外露删预设垃圾桶");
 await page.click("[data-page=organize] .pa-picker-slot .pa-namebtn");
 await page.waitForSelector(`${top} .pa-sheet-pop`);
-await page.click(`${top} [data-np=delmode]`);
+// 2.15.0 删除预设是搜索框右边的垃圾桶图标，交互和正则一样：点开多选，勾选后长按 ✓ 删除
+assert.ok(await page.locator(`${top} .pa-npick-top .pa-npick-trash[data-np=delmany]`).isVisible(), "垃圾桶在搜索框右边");
+await page.click(`${top} [data-np=delmany]`);
+await page.waitForTimeout(350);
 const rows = await pickRows();
 assert.ok(rows.some((x) => x.startsWith("×")), "正在用的不能勾：" + rows.join());
 await tick("旧预设");
@@ -130,10 +134,15 @@ await Promise.all([page.waitForEvent("download"), page.locator(`${top} [data-np=
 assert.deepStrictEqual((await page.evaluate(() => window.__dl)).slice(-1), ["旧预设.json"]);
 await page.waitForSelector(`${top} .pa-dl-note`);
 assert.deepStrictEqual((await pickRows()).filter((x) => x.startsWith("✓")), ["✓旧预设"], "下载后勾选不变");
-await page.locator(`${top} [data-np=del]`).click();
-await page.waitForTimeout(400);
+{
+  await page.waitForTimeout(450); // 等 ✓ 滑出
+  const b = await page.locator(`${top} .pa-rdb-open .pa-rdb-ok`).boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down(); await page.waitForTimeout(1750); await page.mouse.up();
+  await page.waitForTimeout(600);
+}
 assert.deepStrictEqual(deleted, ["旧预设"], "调用酒馆删除接口");
-console.log("✓ 预设：在预设选择浮层里删除，正在用的不能删");
+assert.ok((await trash()).includes("preset:旧预设"), "删掉的预设进「最近删除」");
+console.log("✓ 预设：在预设选择浮层里删除（垃圾桶 → 勾选 → 长按 ✓），正在用的不能删");
 
 assert.deepStrictEqual(errs, []);
 console.log("删除检查通过");

@@ -49,11 +49,11 @@ await page.locator(".pa-src-list .pa-group").nth(0).locator(".pa-row").first().c
 const tg = page.locator(".pa-dst-list .pa-group").nth(3);
 await tg.locator(".pa-caret").click(); await page.waitForTimeout(150);
 await tg.locator(".pa-row").last().click(); await page.waitForTimeout(150);
-await tg.locator(".pa-caret").click(); await page.waitForTimeout(150);
+await tg.locator(".pa-caret").click(); await page.waitForTimeout(400); // 2.15.0 收起先播高度动画（≤260ms）再记状态
 await page.click('[data-st="go"]'); await page.waitForTimeout(500);
 await page.locator(".pa-sheet-mask:not(.pa-out) .pa-sheet-actions .pa-btn-primary").click(); await page.waitForTimeout(1200);
 assert.match(await fold("dst"), /\+文风设定/, "缝合后目标组展开");
-await page.locator(".pa-dst-list .pa-group").nth(3).locator(".pa-caret").click(); await page.waitForTimeout(150);
+await page.locator(".pa-dst-list .pa-group").nth(3).locator(".pa-caret").click(); await page.waitForTimeout(400);
 saved = await store();
 const dstKey = Object.keys(saved).find((k) => k.startsWith("dst:"));
 assert.ok(!(saved[dstKey] || []).some((x) => x.startsWith("文风设定")), "合上后记为合上");

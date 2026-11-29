@@ -225,12 +225,12 @@ try {
   assert.equal(await pro.locator(".pa-kmore").textContent(), "+3");
   await pro.locator(".pa-kmore").click();
   assert.deepEqual(await page.locator(".pa-krow", { hasText: "gemini-2.5-pro" }).locator(".pa-kchip").allTextContents(), ["按次", "按量", "特价", "密钥 4"], "没填名称的叫「密钥 N」");
-  await page.keyboard.press("Escape"); await page.waitForTimeout(300); // 2.12.30 起从模型框打开的是下拉，没有 ✕
+  await page.keyboard.press("Escape"); await page.waitForTimeout(450); // 2.12.30 起从模型框打开的是下拉，没有 ✕；2.15.0 收回模型框的动画 360ms
   // 多密钥站点：按模型、按分类、按分组
   await page.click("[data-a=livemodel]");
   await page.locator(".pa-kpick").waitFor();
   assert.deepEqual(await page.locator(".pa-kview button").allTextContents(), ["按模型", "按分类", "按分组"]);
-  await page.keyboard.press("Escape"); await page.waitForTimeout(300); // 2.12.30 起从模型框打开的是下拉，没有 ✕
+  await page.keyboard.press("Escape"); await page.waitForTimeout(450); // 2.12.30 起从模型框打开的是下拉，没有 ✕；2.15.0 收回模型框的动画 360ms
   ok("标签超过 2 个收成「+N」，点开全部");
 
   // 7) 编辑删到只剩一个密钥：写回站点上，和单密钥站点一样

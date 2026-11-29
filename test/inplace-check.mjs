@@ -36,7 +36,7 @@ try {
         const sec = [...document.querySelectorAll(`${list} .pa-group`)].filter((s) => !s.matches(".pa-has-at, .pa-after-at")).at(-1);
         (sec.querySelector(".pa-caret") || sec.querySelector(".pa-gname")).click();
       }, list);
-      await page.waitForTimeout(120);
+      await page.waitForTimeout(400); // 2.15.0 收起先播高度动画（≤260ms）再重画
     }
   };
   const keep = (list) => page.evaluate((list) => { window.__keep = document.querySelector(`${list} .pa-row`); }, list);
@@ -55,6 +55,7 @@ try {
     if (!(await c.count())) break;
     await c.click();
   }
+  await page.waitForTimeout(400); // 2.15.0 等展开动画播完
   const dstSteps = [
     ["组里的一条", ".pa-dst-list .pa-group .pa-row >> nth=5"],
     ["组头（放在组后）", ".pa-dst-list .pa-group >> nth=2 >> .pa-gname"],
@@ -78,6 +79,7 @@ try {
 
   // 来源：展开两组，点选几条、整组选择、再取消
   for (let k = 0; k < 2; k++) await page.locator(".pa-src-list .pa-group.pa-collapsed .pa-gname").first().click();
+  await page.waitForTimeout(400); // 2.15.0 等展开动画播完
   const srcSteps = [
     ["点选一条", ".pa-src-list .pa-group .pa-row >> nth=1 >> .pa-name"],
     ["再点选一条", ".pa-src-list .pa-group .pa-row >> nth=3 >> .pa-name"],

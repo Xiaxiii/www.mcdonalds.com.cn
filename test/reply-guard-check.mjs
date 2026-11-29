@@ -139,6 +139,7 @@ try {
     window.__mock.presets.push(structuredClone(window.__mock.presets[0]));
     window.__mcdonalds.open('cot');
   }, second);
+  await page.waitForTimeout(200); // 2.15.0 换页时上一页淡出 130ms，期间它的预设框还在，等它收起
   await choose(page, '.pa-picker-slot:visible .pa-namebtn', second);
   await dialog(page);
   await tab(page, 'rules');

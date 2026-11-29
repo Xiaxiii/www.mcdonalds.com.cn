@@ -42,13 +42,13 @@ try {
   await page.waitForTimeout(100);
   assert.deepEqual(await page.locator('.pa-ksec b').allTextContents(), ['Gemini'], '搜索时只留有结果的系列');
   assert.equal(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.modelView), 'cat');
-  await page.keyboard.press('Escape'); await page.waitForTimeout(300); // 2.12.30 起从模型框打开的是下拉，没有 ✕，按 Esc 或点外面关
+  await page.keyboard.press('Escape'); await page.waitForTimeout(450); // 2.12.30 起从模型框打开的是下拉，没有 ✕，按 Esc 或点外面关；2.15.0 收回模型框的动画 360ms
   // 2.6.8 段落的展开、收起记住最后一次：重新打开时 Gemini 仍展开
   await page.waitForTimeout(250);
   await page.click('[data-a=livemodel]');
   await page.locator('.pa-ksec').first().waitFor();
   assert.deepEqual(await page.locator('.pa-ksec').evaluateAll((x) => x.map((y) => y.getAttribute('aria-expanded'))), ['true', 'true'], '重新打开后段落保持最后一次的状态');
-  await page.keyboard.press('Escape'); await page.waitForTimeout(300); // 2.12.30 起从模型框打开的是下拉，没有 ✕，按 Esc 或点外面关
+  await page.keyboard.press('Escape'); await page.waitForTimeout(450); // 2.12.30 起从模型框打开的是下拉，没有 ✕，按 Esc 或点外面关；2.15.0 收回模型框的动画 360ms
   ok('拉取后出现 ▾，点开是全部模型');
 
   // 2.5.0 自建分类：多选 → 搜索 → 全选搜索结果 → 新建分类；加入已有分类；编辑模型；改名；删除
@@ -124,6 +124,8 @@ try {
   if (!(await page.locator('.pa-mpick-list .pa-mpick-item[data-m="claude-y"]').count())) await page.locator('.pa-mpick-list .pa-ksec', { hasText: '我的 Claude' }).click();
   await page.locator('.pa-mpick-list .pa-mpick-item[data-m="claude-y"]').click();
   await page.waitForFunction(() => window.__toasts.some((t) => /模型已切换为 claude-y/.test(t)));
+  // 2.15.0 选中的那一行收回模型框，等模型框换成新名字再拿掉面板；测试页不换名字，最多等 700ms
+  await page.waitForSelector('.pa-sheet-mask', { state: 'detached', timeout: 3000 });
   ok('自建分类：多选新建、加入、编辑、改名、删除；没分进去的按系列自动分段');
 
   // 2.5.0 测试：用选中的模型发一句「Hi」，回了就算能用；失败时第二行用最简单的话解释状态码

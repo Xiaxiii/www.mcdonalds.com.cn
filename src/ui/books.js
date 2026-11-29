@@ -344,6 +344,7 @@ function mountBooks(page) {
     st.delMode = !!on;
     st.delSel.clear();
     render();
+    replayShown(list, "pa-mode-in", 320); // 2.15.0 勾选圈弹入，不硬切
   }
   // 2.12.7 页签行右侧：正在用的书（这个角色开着的、所有角色、本聊天）里，开着的常驻条目合计。关键词触发的不算
   function paintTkBar(ci, L) {
@@ -435,8 +436,7 @@ function mountBooks(page) {
     if (fold) {
       const sec = fold.closest(".pa-bk-sec");
       const open = sec.classList.contains("pa-collapsed");
-      foldSet("books", sec.dataset.sec, open);
-      return render();
+      return foldMotion(sec, open, () => { foldSet("books", sec.dataset.sec, open); render(); }, () => list.querySelector(`.pa-bk-sec[data-sec="${CSS.escape(sec.dataset.sec)}"]`));
     }
     const r = e.target.closest(".pa-bk-row");
     if (!r) return;
@@ -524,7 +524,7 @@ function mountBooks(page) {
       const inp = pill.querySelector(".pa-create-in");
       setTimeout(() => inp?.focus(), 20);
       const finish = (val) => {
-        pill.remove();
+        softRemove(pill);
         rootEl?.classList.remove("pa-selecting");
         resolve(val);
       };

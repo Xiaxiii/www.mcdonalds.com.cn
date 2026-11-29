@@ -203,7 +203,9 @@ function mountOrganize(page) {
         for (const x of xs) downloadBlob(new Blob([JSON.stringify(readPreset(x.name), null, 4)], { type: "application/json" }), `${x.name}.json`);
         return `已让浏览器下载 ${xs.length} 个文件（${esc(xs.map((x) => `${x.name}.json`).join("、"))}），可在下载记录里确认。`;
       },
-      onDelete: deletePresetsList
+      onDelete: deletePresetsList,
+      kind: "preset",
+      snapshot: (name) => readPreset(name)
     }
   });
   const draft = () => getDraft(focusPreset());
@@ -229,6 +231,10 @@ function mountOrganize(page) {
   }
   const allFolded = (d) => d.groups.groups.length > 0 && d.groups.groups.every((g) => st.collapsed.has(g.id));
   function render() {
+    // 2.15.0 进出移动、新建模式时，列表里新出现的插槽、勾选圈弹入（只在模式变化的那次重画播，不随每次勾选重播）
+    const modeFlip = (st.mode || "") !== (st._rMode ?? "");
+    st._rMode = st.mode || "";
+    if (modeFlip) queueMicrotask(() => replayShown(list, "pa-mode-in", 320));
     let d;
     try {
       d = draft();
@@ -358,7 +364,7 @@ function mountOrganize(page) {
       }
     }
     if (done.includes(focusPreset())) setFocusPreset(currentPresetName());
-    if (done.length) toast(done.length === 1 ? `已删除预设「${done[0]}」` : `已删除 ${done.length} 个预设`, "success");
+    if (done.length) toast(done.length === 1 ? `已删除预设「${done[0]}」（本地备份留存 ${TRASH_DAYS} 天）` : `已删除 ${done.length} 个预设（本地备份留存 ${TRASH_DAYS} 天）`, "success");
     if (fail.length) toast("没删掉：" + fail.join("；"), "error");
     return true;
   }
@@ -371,45 +377,8 @@ function mountOrganize(page) {
     return d.sortByOrder([...st.selected]);
   };
   // 纸卡滑位：条目/分组排序后的轻量位移过渡（大列表或减少动态时跳过）
-  function glideList(fn) {
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return fn();
-    const nodes = [...list.querySelectorAll(".pa-row[data-id], .pa-group[data-gid]")];
-    if (!nodes.length || nodes.length > 180) return fn();
-    const before = new Map();
-    const lr = list.getBoundingClientRect();
-    for (const el2 of nodes) {
-      const r = el2.getBoundingClientRect();
-      if (r.bottom < lr.top - 120 || r.top > lr.bottom + 120) continue;
-      const k = el2.dataset.id ? `r:${el2.dataset.id}` : `g:${el2.dataset.gid}`;
-      if (!before.has(k)) before.set(k, r.top);
-    }
-    fn();
-    if (!before.size) return;
-    const moved = [];
-    for (const el2 of list.querySelectorAll(".pa-row[data-id], .pa-group[data-gid]")) {
-      const k = el2.dataset.id ? `r:${el2.dataset.id}` : `g:${el2.dataset.gid}`;
-      const oldTop = before.get(k);
-      if (oldTop === void 0) continue;
-      const dy = oldTop - el2.getBoundingClientRect().top;
-      if (Math.abs(dy) < 1 || Math.abs(dy) > 480) continue;
-      el2.style.transition = "none";
-      el2.style.transform = `translateY(${dy}px)`;
-      moved.push(el2);
-    }
-    if (!moved.length) return;
-    void list.offsetHeight;
-    for (const el2 of moved) {
-      el2.style.transition = "transform 200ms cubic-bezier(0.22, 1, 0.36, 1)";
-      el2.style.transform = "";
-    }
-    setTimeout(() => {
-      for (const el2 of moved) {
-        if (!el2.isConnected) continue;
-        el2.style.transition = "";
-        el2.style.transform = "";
-      }
-    }, 220);
-  }
+  // 2.15.0 改用公共的 glide：分组和组内的行不再叠加位移，新出现的行淡入
+  const glideList = (fn) => glide(list, ".pa-row[data-id], .pa-group[data-gid]", (n) => n.dataset.id ? `r:${n.dataset.id}` : `g:${n.dataset.gid}`, fn);
   // gid：放进哪个组；null＝放在组外（整组选中的分组保持成组）
   function doMove(where, gid, label = "移动") {
     const d = draft();
@@ -598,9 +567,8 @@ function mountOrganize(page) {
       return peek(d, rowEl.dataset.id);
     }
     if (st.mode && act === "collapse" && head) {
-      const gid = head.dataset.gid;
-      setOpen(d, gid, st.collapsed.has(gid));
-      return render();
+      const gid = head.dataset.gid, opening = st.collapsed.has(gid);
+      return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
     }
     if (st.mode) {
       const m = placeFromClick(d, e, st.mode !== "newgroup");
@@ -618,8 +586,8 @@ function mountOrganize(page) {
     if (head) {
       const gid = head.dataset.gid;
       if (act === "collapse" || !act) {
-        setOpen(d, gid, st.collapsed.has(gid));
-        return render();
+        const opening = st.collapsed.has(gid);
+        return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
       }
       if (act === "gtoggle") return applyGroupTri(gid, triNext(d, gid));
       if (act === "gmenu") return groupMenu(d, gid);
@@ -795,7 +763,7 @@ function mountOrganize(page) {
         rootEl?.classList.add("pa-selecting");
         const inp = pill.querySelector(".pa-create-in");
         setTimeout(() => inp?.focus(), 20);
-        const finish = (v) => { pill.remove(); rootEl?.classList.remove("pa-selecting"); resolve(v); };
+        const finish = (v) => { softRemove(pill); rootEl?.classList.remove("pa-selecting"); resolve(v); };
         pill.addEventListener("click", (ev) => {
           const act = ev.target.closest("[data-cp]")?.dataset.cp;
           if (act === "cancel") return finish(null);

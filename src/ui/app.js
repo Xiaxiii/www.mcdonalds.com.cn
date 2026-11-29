@@ -43,6 +43,12 @@ function injectStyle() {
 // 按实际可见高度定面板高度；网页本身没盖住状态栏、底部横条时，不再额外留安全区
 function syncViewport() {
   const r = rootEl2;
+  // 2.15.0 酒馆的视口已禁止缩放（maximum-scale=1 或 user-scalable=no）时，iOS 点输入框不会放大页面，
+  // 输入框、下拉框不必为此强行放大到 16px，字号和正文一致
+  if (r) {
+    const vp = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
+    r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(\.0*)?\b|user-scalable\s*=\s*(no|0)\b/i.test(vp));
+  }
   if (!r) return;
   const h = Math.round(window.innerHeight || document.documentElement.clientHeight || 0);
   if (h > 0) r.style.setProperty("--pa-vh", h + "px");
@@ -158,9 +164,14 @@ function buildRoot() {
   // 页签行右边给合计按钮留的宽度跟着它的实际宽度（数字位数、文字大小都会变）
   if (typeof ResizeObserver === "function") {
     const tkbar = rootEl2.querySelector(".pa-tkbar"), subnav = rootEl2.querySelector(".pa-subnav");
+    // 2.15.0 写回放到下一帧、宽度没变不写：在回调里直接改页签行会让 Safari 报「ResizeObserver loop」
+    let tkW = "", tkRaf = 0;
     const tkObs = new ResizeObserver(([e]) => {
       const w = Math.ceil(e.borderBoxSize?.[0]?.inlineSize ?? tkbar.offsetWidth);
-      if (w) subnav.style.setProperty("--pa-tkw", w + "px");
+      if (!w || w + "px" === tkW) return;
+      tkW = w + "px";
+      cancelAnimationFrame(tkRaf);
+      tkRaf = requestAnimationFrame(() => subnav.style.setProperty("--pa-tkw", tkW));
     });
     tkObs.observe(tkbar);
     cleanups.push(() => tkObs.disconnect());
@@ -323,6 +334,16 @@ function resolvePage(key, sub) {
   }
   return SECTION_OF[key] ? key : "organize";
 }
+// 2.15.0 换页时旧页面不直接消失：仍带 hidden（代码里找当前页不受影响），用类名强制显示、叠在新页面上淡出，淡完再收起
+function leavePage(el, dx) {
+  if (!el || reduceMotion() || !el.animate) return;
+  el.getAnimations?.().forEach((x) => x.id === "pa-leave" && x.cancel());
+  el.classList.add("pa-page-leaving");
+  const a = el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${Math.round(-0.6 * dx)}px)` }], { id: "pa-leave", duration: 130, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" });
+  const done = () => { el.classList.remove("pa-page-leaving"); a.cancel(); };
+  a.onfinish = done;
+  a.oncancel = () => el.classList.remove("pa-page-leaving");
+}
 function show(key, sub) {
   const k = resolvePage(key, sub);
   const sec = SECTION_OF[k];
@@ -356,6 +377,8 @@ function show(key, sub) {
       subnav.classList.add("subnav-inked");
       subnav.innerHTML = subs.map(([sk, l]) => `<button type="button" role="tab" ${attr}="${sk}" aria-selected="${sk === k}" class="${sk === k ? "on" : ""}">${l}</button>`).join("") + '<i class="subnav-ink" aria-hidden="true"></i>';
       subnav._inkPlaced = false;
+      // 2.15.0 换栏目时整排页签换成新的：淡入，不硬切
+      if (rootEl2.dataset.paShown === "1") replayShown(subnav, "pa-sub-swap", 260);
     } else {
       subnav.querySelectorAll("[role=tab]").forEach((b) => {
         const on = (b.dataset.tab || b.dataset.m) === k;
@@ -383,24 +406,28 @@ function show(key, sub) {
   rootEl2.dataset.paPageKey = k;
   const nextPage = rootEl2.querySelector(`.pa-page[data-page="${pk}"]`);
   const pageWasHidden = !!nextPage?.hidden;
+  const prevPage = prevKey ? rootEl2.querySelector(`.pa-page[data-page="${PAGE_EL[prevKey] || prevKey}"]`) : null;
   rootEl2.querySelectorAll(".pa-page").forEach((p) => {
     p.hidden = p.dataset.page !== pk;
   });
   const enter = pageWasHidden ? replayShown : replay;
-  // 2.15.0 彻底消灭硬切：同栏目子页签切换也按左右顺序轻滑柔焦进场
+  // 2.15.0 彻底消灭硬切：同栏目子页签切换也按左右顺序轻滑柔焦进场；旧页面朝反方向淡出
   if (nextPage && rootEl2.dataset.paShown === "1" && prevKey && prevKey !== k) {
+    let dx = 12;
     if (prevSec === sec && subs) {
       const subOrder = subs.map((x) => x[0]);
-      const dir = subOrder.indexOf(k) < subOrder.indexOf(prevKey) ? "-12px" : "12px";
-      nextPage.style.setProperty("--pa-sub-dx", dir);
+      dx = subOrder.indexOf(k) < subOrder.indexOf(prevKey) ? -12 : 12;
+      nextPage.style.setProperty("--pa-sub-dx", dx + "px");
       enter(nextPage, "pa-subenter", 240);
     } else if (prevSec && prevSec !== sec) {
       const order = NAV.map((x) => x[0]);
-      nextPage.style.setProperty("--pa-sec-dx", order.indexOf(sec) < order.indexOf(prevSec) ? "-14px" : "14px");
+      dx = order.indexOf(sec) < order.indexOf(prevSec) ? -14 : 14;
+      nextPage.style.setProperty("--pa-sec-dx", dx + "px");
       enter(nextPage, "pa-secenter", 280);
     } else {
       enter(nextPage, "pa-subenter", 220);
     }
+    if (prevPage && prevPage !== nextPage) leavePage(prevPage, dx);
   }
   try {
     const subLabel = SUBNAV[sec]?.find(([x]) => x === k)?.[1];

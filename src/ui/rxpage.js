@@ -329,6 +329,7 @@ function mountRegexPage(page) {
     st.delSel.clear();
     if (st.delMode) closePane();
     render();
+    replayShown(list, "pa-mode-in", 320); // 2.15.0 勾选圈弹入，不硬切
   }
   function ruleOf(kind, i) {
     if (kind === "preset") { try { return presetRegexList(getDraft(focusPreset()))[i]; } catch { return null; } }
@@ -431,7 +432,7 @@ function mountRegexPage(page) {
       rootEl?.classList.add("pa-selecting");
       const inp = pill.querySelector(".pa-create-in");
       setTimeout(() => inp?.focus(), 20);
-      const finish = (v) => { pill.remove(); rootEl?.classList.remove("pa-selecting"); resolve(v); };
+      const finish = (v) => { softRemove(pill); rootEl?.classList.remove("pa-selecting"); resolve(v); };
       pill.addEventListener("click", (ev) => {
         const sc = ev.target.closest("[data-sc]")?.dataset.sc;
         if (sc) {
@@ -494,14 +495,12 @@ function mountRegexPage(page) {
   list.addEventListener("click", (e) => {
     const a = e.target.closest("[data-r]");
     if (a?.dataset.r === "fold") {
-      const sec = a.closest(".pa-rx-sec");
-      foldSet("rx", sec.dataset.kind, sec.classList.contains("pa-collapsed"));
-      return render();
+      const sec = a.closest(".pa-rx-sec"), opening = sec.classList.contains("pa-collapsed");
+      return foldMotion(sec, opening, () => { foldSet("rx", sec.dataset.kind, opening); render(); }, () => list.querySelector(`.pa-rx-sec[data-kind="${CSS.escape(sec.dataset.kind)}"]`));
     }
     if (a?.dataset.r === "gfold") {
-      const grp = a.closest(".pa-rx-grp");
-      foldSet("rx", grp.dataset.fk, grp.classList.contains("pa-collapsed"), 400);
-      return render();
+      const grp = a.closest(".pa-rx-grp"), opening = grp.classList.contains("pa-collapsed");
+      return foldMotion(grp, opening, () => { foldSet("rx", grp.dataset.fk, opening, 400); render(); }, () => list.querySelector(`.pa-rx-grp[data-fk="${CSS.escape(grp.dataset.fk)}"]`));
     }
     if (a?.dataset.r === "allow") {
       if (a.dataset.kind === "preset") allowPresetRegex(focusPreset());

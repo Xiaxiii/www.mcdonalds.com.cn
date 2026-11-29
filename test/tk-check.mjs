@@ -121,7 +121,7 @@ const wbe = await page.evaluate(() => ({ rows: [...document.querySelectorAll(".p
 assert.strictEqual(wbe.rows.reduce((a, b) => a + b, 0), wb.on, "条目页每条的 token 数：" + wbe.rows.join());
 assert.ok(wbe.sum.endsWith(`，${wb.on} tk`), "条目页顶部写开着的条目合计：" + wbe.sum);
 await page.screenshot({ path: S + "tk-3-books.png" });
-await page.click('.pa-subnav [data-tab="rx"]');
+await page.click('.pa-subnav [data-tab="rx"]'); await page.waitForTimeout(250); // 2.15.0 token 条淡出后才隐藏
 assert.ok(await page.locator(".pa-tkbar").isHidden(), "正则页不显示");
 await page.click('.pa-subnav [data-tab="organize"]');
 await waitDone();

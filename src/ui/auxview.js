@@ -119,7 +119,7 @@ function mountAux(page) {
     const items = [{ value: "", label: "跟随主 API", sub: `${mainName()} · ${auxLiveModel() || "未选模型"}` },
       ...chs.map((c) => ({ value: c.id, label: c.name || "渠道", sub: `${c.model || "未选模型"} · ${fromOf(c)}` }))];
     const curV = chs.some((c) => c.id === cur) ? cur : "";
-    const body = el(`<div class="pa-npick pa-auxpick" style="${LIST_STYLE}">${items.length > 5 ? `<input class="pa-input pa-npick-q" style="${FIELD_STYLE}" type="text" inputmode="search" placeholder="搜索渠道或模型" autocomplete="off" autocapitalize="off" spellcheck="false">` : ""}<div class="pa-npick-list" role="listbox" style="${LIST_STYLE}"></div>
+    const body = el(`<div class="pa-npick pa-auxpick" style="${LIST_STYLE}">${items.length > 5 ? `<div class="pa-npick-top"><div class="pa-npick-qwrap"><svg class="pa-npick-qico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-npick-q" type="text" inputmode="search" placeholder="搜索渠道或模型" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" class="pa-npick-clr" aria-label="清空搜索" hidden>×</button></div></div>` : ""}<div class="pa-npick-list" role="listbox" style="${LIST_STYLE}"></div>
       </div>`);
     const list = body.querySelector(".pa-npick-list");
     const q = body.querySelector(".pa-npick-q");
@@ -136,7 +136,9 @@ function mountAux(page) {
     const row = anchor?.closest?.(".pa-aux-row");
     row?.setAttribute("aria-expanded", "true");
     await sheet({ title: u.label, body, place: "pop", anchor, popWidth: true, actions: [], onMount: (w) => {
-      q?.addEventListener("input", paint);
+      const clr = body.querySelector(".pa-npick-clr");
+      q?.addEventListener("input", () => { if (clr) clr.hidden = !q.value; paint(); });
+      clr?.addEventListener("click", () => { q.value = ""; clr.hidden = true; paint(); q.focus(); });
       body.addEventListener("click", (e) => {
         const b = e.target.closest("[data-v]");
         if (!b) return;

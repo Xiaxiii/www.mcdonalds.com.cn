@@ -42,7 +42,7 @@ console.log("✓ 思维链页");
 // 3) API：当前连接换模型（带搜索的列表），站点记录跟着改
 await page.click('.pa-tabs [data-nav="conn"]'); await page.waitForTimeout(300);
 await page.click('[data-a="livemodel"]'); await page.waitForTimeout(200);
-await page.click('.pa-mpick-item >> text=claude-sonnet'); await page.waitForTimeout(300);
+await page.click('.pa-mpick-item >> text=claude-sonnet'); await page.waitForTimeout(600); // 2.15.0 选中的那一行收回模型框（360ms）后再换模型
 const m = await page.evaluate(() => [document.getElementById("custom_model_id").value, window.SillyTavern.getContext().extensionSettings.mcdonalds.sites[0].model]);
 assert.deepEqual(m, ["claude-sonnet", "claude-sonnet"]);
 console.log("✓ 当前连接换模型");

@@ -3492,7 +3492,7 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 
 /* iOS：输入框字号小于 16px 时，点进去会放大整个页面。2.12.27 加 !important：后面更具体的输入框规则曾把它盖回 14px */
 @supports (-webkit-touch-callout: none) {
-    #mcd-root .pa-input, #mcd-root .pa-select, #mcd-root .pa-text, #mcd-root textarea, #mcd-root input:not([type=checkbox]):not([type=radio]):not([type=range]) { font-size: max(16px, var(--pa-fs-m)) !important; }
+    #mcd-root:not(.pa-nozoom) .pa-input, #mcd-root:not(.pa-nozoom) .pa-select, #mcd-root:not(.pa-nozoom) .pa-text, #mcd-root:not(.pa-nozoom) textarea, #mcd-root:not(.pa-nozoom) input:not([type=checkbox]):not([type=radio]):not([type=range]) { font-size: max(16px, var(--pa-fs-m)) !important; }
     /* 2.5.0 模型框、模型选择列表和输入框（网址、密钥）同一个字号 */
 }
 
@@ -7185,3 +7185,282 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
+
+/* 2.15.0 底部导航：手机上列表在底栏上沿就结束，底栏下面没有内容经过，毛玻璃只模糊一块静止的底色，看不出效果；
+   切页时却要逐帧重算。去掉模糊，底色不变 */
+#mcd-root#mcd-root .pa-tabs {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* ==================== 2.15.0 消灭硬切 ==================== */
+/* 1. 换页签、换栏目：旧页面叠在新页面上朝反方向淡出（130ms），新页面顺着方向滑入；旧页面仍带 hidden，只是强制显示 */
+#mcd-root .pa-page.pa-page-leaving[hidden] {
+  display: flex !important;
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* 2. 底部浮动胶囊（多选、移动、新建、删除、新建分组）：进场原有上浮，补上退场——向下淡出，比进场短 */
+@supports (transition-behavior: allow-discrete) {
+  #mcd-root#mcd-root :is(.pa-delpill, .pa-movepill, .pa-createpill, .pa-selbar, .pa-movebar, .pa-ngbar) {
+    transition-property: opacity, translate, scale, display;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+    transition-behavior: allow-discrete;
+  }
+  #mcd-root#mcd-root :is(.pa-delpill, .pa-movepill, .pa-createpill, .pa-selbar, .pa-movebar, .pa-ngbar)[hidden] {
+    opacity: 0;
+    translate: 0 14px;
+    scale: 0.96;
+  }
+  /* 3. 底栏：多选、新建时向下淡出让位，结束后淡入回来 */
+  @media (max-width: 999px) {
+    #mcd-root .pa-tabs {
+      transition: opacity 200ms cubic-bezier(0.2, 0, 0, 1), translate 200ms cubic-bezier(0.2, 0, 0, 1), display 200ms allow-discrete;
+    }
+    #mcd-root.pa-selecting .pa-tabs {
+      opacity: 0;
+      translate: 0 18px;
+      transition-duration: 140ms;
+      transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+    }
+    @starting-style {
+      #mcd-root:not(.pa-selecting) .pa-tabs { opacity: 0; translate: 0 18px; }
+    }
+  }
+}
+
+/* 4. 页面里随状态出现的小控件、结果块：出现时淡入上浮；消失时直接收起（在文档流里，不和新内容叠在一起） */
+#mcd-root :is(.pa-top > .pa-savebar, .pa-tkbar, .pa-backup-btn, .pa-sulayout, .pa-use-preset, .pa-morph-clr, .pa-aiplace,
+  .pa-rfix-quick, .pa-floor-pill, .pa-rres, .pa-rpreview, .pa-racts, .pa-rpaste, .pa-rcheck, .pa-whynote, .pa-field-err,
+  .pa-qrow, .pa-dl-note, .pa-entry-note, .pa-tip-body):not([hidden]) {
+  animation: pa-soft-in 180ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+@keyframes pa-soft-in { from { opacity: 0; translate: 0 4px; } }
+/* 5. 换栏目时页签整排重建：淡入 */
+#mcd-root .pa-subnav.pa-sub-swap [role="tab"] { animation: pa-soft-in 200ms cubic-bezier(0.2, 0, 0, 1) both; }
+/* 6. 底部输入胶囊（新建世界书、正则、移入分组）关闭时淡出 */
+#mcd-root .pa-leaving { pointer-events: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root#mcd-root :is(.pa-delpill, .pa-movepill, .pa-createpill, .pa-selbar, .pa-movebar, .pa-ngbar),
+  #mcd-root .pa-tabs { transition: none !important; }
+  #mcd-root :is(.pa-top > .pa-savebar, .pa-tkbar, .pa-backup-btn, .pa-sulayout, .pa-use-preset, .pa-morph-clr, .pa-aiplace,
+    .pa-rfix-quick, .pa-floor-pill, .pa-rres, .pa-rpreview, .pa-racts, .pa-rpaste, .pa-rcheck, .pa-whynote, .pa-field-err,
+    .pa-qrow, .pa-dl-note, .pa-entry-note, .pa-tip-body),
+  #mcd-root .pa-subnav.pa-sub-swap [role="tab"] { animation: none !important; }
+}
+
+/* 7. 进出删除、移动、新建模式：行里新出现的勾选圈、插槽、位置标记弹入 */
+#mcd-root .pa-mode-in :is(.pa-check, .pa-slot, .pa-insert-mark, .pa-bk-go, .pa-gempty) {
+  animation: pa-mode-pop 220ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+@keyframes pa-mode-pop { from { opacity: 0; scale: 0.7; } }
+/* 8. 页头控件、搜索浮层：出现淡入，消失淡出（不占正文位置，可以等淡出完再收起） */
+@supports (transition-behavior: allow-discrete) {
+  #mcd-root#mcd-root :is(.pa-morph-q, .pa-morph-clr, .pa-top > .pa-savebar, .pa-tkbar, .pa-backup-btn, .pa-sulayout) {
+    transition-property: opacity, scale, display;
+    transition-duration: 140ms;
+    transition-timing-function: cubic-bezier(0.4, 0, 1, 1);
+    transition-behavior: allow-discrete;
+  }
+  #mcd-root#mcd-root :is(.pa-morph-q, .pa-morph-clr, .pa-top > .pa-savebar, .pa-tkbar, .pa-backup-btn, .pa-sulayout)[hidden] {
+    opacity: 0;
+    scale: 0.97;
+  }
+}
+/* 9. 清理页切换「预设 / 扩展数据 / 本地备份…」：内容淡入 */
+#mcd-root :is(.pa-clean-body, .pa-clean-other):not([hidden]) { animation: pa-soft-in 200ms cubic-bezier(0.2, 0, 0, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root .pa-mode-in :is(.pa-check, .pa-slot, .pa-insert-mark, .pa-bk-go, .pa-gempty),
+  #mcd-root :is(.pa-clean-body, .pa-clean-other) { animation: none !important; }
+  #mcd-root#mcd-root :is(.pa-morph-q, .pa-morph-clr, .pa-top > .pa-savebar, .pa-tkbar, .pa-backup-btn, .pa-sulayout) { transition: none !important; }
+}
+
+/* ==================== 2.15.0 下拉框顶部：搜索胶囊 + 垃圾桶；多选删除 ==================== */
+#mcd-root#mcd-root .pa-sheet .pa-npick-top {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 8px !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-bottom: 1px solid var(--pa-line) !important;
+  background: transparent !important;
+}
+#mcd-root#mcd-root .pa-sheet .pa-npick-qwrap {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  height: 36px !important;
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding: 0 8px 0 12px !important;
+  margin: 0 !important;
+  border: 1px solid var(--pa-line) !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, var(--pa-input-bg, #fff) 82%, transparent) !important;
+  box-shadow: inset 0 1px 1px rgba(0, 0, 0, 0.03) !important;
+  transition: border-color 150ms ease-out, box-shadow 150ms ease-out;
+}
+#mcd-root#mcd-root .pa-sheet .pa-npick-qwrap:focus-within {
+  border-color: var(--pa-thread) !important;
+  box-shadow: 0 0 0 3px var(--pa-sel, rgba(122, 66, 86, 0.14)) !important;
+}
+#mcd-root#mcd-root .pa-sheet .pa-npick-qico {
+  width: 15px !important;
+  height: 15px !important;
+  flex: none;
+  fill: none;
+  stroke: var(--pa-dim);
+  stroke-width: 2 !important;
+  stroke-linecap: round;
+  opacity: 1;
+}
+#mcd-root#mcd-root .pa-sheet .pa-npick-qwrap > .pa-npick-q {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  width: auto !important;
+  height: 100% !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  color: var(--pa-text) !important;
+  font-size: var(--pa-fs-m) !important;
+}
+#mcd-root .pa-npick-clr {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--pa-card-2, rgba(120, 88, 96, 0.12));
+  color: var(--pa-dim);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--pa-fs-c);
+  line-height: 1;
+  cursor: pointer;
+}
+#mcd-root .pa-npick-top > .pa-npick-trash { flex: none; }
+/* 多选删除栏：已选数、说明、全选、下载备份 */
+#mcd-root .pa-npick-dmhead { padding: 8px 12px; border-bottom: 1px solid var(--pa-line); }
+#mcd-root .pa-dm-bar { display: flex; align-items: center; gap: 10px; }
+#mcd-root .pa-dm-count { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; font-size: var(--pa-fs-m); }
+#mcd-root .pa-dm-count > b {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--pa-warn) 14%, transparent);
+  color: var(--pa-warn);
+  font-size: var(--pa-fs-c);
+  font-variant-numeric: tabular-nums;
+}
+#mcd-root .pa-dm-count > span { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+#mcd-root .pa-dm-count small { color: var(--pa-dim); font-size: var(--pa-fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#mcd-root .pa-dm-acts { display: flex; gap: 14px; flex: none; }
+#mcd-root .pa-dm-hint { margin: 6px 0 0; font-size: var(--pa-fs-s); }
+#mcd-root#mcd-root .pa-sheet .pa-dm-item { display: flex !important; flex-direction: row !important; align-items: center !important; justify-content: flex-start !important; gap: 10px !important; text-align: left !important; }
+#mcd-root .pa-dm-item .pa-dm-t { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; }
+#mcd-root .pa-dm-item .pa-dm-t small { color: var(--pa-dim); font-size: var(--pa-fs-s); white-space: normal; }
+#mcd-root .pa-dm-item.pa-sel .pa-check { border: 0; background: var(--pa-thread) var(--pa-checkmark) center / 12px no-repeat; }
+#mcd-root .pa-dm-item[disabled] { opacity: 0.55; cursor: not-allowed; }
+#mcd-root#mcd-root .pa-sheet .pa-dm-item > .pa-check { flex: 0 0 20px !important; width: 20px !important; height: 20px !important; min-width: 0 !important; padding: 0 !important; }
+
+/* ==================== 2.15.0 内容多的弹窗：上沿不动，下沿延伸到屏幕底部 ==================== */
+#mcd-root#mcd-root .pa-sheet-mask.pa-mask-grow {
+  align-items: flex-start !important;
+  padding-top: var(--pa-grow-top, 16dvh) !important;
+  padding-bottom: calc(12px + var(--pa-sab, env(safe-area-inset-bottom))) !important;
+}
+#mcd-root#mcd-root .pa-sheet-mask.pa-mask-grow > .pa-sheet.pa-sheet-grow {
+  height: 100% !important;
+  max-height: none !important;
+  margin-top: 0 !important;
+  margin-bottom: 0 !important;
+}
+
+
+/* ==================== 2.15.0 模型下拉：复刻 RareUI Model Picker ==================== */
+/* 模型框是胶囊，右端上下双箭头（45% 不透明度）；打开时由面板从框里张开接替，框本身隐去，收起后再出现 */
+#mcd-root#mcd-root .pa-model-btn { border-radius: 999px; padding-left: 14px; padding-right: 12px; font-weight: 500; transition: background-color 150ms ease-out, border-color 150ms ease-out, box-shadow 150ms ease-out; }
+#mcd-root .pa-model-btn > .pa-updown { opacity: .45; color: var(--pa-text); }
+#mcd-root .pa-model-btn > .pa-updown > svg { width: 14px; height: 14px; stroke-width: 2; }
+@media (hover: hover) { #mcd-root#mcd-root .pa-model-btn:hover { background-color: color-mix(in srgb, var(--pa-text) 5%, var(--pa-input-bg)); } }
+#mcd-root .pa-model-btn:focus-visible { outline: none; box-shadow: 0 0 0 2px color-mix(in srgb, var(--pa-text) 16%, transparent); }
+#mcd-root#mcd-root .pa-model-btn.pa-rare-src { opacity: 0 !important; transition: none !important; }
+
+/* 不压暗、不模糊页面；收起动画由脚本播，外罩不淡出 */
+#mcd-root#mcd-root .pa-sheet-mask.pa-mask-rare,
+#mcd-root#mcd-root .pa-sheet-mask.pa-mask-rare.pa-out {
+  background: transparent !important; -webkit-backdrop-filter: none !important; backdrop-filter: none !important;
+  animation: none !important; transition: none !important; opacity: 1 !important;
+}
+/* 底板：阴影和描边，跟着面板从模型框的大小长出来 */
+#mcd-root .pa-rare-surface {
+  position: absolute; z-index: 0; display: block; box-sizing: border-box; pointer-events: none;
+  background: color-mix(in srgb, var(--pa-tint) 92%, #fff); border: 1px solid var(--pa-line);
+  box-shadow: 0 12px 40px -12px rgba(0, 0, 0, .25);
+}
+#mcd-root.pa-dark .pa-rare-surface { box-shadow: 0 12px 40px -12px rgba(0, 0, 0, .7); }
+#mcd-root#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-drop.pa-pop-rare,
+#mcd-root#mcd-root .pa-sheet-mask.is-closing .pa-sheet.pa-sheet-pop.pa-pop-drop.pa-pop-rare,
+#mcd-root#mcd-root .pa-sheet-mask.pa-out .pa-sheet.pa-sheet-pop.pa-pop-rare {
+  animation: none !important; transition: none !important; transform: none; opacity: 1;
+  box-shadow: none !important; border-radius: 16px !important; z-index: 1; display: flex; flex-direction: column;
+}
+#mcd-root#mcd-root .pa-sheet-mask.pa-out .pa-sheet.pa-pop-rare { pointer-events: none; }
+#mcd-root#mcd-root .pa-pop-rare > .pa-sheet-body { padding: 0 !important; }
+#mcd-root#mcd-root .pa-pop-rare .pa-mpick { gap: 0 !important; display: flex; flex-direction: column; min-height: 0; }
+#mcd-root#mcd-root .pa-pop-rare .pa-kview { margin: 8px 8px 2px; }
+/* 搜索：一行无框输入，下面一条细线 */
+#mcd-root#mcd-root .pa-pop-rare .pa-mfind { height: 40px; flex: none; padding: 0 8px 0 14px; gap: 8px; border-bottom: 1px solid color-mix(in srgb, var(--pa-text) 8%, transparent); }
+#mcd-root#mcd-root .pa-pop-rare .pa-mfind-box { height: 100%; padding: 0; gap: 8px; border: 0; border-radius: 0; background: transparent; }
+#mcd-root#mcd-root .pa-pop-rare .pa-mfind-ico { stroke: color-mix(in srgb, var(--pa-text) 40%, transparent); }
+#mcd-root#mcd-root .pa-pop-rare .pa-mfind-in::placeholder { color: color-mix(in srgb, var(--pa-text) 35%, transparent); }
+#mcd-root#mcd-root .pa-pop-rare .pa-mseltools { padding: 8px 10px; border-bottom: 1px solid color-mix(in srgb, var(--pa-text) 8%, transparent); }
+#mcd-root#mcd-root .pa-pop-rare .pa-mcur-miss { margin: 8px 14px 0; }
+/* 列表：6px 内边距，行高 36、圆角 10，字号字重与模型框一致，收回时名字与框里的重合 */
+#mcd-root#mcd-root .pa-pop-rare .pa-mpick-list { padding: 6px !important; scrollbar-width: none; }
+#mcd-root#mcd-root .pa-pop-rare .pa-mpick-list::-webkit-scrollbar { display: none; }
+#mcd-root#mcd-root .pa-pop-rare :is(.pa-mpick-item, .pa-kname) {
+  min-height: 36px; padding: 6px 10px; margin: 0; border: 0 !important; border-radius: 10px; box-shadow: none !important;
+  font-size: var(--pa-rare-fs, inherit); font-weight: var(--pa-rare-fw, 500);
+  color: color-mix(in srgb, var(--pa-text) 65%, transparent); transition: color 150ms ease-out;
+}
+#mcd-root#mcd-root .pa-pop-rare :is(.pa-mpick-item, .pa-kname):is(.on, [aria-current="true"], :focus-visible),
+#mcd-root#mcd-root .pa-pop-rare .pa-krow.on .pa-kname { color: color-mix(in srgb, var(--pa-text) 90%, transparent); }
+@media (hover: hover) { #mcd-root#mcd-root .pa-pop-rare :is(.pa-mpick-item, .pa-kname):hover { color: color-mix(in srgb, var(--pa-text) 90%, transparent); } }
+#mcd-root#mcd-root .pa-pop-rare :is(.pa-mpick-item, .pa-kname) .pa-mrow { width: 100%; gap: 10px; }
+#mcd-root#mcd-root .pa-pop-rare :is(.pa-mpick-item, .pa-kname) .pa-mlabel { flex: 1 1 auto; min-width: 0; }
+#mcd-root#mcd-root .pa-pop-rare .pa-mcheck { display: inline-flex; margin-left: auto; color: var(--pa-text); opacity: .6; transition: opacity 150ms ease-out; }
+#mcd-root .pa-mcheck > svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+#mcd-root#mcd-root .pa-pop-rare .pa-pop-hl { border-radius: 10px !important; background: color-mix(in srgb, var(--pa-text) 6%, transparent) !important; }
+/* 分段标题：像 RareUI 的厂商小标题，淡色小字，不占视觉 */
+#mcd-root#mcd-root .pa-pop-rare .pa-ksec { min-height: 28px; padding: 8px 10px 4px; background: none !important; border: 0 !important; box-shadow: none !important; font-size: var(--pa-fs-s); color: color-mix(in srgb, var(--pa-text) 45%, transparent); }
+#mcd-root#mcd-root .pa-pop-rare .pa-ksec b { font-weight: 500; }
+/* 收起：勾和高亮先淡出，只剩名字回到框里 */
+#mcd-root#mcd-root .pa-sheet-mask.is-closing .pa-pop-rare :is(.pa-mcheck, .pa-pop-hl, .pa-kchip, .pa-kmore) { opacity: 0 !important; transition: opacity 150ms ease-out !important; }
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root#mcd-root .pa-pop-rare :is(.pa-mpick-item, .pa-kname, .pa-mcheck) { transition: none; }
+}
+/* 面板本身透明：底色、描边、阴影都在底板上 */
+#mcd-root#mcd-root .pa-sheet.pa-sheet-pop.pa-pop-rare { background: transparent !important; background-image: none !important; border-color: transparent !important; }
+#mcd-root#mcd-root .pa-sheet.pa-pop-rare::before { display: none; }
+/* 当前模型、正在收回模型框的那一行：字色和模型框里一样 */
+#mcd-root#mcd-root .pa-pop-rare :is(.pa-mpick-item, .pa-kname):is(.on, [aria-current="true"], .pa-rare-to),
+#mcd-root#mcd-root .pa-pop-rare .pa-krow:is(.on, .pa-rare-to) .pa-kname { color: var(--pa-text); }

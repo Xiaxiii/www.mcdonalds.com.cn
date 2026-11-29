@@ -478,8 +478,8 @@ function mountSuture(page, app) {
         }
         return paintPicked();
       }
-      toggleOpen(d, st.srcFoldKey, gid);
-      return renderSrc();
+      const sec = e.target.closest(".pa-group"), opening = !!sec?.classList.contains("pa-collapsed");
+      return foldMotion(sec, opening, () => { toggleOpen(d, st.srcFoldKey, gid); renderSrc(); }, () => srcList.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
     }
     const row = e.target.closest(".pa-row");
     if (!row) return;
@@ -708,9 +708,8 @@ function mountSuture(page, app) {
     }
     const head = e.target.closest(".pa-ghead");
     if (head && act === "collapse") {
-      const gid = head.dataset.gid;
-      toggleOpen(d, st.dstFoldKey, gid);
-      return renderDst();
+      const gid = head.dataset.gid, sec = head.closest(".pa-group"), opening = !!sec?.classList.contains("pa-collapsed");
+      return foldMotion(sec, opening, () => { toggleOpen(d, st.dstFoldKey, gid); renderDst(); }, () => dstList.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
     }
     const m = placeFromClick(d, e, !st.newName);
     if (!m) return;

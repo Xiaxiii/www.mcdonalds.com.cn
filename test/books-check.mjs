@@ -64,10 +64,10 @@ assert.match(t, /林遥的世界[\s\S]*角色卡自带/, "识别出角色卡自�
 assert.ok(await page.$eval('.pa-bk-row[data-book="林遥的世界"] [data-b=toggle]', (x) => x.checked), "角色卡世界书默认开着");
 assert.match(await secText("all"), /示例世界书/, "全局开着的列在「所有角色」");
 await page.click('.pa-bk-sec[data-sec="all"] > .pa-ghead');
-await page.waitForTimeout(150);
+await page.waitForTimeout(450); // 2.15.0 收起先播高度动画（≤300ms）再重画
 assert.ok(await page.$eval('.pa-bk-sec[data-sec="all"]', (x) => x.classList.contains("pa-collapsed")), "世界书的段可折叠");
 await page.click('.pa-bk-sec[data-sec="all"] > .pa-ghead');
-await page.waitForTimeout(150);
+await page.waitForTimeout(450);
 assert.match(await page.$eval(".pa-char-picker .pa-namebtn", (x) => x.innerText), /林遥/);
 await page.screenshot({ path: S + "books-list.png" });
 // 打开「城市设定」：只给林遥
@@ -229,17 +229,17 @@ t = await page.$eval('.pa-rx-sec[data-kind="preset"]', (x) => x.innerText);
 assert.match(t, /必选\s*2\/2[\s\S]*MoM必选-清除多余内容[\s\S]*美化\s*0\/1[\s\S]*默认分组\s*1\/1[\s\S]*单独一条/, "按柏宝箱分组列出");
 assert.ok(await page.$eval('.pa-rx-grp[data-fk$="::gB"]', (x) => x.classList.contains("pa-collapsed")), "柏宝箱里收起的分组默认收起");
 await page.click('.pa-rx-grp[data-fk$="::gA"] .pa-rx-ghead');
-await page.waitForTimeout(150);
+await page.waitForTimeout(450); // 2.15.0 收起先播高度动画再重画
 assert.ok(await page.$eval('.pa-rx-grp[data-fk$="::gA"]', (x) => x.classList.contains("pa-collapsed")), "点组名收起分组");
 await page.click('.pa-rx-sec[data-kind="preset"] > .pa-ghead');
-await page.waitForTimeout(150);
+await page.waitForTimeout(450);
 assert.ok(await page.$eval('.pa-rx-sec[data-kind="preset"]', (x) => x.classList.contains("pa-collapsed")), "点段头收起整段");
 await page.click('.pa-subnav [data-tab="books"]');
 await page.click('.pa-subnav [data-tab="rx"]');
 await page.waitForTimeout(200);
 assert.ok(await page.$eval('.pa-rx-sec[data-kind="preset"]', (x) => x.classList.contains("pa-collapsed")), "记住折叠状态");
 await page.click('.pa-rx-sec[data-kind="preset"] > .pa-ghead');
-await page.waitForTimeout(150);
+await page.waitForTimeout(450);
 await page.click('.pa-rx-row[data-kind="global"] .pa-switch');
 await page.waitForTimeout(200);
 assert.strictEqual(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.regex[0].disabled), true, "全局正则开关写回");
