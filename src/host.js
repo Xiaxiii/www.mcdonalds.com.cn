@@ -774,7 +774,7 @@ var dbp = null;
 function db() {
   if (dbp) return dbp;
   dbp = new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB, 2);
+    const req = indexedDB.open(DB, 3);
     req.onupgradeneeded = () => {
       const d = req.result;
       if (!d.objectStoreNames.contains("backups")) {
@@ -783,6 +783,8 @@ function db() {
       }
       // 1.3.9：自定义背景图等本地文件，只存在这个浏览器里
       if (!d.objectStoreNames.contains("assets")) d.createObjectStore("assets");
+      // 2.15.3：最近删除的大体量快照（预设、世界书等），避免撑爆 localStorage 配额
+      if (!d.objectStoreNames.contains("trash")) d.createObjectStore("trash", { keyPath: "id" });
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -796,6 +798,28 @@ function tx(store, mode, fn) {
     t.oncomplete = () => resolve(r?.result ?? r);
     t.onerror = () => reject(t.error);
   }));
+}
+async function trashBlobPut(id, data) {
+  try {
+    await tx("trash", "readwrite", (s) => s.put({ id, data, at: Date.now() }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function trashBlobGet(id) {
+  try {
+    const rec = await tx("trash", "readonly", (s) => s.get(id));
+    return rec ? rec.data : null;
+  } catch {
+    return null;
+  }
+}
+async function trashBlobDel(id) {
+  try { await tx("trash", "readwrite", (s) => s.delete(id)); } catch {}
+}
+async function trashBlobClear() {
+  try { await tx("trash", "readwrite", (s) => s.clear()); } catch {}
 }
 // 旧版没有记账号的备份，只给默认账号看
 function backupMine(b) {

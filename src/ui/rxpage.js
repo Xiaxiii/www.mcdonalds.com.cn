@@ -118,7 +118,7 @@ async function regexEditSheet(rule, { onDelete, onCopy, title } = {}) {
   const { body, read, validate } = regexEditForm(rule);
   return sheet({
     title: title || rule.scriptName || "编辑正则", body, wide: true, noFocus: true, guardDirty: true,
-    actions: [...onDelete ? [{ label: "删除", kind: "danger-soft", value: "delete", validate: async () => !!await onDelete() }] : [],
+    actions: [...onDelete ? [{ label: "删除", kind: "danger-soft", value: "delete", holdDelete: true, validate: async () => !!await onDelete() }] : [],
       ...onCopy ? [{ label: "复制", value: "copy", validate: async () => await validate() && !!await onCopy(read()) }] : [],
       { label: "取消", value: null }, { label: "保存", kind: "primary", value: read, validate }],
     onMount: (w) => {
@@ -175,7 +175,7 @@ function mountRegexPage(page) {
     Object.assign(pane, { kind, i, rule: r, form, start: JSON.stringify(form.read()) });
     paneEl.innerHTML = `<div class="pa-editpane-head"><b></b><button class="pa-icon-btn" data-ep="x" aria-label="关闭编辑栏" title="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div class="pa-editpane-body"></div>
-      <div class="pa-editpane-foot"><button class="pa-btn pa-btn-danger-soft pa-ep-del" data-ep="del">删除</button><button class="pa-btn" data-ep="copy" title="把现在填的内容另存一条，放在这条后面">复制</button><button class="pa-btn" data-ep="close">取消</button><button class="pa-btn pa-btn-primary" data-ep="save">保存</button></div>`;
+      <div class="pa-editpane-foot"><button class="pa-btn pa-btn-danger-soft pa-ep-del pa-hdel" data-ep="del" data-hdel="soft">删除</button><button class="pa-btn" data-ep="copy" title="把现在填的内容另存一条，放在这条后面">复制</button><button class="pa-btn" data-ep="close">取消</button><button class="pa-btn pa-btn-primary" data-ep="save">保存</button></div>`;
     paneEl.querySelector(".pa-editpane-head b").textContent = presetRegexRuleName(r);
     paneEl.querySelector(".pa-editpane-body").append(form.body);
     paneEl.hidden = false;
@@ -356,17 +356,17 @@ function mountRegexPage(page) {
   async function remove(kind, i, r = ruleOf(kind, i)) {
     if (!r) return false;
     const name = presetRegexRuleName(r);
-    const undo = kind === "preset" ? "可在页头撤销。" : "删除后不能撤销。";
-    if (!await confirmBox("删除正则", `删除「${name}」？${undo}`, "删除", true)) return false;
     if (ruleOf(kind, i) !== r) { toast("这条正则已变动，没有删除，请重试", "warning"); return false; }
     try {
+      const scopeLabel = kind === "preset" ? `预设「${focusPreset()}」` : kind === "char" ? "角色卡正则" : "全局正则";
+      trashAdd("regex", name, { kind, preset: kind === "preset" ? focusPreset() : null, rule: clone(r) }, scopeLabel);
       if (kind === "preset") {
         const d = getDraft(focusPreset());
         mutate(d, "删除正则", (x) => { presetRegexList(x).splice(i, 1); });
         if (d.name === currentPresetName()) noteRegexDisplay(r);
       } else if (kind === "char") await deleteCharRegex(currentChar(), i);
       else deleteGlobalRegex(i);
-      toast(`已删除「${name}」`, "success");
+      toast(`已删除「${name}」，可在「清理 → 最近删除」恢复`, "success");
     } catch (e) {
       toast("删除失败：" + e.message, "error");
       render();
@@ -544,21 +544,17 @@ function mountRegexPage(page) {
     toast(`已备份 ${pick.length} 条正则`, "success");
   }
   // 原地多选删除选中的正则。预设的可在页头撤销
-  async function removeSelected(direct = false) {
+  async function removeSelected() {
     const pick = [];
     for (const g of groups()) for (const r of g.rules) {
       if (r && typeof r === "object" && st.delSel.has(r)) pick.push({ kind: g.kind, rule: r });
     }
     if (!pick.length) return;
-    if (!direct) {
-      const nPreset = pick.filter((x) => x.kind === "preset").length, nOther = pick.length - nPreset;
-      const how = [nPreset ? `预设正则 ${nPreset} 条，删除后可在页头撤销` : "", nOther ? `角色卡、全局正则 ${nOther} 条，删除后不能撤销` : ""].filter(Boolean).join("；");
-      if (!await confirmBox("删除正则", `删除选中的 ${pick.length} 条正则？${how}。`, "删除", true)) return;
-    }
     let n = 0;
     const fail = [];
     for (const item of pick) {
-      trashAdd("regex", presetRegexRuleName(item.rule), { kind: item.kind, rule: clone(item.rule) });
+      const scopeLabel = item.kind === "preset" ? `预设「${focusPreset()}」` : item.kind === "char" ? "角色卡正则" : "全局正则";
+      trashAdd("regex", presetRegexRuleName(item.rule), { kind: item.kind, preset: item.kind === "preset" ? focusPreset() : null, rule: clone(item.rule) }, scopeLabel);
     }
     for (const kind of ["preset", "char", "global"]) {
       const mine = pick.filter((x) => x.kind === kind);

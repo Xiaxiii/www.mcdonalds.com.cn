@@ -181,7 +181,7 @@ function effectiveTheme() {
   if (!(followSystem && systemDark())) return theme;
   return "night";
 }
-function applyTheme(root) {
+function applyTheme(root, overrideId) {
   if (!root) return;
   watchTheme(root);
   root.classList.remove("pa-guard");
@@ -189,7 +189,7 @@ function applyTheme(root) {
     guardRules();
     root.classList.add("pa-guard");
   }
-  const id = effectiveTheme();
+  const id = overrideId || effectiveTheme();
   root.dataset.theme = id;
   applyFontSize(root);
   const theme = THEMES.find((t) => t.id === id);
@@ -256,6 +256,7 @@ function applyTheme(root) {
   root.style.setProperty("--pa-on-warn", inkOn(warnColor));
   root.style.setProperty("--pa-checkmark", `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-5' fill='none' stroke='${ink.replace("#", "%23")}' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")`);
   root.style.colorScheme = themeLuminance(base) > .179 ? "light" : "dark";
+  if (typeof syncSettingsCardTheme === "function") syncSettingsCardTheme();
   applyBackground(root);
 }
 // 自定义背景图：图片上盖一层主题底色，浓度可调，保证文字清楚
@@ -336,24 +337,61 @@ function trimBorders(bmp) {
   const x = Math.floor(left * s), y = Math.floor(top * s);
   return { x, y, w: Math.min(bmp.width - x, Math.ceil((right - left + 1) * s)), h: Math.min(bmp.height - y, Math.ceil((bottom - top + 1) * s)) };
 }
+// 2.15.7 美化切换动效：统一使用「静谧呼吸」（600ms 柔缓漫融，旧层实心防透底，护眼不闪）
+var THEME_TRANSITION = { id: "dawn", name: "静谧呼吸", ms: 600 };
 function themeCards() {
   const { theme: cur, followSystem } = themePrefs();
   const head = `<div class="pa-hrow"><h3 class="pa-h pa-set-group">配色</h3>
       <label class="pa-hswitch"><span>跟随系统</span><span class="pa-switch"><input type="checkbox" data-follow-system ${followSystem ? "checked" : ""}><i></i></span></label></div>
     ${followSystem ? '<small class="pa-dim pa-look-note">系统为深色时用夜雾</small>' : ""}`;
-  return `${head}<div class="pa-themes">${THEMES.map((t) => {
+  const cards = `<div class="pa-themes">${THEMES.map((t) => {
     const dots = t.dots || ["var(--SmartThemeBlurTintColor, #333)", "var(--SmartThemeQuoteColor, #e0a24a)", "var(--SmartThemeBodyColor, #ddd)"];
     const style = t.dots && !t.paint ? `background:${t.dots[0]};color:${t.dots[2]};border-color:${t.dots[1]}55` : t.paint ? `color:${t.fg || t.dots[2]};border-color:${t.dots[1]}55` : "";
-    return `<button class="pa-theme${t.paint ? ` pa-paint-${t.id}` : ""}" data-theme-id="${t.id}" aria-pressed="${t.id === cur}" title="${esc(t.sub)}" style="${style}">
+    return `<button type="button" class="pa-theme${t.paint ? ` pa-paint-${t.id}` : ""}" data-theme-id="${t.id}" aria-pressed="${t.id === cur}" title="${esc(t.sub)}" style="${style}">
         <span class="pa-theme-dots">${dots.map((c2) => `<i style="background:${c2}"></i>`).join("")}</span>
         <b>${esc(t.name)}</b></button>`;
   }).join("")}</div>`;
+  return `${head}${cards}`;
 }
 function crossfadeTheme(root) {
   if (!root || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
   clearTimeout(root._paXfadeTimer);
   root.classList.add("pa-theme-xfade");
   root._paXfadeTimer = setTimeout(() => root.classList.remove("pa-theme-xfade"), 420);
+}
+var activeThemeVt = null;
+var themeFxSeq = 0;
+function switchThemeWithFx(root, applyFn) {
+  if (!root || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    applyFn();
+    return;
+  }
+  const docEl = document.documentElement;
+  if (typeof document.startViewTransition === "function") {
+    const seq = ++themeFxSeq;
+    try { activeThemeVt?.skipTransition?.(); } catch {}
+    docEl.dataset.paVt = THEME_TRANSITION.id;
+    root.style.viewTransitionName = "pa-shell";
+    try {
+      const vt = document.startViewTransition(() => {
+        applyFn();
+      });
+      activeThemeVt = vt;
+      vt.finished.catch(() => {}).finally(() => {
+        if (seq !== themeFxSeq) return;
+        delete docEl.dataset.paVt;
+        root.style.viewTransitionName = "";
+        activeThemeVt = null;
+      });
+      return;
+    } catch {
+      delete docEl.dataset.paVt;
+      root.style.viewTransitionName = "";
+      activeThemeVt = null;
+    }
+  }
+  crossfadeTheme(root);
+  applyFn();
 }
 function bindThemeCards(box, after) {
   box.addEventListener("click", (e) => {
@@ -363,8 +401,7 @@ function bindThemeCards(box, after) {
     settings().theme = b.dataset.themeId;
     saveSettings();
     const root = document.getElementById("mcd-root");
-    crossfadeTheme(root);
-    applyTheme(root);
+    switchThemeWithFx(root, () => applyTheme(root));
     box.querySelectorAll("[data-theme-id]").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     after?.();
   });
@@ -375,8 +412,7 @@ function bindThemeCards(box, after) {
     settings().followSystem = t.checked;
     saveSettings();
     const root = document.getElementById("mcd-root");
-    crossfadeTheme(root);
-    applyTheme(root);
+    switchThemeWithFx(root, () => applyTheme(root));
     box.innerHTML = themeCards();
     box.querySelector("[data-follow-system]")?.focus({ preventScroll: true });
     after?.();

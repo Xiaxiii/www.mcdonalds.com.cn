@@ -1,11 +1,250 @@
-// 1.3.4：加载体检——看看酒馆打开慢，慢在哪。1.9.0 起测量部分在 maintenance/diagnostics.js，这里只管显示。
-// 页面上的每个数字都写明口径；测不到的写「未测得」，不拿别的数字顶替。
+// 2.15.7 体检页（新手版）：四块固定骨架 + 40 条等宽卡顿图 + 麦当劳工作线 + 固定 DOM 原地更新（≤ 2 ms）
+// 数据采集和判定逻辑沿用 maintenance/diagnostics.js 与 maintenance/jank.js。
 
+// ---- 2.15.7 纯计算与格式化函数（供单测与渲染共用，不碰 DOM）
+function mdlFmtMs(ms) {
+  if (ms == null || !Number.isFinite(Number(ms))) return "—";
+  const v = Math.max(0, Number(ms));
+  if (v < 1000) {
+    if (v > 0 && v < 10) {
+      const s = v.toFixed(1).replace(/\.0$/, "");
+      return `${s} ms`;
+    }
+    return `${Math.round(v)} ms`;
+  }
+  return `${(v / 1000).toFixed(1)} 秒`;
+}
+
+function mdlFmtAxisSec(ms) {
+  const v = Math.max(0, Number(ms) || 0);
+  if (v === 0) return "0 s";
+  if (v < 1000) return `${Math.round(v)} ms`;
+  return `${Number((v / 1000).toFixed(1))} s`;
+}
+
+function mdlFmtSize(bytes) {
+  const n = Math.max(0, Number(bytes) || 0);
+  const kb = n / 1024;
+  if (kb >= 1024) return `${(kb / 1024).toFixed(1)} MB`;
+  return `${kb.toFixed(1)} KB`;
+}
+
+function mdlFmtRel(agoMs, approx) {
+  const v = Math.max(0, Number(agoMs) || 0);
+  if (v < 30000) return "刚才";
+  const pre = approx ? "约 " : "";
+  if (v < 3600000) return `${pre}${Math.max(1, Math.round(v / 60000))} 分钟前`;
+  const h = (v / 3600000).toFixed(1).replace(/\.0$/, "");
+  return `${pre}${h} 小时前`;
+}
+
+function mdlFmtUptime(ms) {
+  const v = Math.max(0, Number(ms) || 0);
+  if (v < 60000) return "不足 1 分钟";
+  if (v < 3600000) return `${Math.round(v / 60000)} 分钟`;
+  const h = (v / 3600000).toFixed(1).replace(/\.0$/, "");
+  return `${h} 小时`;
+}
+
+function mdlJankLevel(maxMs) {
+  const v = Number(maxMs) || 0;
+  if (v <= 0) return 0;
+  if (v < 100) return 1;
+  if (v < 200) return 2;
+  return 3;
+}
+
+function mdlBuildBuckets(events, work, windowStart, windowEnd, openedAt) {
+  const COUNT = 40;
+  const openT = Number.isFinite(Number(openedAt)) ? Number(openedAt) : 0;
+  const span = Math.max(1, windowEnd - windowStart);
+  const step = span / COUNT;
+  const evList = Array.isArray(events) ? events : [];
+  const wkList = Array.isArray(work) ? work : [];
+  const buckets = new Array(COUNT);
+  for (let i = 0; i < COUNT; i++) {
+    const start = windowStart + i * step;
+    const end = start + step;
+    buckets[i] = {
+      index: i,
+      start,
+      end,
+      beforeOpen: end <= openT,
+      count: 0,
+      maxMs: 0,
+      mdlWorked: false,
+      byMdl: false,
+      owners: [],
+      own: [],
+      level: 0
+    };
+  }
+  // 单遍 O(N) 归桶，避免 40×N 双层循环在长会话下造成主线程卡顿
+  for (let j = 0; j < evList.length; j++) {
+    const e = evList[j];
+    if (!e || !(Number(e.ms) > 0)) continue;
+    const at = Number(e.at);
+    if (at < windowStart || at > windowEnd) continue;
+    let idx = Math.floor((at - windowStart) / step);
+    if (idx >= COUNT) idx = COUNT - 1;
+    if (idx < 0) continue;
+    const b = buckets[idx];
+    b.count++;
+    const ms = Number(e.ms);
+    if (ms > b.maxMs) b.maxMs = ms;
+    if (e.byMdl || (Array.isArray(e.own) && e.own.length > 0)) b.byMdl = true;
+    if (Array.isArray(e.owners)) {
+      for (let k = 0; k < e.owners.length; k++) {
+        const o = e.owners[k];
+        if (o && b.owners.indexOf(o) < 0) b.owners.push(o);
+      }
+    }
+    if (Array.isArray(e.own)) {
+      for (let k = 0; k < e.own.length; k++) {
+        const o = e.own[k];
+        if (o && b.own.indexOf(o) < 0) b.own.push(o);
+      }
+    }
+  }
+  for (let j = 0; j < wkList.length; j++) {
+    const w = wkList[j];
+    if (!w) continue;
+    const ws = Number(w.start);
+    const we = Number(w.end);
+    if (we <= windowStart || ws >= windowEnd) continue;
+    let i0 = Math.floor((Math.max(ws, windowStart) - windowStart) / step);
+    let i1 = Math.floor((Math.min(we, windowEnd) - windowStart) / step);
+    if (i0 < 0) i0 = 0;
+    if (i1 >= COUNT) i1 = COUNT - 1;
+    for (let i = i0; i <= i1; i++) {
+      const b = buckets[i];
+      if (!b.beforeOpen && we > b.start && ws < b.end) b.mdlWorked = true;
+    }
+  }
+  for (let i = 0; i < COUNT; i++) {
+    const b = buckets[i];
+    b.level = b.beforeOpen ? 0 : mdlJankLevel(b.maxMs);
+  }
+  return buckets;
+}
+
+function mdlPickDefaultBucket(buckets) {
+  if (!Array.isArray(buckets) || !buckets.length) return -1;
+  let best = -1;
+  for (let i = 0; i < buckets.length; i++) {
+    const b = buckets[i];
+    if (b.beforeOpen || b.count <= 0) continue;
+    if (best < 0 || b.maxMs > buckets[best].maxMs || (b.maxMs === buckets[best].maxMs && i > best)) {
+      best = i;
+    }
+  }
+  return best >= 0 ? best : buckets.length - 1;
+}
+
+function mdlHealthVerdict({ name = "麦当劳", mode = "loaf", jankCount = 0, mdlBlameCount = 0, ownMaxMs = 0, startupMs = null, startupBytes = 0 } = {}) {
+  const mdlIssue = mdlBlameCount > 0 || ownMaxMs >= 50;
+  let statusKind = "good";
+  let statusText = "运行正常";
+  let headline = "运行流畅，未检测到卡顿";
+  if (mode === "none") {
+    headline = `${name}运行正常`;
+  } else if (mdlIssue) {
+    statusKind = "warn";
+    statusText = "发现问题";
+    headline = mdlBlameCount > 0
+      ? `${name}参与了 ${mdlBlameCount} 次卡顿`
+      : `${name}存在耗时偏慢的操作`;
+  } else if (jankCount > 0) {
+    headline = `检测到 ${jankCount} 次卡顿，非${name}引起`;
+  }
+  const startupStatus = startupMs == null
+    ? null
+    : startupMs < 3000
+      ? { kind: "good", text: "正常" }
+      : { kind: "warn", text: "偏慢" };
+  const dataStatus = startupBytes < 500 * 1024
+    ? { kind: "good", text: "正常" }
+    : { kind: "warn", text: "偏大" };
+  const ownStatus = ownMaxMs < 16.7
+    ? { kind: "good", text: "正常" }
+    : { kind: "warn", text: "偏慢" };
+  return { statusKind, statusText, headline, startupStatus, dataStatus, ownStatus };
+}
+
+function mdlBuildStartupWaterfall(report) {
+  const r = report || {};
+  const startupMs = r.readyAt != null ? r.readyAt : (r.startupEnd != null ? r.startupEnd : (r.loadEvent || r.domReady || null));
+  const groups = Array.isArray(r.groups) ? r.groups : [];
+  const byCat = Object.fromEntries(groups.map((g) => [g.cat, g]));
+  const ORDER = ["settings", "chars", "charGet", "chats", "extList", "extFiles", "media", "settingsSave"];
+  const rows = [];
+  if (r.domReady) rows.push({ label: "页面就绪", start: 0, end: r.domReady, n: 1 });
+  for (let i = 0; i < ORDER.length; i++) {
+    const g = byCat[ORDER[i]];
+    if (g && g.start != null && g.end != null) {
+      rows.push({ label: g.label, start: g.start, end: g.end, n: g.n });
+    }
+  }
+  const maxRowEnd = rows.reduce((m, x) => Math.max(m, Number(x.end) || 0), 0);
+  const rawMax = Math.max(Number(startupMs) || 0, maxRowEnd, 1000);
+  const scaleMs = Math.ceil(rawMax / 1000) * 1000;
+  const bars = rows.map((row) => {
+    const left = Math.max(0, Math.min(96, (row.start / scaleMs) * 100));
+    const width = Math.max(2.5, Math.min(100 - left, ((row.end - row.start) / scaleMs) * 100));
+    return {
+      ...row,
+      left: Number(left.toFixed(2)),
+      width: Number(width.toFixed(2))
+    };
+  });
+  const lateNotes = [];
+  const late = Array.isArray(r.lateReqs) ? r.lateReqs : [];
+  if (late.length && startupMs != null) {
+    const byLate = new Map();
+    for (let i = 0; i < late.length; i++) {
+      const req = late[i];
+      const lbl = (typeof CAT_LABEL !== "undefined" && CAT_LABEL[req.cat]) || req.label || req.cat || "其他";
+      let entry = byLate.get(lbl);
+      if (!entry) byLate.set(lbl, entry = { label: lbl, n: 0, maxStart: 0 });
+      entry.n++;
+      if (req.start > entry.maxStart) entry.maxStart = req.start;
+    }
+    for (const item of byLate.values()) {
+      const delta = Math.max(0, item.maxStart - startupMs);
+      const after = delta < 60000
+        ? `约 ${Math.max(1, Math.round(delta / 1000))} 秒`
+        : `约 ${Math.max(1, Math.round(delta / 60000))} 分钟`;
+      lateNotes.push(`${item.label}${item.n > 1 ? ` ×${item.n}` : ""} 在启动后${after}才加载，不计入`);
+    }
+  }
+  return { startupMs, scaleMs, bars, lateNotes };
+}
+
+function mdlBucketDetail(bucket, windowEnd, name) {
+  if (!bucket) return { main: "暂无采样数据", sub: "" };
+  if (bucket.beforeOpen) return { main: "该时段酒馆尚未启动", sub: "" };
+  const when = mdlFmtRel(windowEnd - bucket.end);
+  if (bucket.count <= 0) {
+    return {
+      main: `${when}，运行流畅`,
+      sub: bucket.mdlWorked ? `${name}有操作记录` : ""
+    };
+  }
+  return {
+    main: `${when}，卡顿 ${bucket.count} 次，最长 ${mdlFmtMs(bucket.maxMs)}`,
+    sub: bucket.byMdl
+      ? `${name}参与此次处理`
+      : bucket.mdlWorked
+        ? `${name}同期有活动，非主因`
+        : `非${name}引起`
+  };
+}
+
+// ---- 数据采集（沿用现有实现，不在首屏同步阻塞）
 async function collectHealth() {
   const c2 = ctx();
   const m = measureLoad();
   const out = { ...m, warn: [], tips: [] };
-  // ---- 每次打开要读取的数据（内存里的统计量）
   out.presets = allPresetSizes();
   out.presetTotal = out.presets.reduce((n, x) => n + x.size, 0);
   out.presetByApi = PRESET_APIS.map(([api, label]) => {
@@ -34,201 +273,546 @@ async function collectHealth() {
     }
   } catch {
   }
-  // ---- 请求
   out.groups = summarizeRequests(m.reqs);
   out.byCat = Object.fromEntries(out.groups.map((g) => [g.cat, g]));
-  out.slow = m.reqs.filter((r) => r.dur > 300).sort((a, b) => b.dur - a.dur).slice(0, 8);
   out.gaps = diagGaps(m);
-  const TL = ["settings", "chars", "charGet", "chats", "extList", "extFiles", "media", "settingsSave"];
-  out.timeline = [
-    ...(out.domReady ? [{ label: "页面 DOM", start: 0, end: out.domReady }] : []),
-    ...TL.map((k) => out.byCat[k]).filter(Boolean).map((g) => ({ label: g.label, start: g.start, end: g.end, n: g.n }))
-  ];
-  // ---- 建议（只说测得到的事实；拿不准的写「可能」，不指认是哪个扩展）
-  const MB = 1024 * 1024;
-  const st = out.byCat.settings;
-  const prov = (g) => Object.keys(g?.providers || {});
-  if (out.settingsCount > 1) out.warn.push({ h: `设置读取了 ${out.settingsCount} 次`, t: `本次记录到 ${out.settingsCount} 笔「设置及预设」读取请求${out.settingsBytes ? `，实际传输共 ${fmtSize(out.settingsBytes)}` : ""}。`, d: `正常打开只读取一次。可能是两个启动加速功能同时接管了设置读取，也可能是有扩展在启动后又读了一次；这里无法确定是哪个扩展发起的。${prov(st).length ? `本次走过的第三方接口：${prov(st).join("、")}。` : ""}可在扩展页「${appName()}」设置框里点「检查兼容性」查看已识别的加速提供者，逐个停用对比。` });
-  const byApi = out.presetByApi.length > 1 ? `（${out.presetByApi.map((x) => `${x.label} ${x.n} 个 ${fmtSize(x.size)}`).join("，")}）` : `（${out.presets.length} 个）`;
-  const others = out.presetByApi.filter((x) => x.api !== "openai");
-  const wireNote = out.settingsOnce ? `本次「设置及预设」请求实际传输 ${fmtSize(out.settingsOnce)}${out.settingsDecoded ? `，解压后 ${fmtSize(out.settingsDecoded)}` : ""}。` : "";
-  if (out.presetTotal > 5 * MB) out.warn.push({ h: `预设共 ${fmtSize(out.presetTotal)}，拖慢打开`, t: `全部预设在内存中约 ${fmtSize(out.presetTotal)}${byApi}，酒馆打开时会随设置一起读取。${wireNote}`, d: `内存中的大小是序列化后的统计量，不等于网络传输量。不常用的聊天补全预设可在「清理」中归档：移到服务器上的另一个位置，打开时不再读取，需要时可恢复。${others.length ? `${others.map((x) => x.label).join("、")}预设「清理」页不处理，可在酒馆对应的预设菜单中删除。` : ""}`, act: "clean" });
-  else if (out.presetTotal > 2 * MB) out.tips.push({ h: `预设共 ${fmtSize(out.presetTotal)}，可以清理一些`, t: `全部预设在内存中约 ${fmtSize(out.presetTotal)}（${out.presets.length} 个），打开时随设置一起读取。${wireNote}`, d: "不常用的预设可在「清理」中归档。", act: "clean" });
-  if (out.saveDuringLoad) out.tips.push({ h: "启动时有设置保存请求", t: "启动完成前记录到设置保存请求。", d: "保存会上传整个设置文件，可能和启动时的下载争用网络。这里无法判断是哪个扩展触发的；如果每次打开都出现，可逐个停用扩展对比。" });
-  const bigExt = out.extData.filter((x) => x.size > 512 * 1024);
-  if (bigExt.length) out.warn.push({ h: `${bigExt.length} 个扩展存的数据较多`, t: `以下扩展在设置文件中存有较多数据：${bigExt.slice(0, 3).map((x) => `「${x.key}」${fmtSize(x.size)}`).join("、")}。`, d: "设置文件每次打开都要读取，每次修改设置都要完整上传。可查看这些扩展是否提供清理或导出旧数据的功能，不用的扩展可停用。" });
-  if (out.charCount > 150 && !out.lazyChars) out.tips.push({ h: `角色卡 ${out.charCount} 张，打开时全部读取`, t: `角色卡共 ${out.charCount} 张，打开时全部读取。`, d: "如能修改服务器上的 config.yaml，可将 performance 下的 lazyLoadCharacters 设为 true（按需加载角色卡），然后重启酒馆。" });
-  if (out.autoLoadChat && out.chatLen > 300) out.tips.push({ h: `自动进入的聊天有 ${out.chatLen} 楼`, t: `打开时自动进入上次的聊天，该聊天共 ${out.chatLen} 楼（内存中约 ${fmtSize(out.chatSize)}）。`, d: "可在「用户设置」中关闭「自动加载上次聊天」；长聊天可新开存档，或总结后隐藏旧楼层。" });
-  if (out.chatTruncation && out.chatTruncation > 100) out.tips.push({ h: `一次加载 ${out.chatTruncation} 条消息`, t: `「一次加载的消息数」为 ${out.chatTruncation}。`, d: "可在「用户设置」中调小（如 30～50），进入聊天时渲染的楼层更少，向上翻阅时可继续加载。" });
-  if (out.extEnabled != null && out.extEnabled > 15) out.tips.push({ h: `开了 ${out.extEnabled} 个扩展`, t: `已开启 ${out.extEnabled} 个第三方扩展。`, d: "每个扩展在打开时都要加载脚本和设置。不常用的扩展可在扩展管理中停用，无需卸载。" });
-  const extMax = new Map();
-  for (const r of out.reqs) if (r.cat === "extFiles" && r.ext) extMax.set(r.ext, Math.max(extMax.get(r.ext) || 0, r.dur));
-  const slowExt = [...extMax].filter(([, d]) => d > 1500).sort((a, b) => b[1] - a[1]);
-  if (slowExt.length) out.tips.push({ h: `${slowExt.length} 个扩展的文件加载较久`, t: `文件加载较久的扩展：${slowExt.slice(0, 4).map(([x, d]) => `「${x}」（单个文件最长 ${fmtMs(d)}）`).join("、")}。`, d: "耗时包含排在其他请求后面等待的时间，不一定是扩展本身慢。可先停用，比较打开速度是否改善。" });
-  const extHost = new Map();
-  for (const r of out.reqs) if (r.cat === "external") extHost.set(r.host, Math.max(extHost.get(r.host) || 0, r.dur));
-  const slowHost = [...extHost].filter(([, d]) => d > 1500);
-  if (slowHost.length) out.tips.push({ h: "有扩展从外部网站加载资源", t: `有扩展从外部网站加载资源：${slowHost.slice(0, 3).map(([h, d]) => `${h}（最长 ${fmtMs(d)}）`).join("、")}。`, d: "这些网站在国内可能访问缓慢或无法访问，会拖慢打开过程。" });
   return out;
 }
 
-function sizeCell(g) {
-  if (!g.n) return "—";
-  const known = g.n - g.unknownSize;
-  if (!known) return "未取得";
-  return `${fmtSize(g.transfer)}${g.decoded && g.decoded !== g.transfer ? `<small>解压后 ${fmtSize(g.decoded)}</small>` : ""}${g.unknownSize ? `<small>另 ${g.unknownSize} 笔未取得</small>` : ""}`;
-}
-function noteCell(g) {
-  const n = [];
-  if (g.cacheHits) n.push(`缓存命中 ${g.cacheHits}`);
-  if (g.revalidated) n.push(`缓存校验 ${g.revalidated}`);
-  if (g.viaSw) n.push(`经 Service Worker ${g.viaSw}`);
-  for (const [p, k] of Object.entries(g.providers || {})) n.push(`走${p}接口 ${k}`);
-  return n.join("；");
-}
+var MDL_CHEV_SVG = '<svg class="mdl-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>';
+var MDL_HEAT_VARS = ["var(--mdl-heat-0)", "var(--mdl-heat-1)", "var(--mdl-heat-2)", "var(--mdl-heat-3)"];
+var MDL_LEVEL_LABELS = ["流畅", "轻微卡顿", "明显卡顿", "严重卡顿"];
 
 function mountHealth(sec, { goClean } = {}) {
-  sec.innerHTML = `<div class="pa-scroll pa-health"><div class="pa-health-body"><p class="pa-hint">正在检查…</p></div>
-    <div class="pa-card-act pa-mini-act"><button class="pa-btn pa-btn-s" data-h="run">↻ 重新检查</button><button class="pa-btn pa-btn-s" data-h="detail">每笔明细</button><button class="pa-btn pa-btn-s" data-h="export">导出报告</button></div>
-    <div class="pa-health-detail" hidden></div></div>`;
-  const box = sec.querySelector(".pa-health-body");
-  const detail = sec.querySelector(".pa-health-detail");
-  let last = null;
-  async function run() {
-    box.innerHTML = '<p class="pa-hint">正在检查…</p>';
-    detail.hidden = true;
-    // 2.4.0：先让切页和「正在检查…」显示出来，下一帧再统计，点了不会卡住
-    await nextPaint();
-    let r;
-    try {
-      r = await collectHealth();
-    } catch (e) {
-      box.innerHTML = `<p class="pa-warn">检查出错：${esc(e.message)}</p>`;
+  const name = () => appName();
+  const barMarkup = Array.from({ length: 40 }, (_, i) => `<button type="button" class="mdl-bar is-before" data-i="${i}" aria-label="第 ${i + 1} 段，酒馆尚未启动"></button>`).join("");
+  const laneMarkup = Array.from({ length: 40 }, () => `<span class="mdl-lane-cell"></span>`).join("");
+
+  sec.innerHTML = `<div class="pa-scroll mdl-page mdl-health">
+    <header class="mdl-verdict">
+      <div class="mdl-verdict-main">
+        <span class="mdl-badge is-good" data-mh="badge"><i class="mdl-dot" aria-hidden="true"></i><span data-mh="badge-txt">运行正常</span></span>
+        <h3 class="mdl-verdict-title" data-mh="headline">正在检查运行状态…</h3>
+        <p class="mdl-verdict-sub" data-mh="sub">持续监测中</p>
+      </div>
+      <button type="button" class="mdl-btn" data-h="run">重新检查</button>
+    </header>
+
+    <section class="mdl-hero" aria-label="卡顿记录">
+      <div class="mdl-hero-head">
+        <h4 class="mdl-sec-title">卡顿记录</h4>
+        <div class="mdl-seg mdl-seg-compact" role="group" aria-label="时间范围">
+          <button type="button" data-win="30m" aria-pressed="true">30 分钟</button>
+          <button type="button" data-win="2h" aria-pressed="false">2 小时</button>
+          <button type="button" data-win="all" aria-pressed="false">全部</button>
+        </div>
+      </div>
+      <div class="mdl-strip-group">
+        <div class="mdl-strip" data-mh="strip" role="group" aria-label="按时间分布的卡顿条形图">${barMarkup}</div>
+        <div class="mdl-lane" data-mh="lane" aria-hidden="true">${laneMarkup}</div>
+        <div class="mdl-axis">
+          <span data-mh="ax-l">30 分钟前</span>
+          <span data-mh="ax-c">15 分钟前</span>
+          <span data-mh="ax-r">现在</span>
+        </div>
+      </div>
+      <div class="mdl-detail" data-mh="detail" aria-live="polite">
+        <span class="mdl-detail-main" data-mh="detail-main">正在采样…</span>
+        <span class="mdl-detail-sub" data-mh="detail-sub"></span>
+      </div>
+      <div class="mdl-legend" aria-hidden="true">
+        <span class="mdl-leg-item"><i class="mdl-swatch" style="background:var(--mdl-heat-0)"></i>流畅</span>
+        <span class="mdl-leg-item"><i class="mdl-swatch" style="background:var(--mdl-heat-1)"></i>轻微</span>
+        <span class="mdl-leg-item"><i class="mdl-swatch" style="background:var(--mdl-heat-2)"></i>明显</span>
+        <span class="mdl-leg-item"><i class="mdl-swatch" style="background:var(--mdl-heat-3)"></i>严重</span>
+        <span class="mdl-leg-item mdl-leg-lane"><i class="mdl-swatch-line"></i><span data-mh="lane-lbl">${esc(name())}工作线</span></span>
+      </div>
+    </section>
+
+    <section class="mdl-block" aria-label="检查项">
+      <div class="mdl-list">
+        <details class="mdl-item" data-mh="det-startup">
+          <summary class="mdl-row">
+            <span class="mdl-row-name">启动速度</span>
+            <span class="mdl-row-right">
+              <span class="mdl-row-val" data-mh="val-startup">—</span>
+              <span class="mdl-badge" data-mh="st-startup" hidden><span data-mh="st-startup-txt"></span></span>
+              ${MDL_CHEV_SVG}
+            </span>
+          </summary>
+          <div class="mdl-item-body" data-mh="body-startup"></div>
+        </details>
+        <details class="mdl-item" data-mh="det-data">
+          <summary class="mdl-row">
+            <span class="mdl-row-name">启动时加载的数据</span>
+            <span class="mdl-row-right">
+              <span class="mdl-row-val" data-mh="val-data">—</span>
+              <span class="mdl-badge" data-mh="st-data" hidden><span data-mh="st-data-txt"></span></span>
+              ${MDL_CHEV_SVG}
+            </span>
+          </summary>
+          <div class="mdl-item-body" data-mh="body-data"></div>
+        </details>
+        <details class="mdl-item" data-mh="det-own">
+          <summary class="mdl-row">
+            <span class="mdl-row-name"><span data-mh="own-name">${esc(name())}</span>自身耗时</span>
+            <span class="mdl-row-right">
+              <span class="mdl-row-val" data-mh="val-own">0 ms</span>
+              <span class="mdl-badge is-good" data-mh="st-own"><span data-mh="st-own-txt">正常</span></span>
+              ${MDL_CHEV_SVG}
+            </span>
+          </summary>
+          <div class="mdl-item-body" data-mh="body-own"></div>
+        </details>
+      </div>
+    </section>
+
+    <footer class="mdl-links">
+      <button type="button" class="mdl-textlink" data-h="about">口径说明</button>
+      <span class="mdl-sep" aria-hidden="true">·</span>
+      <button type="button" class="mdl-textlink" data-h="export">导出报告</button>
+      <span class="mdl-sep" aria-hidden="true">·</span>
+      <button type="button" class="mdl-textlink" data-h="clear">清空卡顿记录</button>
+    </footer>
+  </div>`;
+
+  // 缓存所有固定 DOM 节点引用，后续更新零重建
+  const q = (k) => sec.querySelector(`[data-mh="${k}"]`);
+  const dom = {
+    badge: q("badge"),
+    badgeTxt: q("badge-txt"),
+    headline: q("headline"),
+    sub: q("sub"),
+    strip: q("strip"),
+    bars: [...sec.querySelectorAll('[data-mh="strip"] > .mdl-bar')],
+    lanes: [...sec.querySelectorAll('[data-mh="lane"] > .mdl-lane-cell')],
+    axL: q("ax-l"),
+    axC: q("ax-c"),
+    axR: q("ax-r"),
+    detailMain: q("detail-main"),
+    detailSub: q("detail-sub"),
+    laneLbl: q("lane-lbl"),
+    ownName: q("own-name"),
+    valStartup: q("val-startup"),
+    stStartup: q("st-startup"),
+    stStartupTxt: q("st-startup-txt"),
+    detStartup: q("det-startup"),
+    bodyStartup: q("body-startup"),
+    valData: q("val-data"),
+    stData: q("st-data"),
+    stDataTxt: q("st-data-txt"),
+    detData: q("det-data"),
+    bodyData: q("body-data"),
+    valOwn: q("val-own"),
+    stOwn: q("st-own"),
+    stOwnTxt: q("st-own-txt"),
+    detOwn: q("det-own"),
+    bodyOwn: q("body-own"),
+    winBtns: [...sec.querySelectorAll("[data-win]")]
+  };
+
+  for (let i = 0; i < dom.bars.length; i++) {
+    dom.bars[i]._mdlKey = "b";
+    dom.bars[i]._mdlSig = "b";
+  }
+  for (let i = 0; i < dom.lanes.length; i++) {
+    dom.lanes[i]._mdlOn = false;
+  }
+
+  let lastReport = null;
+  let winMode = "30m";
+  let buckets = [];
+  let windowEnd = 0;
+  let selIdx = -1;
+  let userPicked = false;
+  let lastCollectAt = 0;
+  let collecting = false;
+  let detailsDirty = { startup: true, data: true, own: true };
+
+  function setTxt(el, s) {
+    if (el._t !== s) {
+      el._t = s;
+      el.textContent = s;
+    }
+  }
+
+  function setStatusBadge(el, txtEl, st) {
+    if (!st) {
+      if (!el.hidden) el.hidden = true;
       return;
     }
-    last = r;
-    const bar = (v, max) => `<i class="pa-bar"><b style="width:${Math.max(2, Math.round(v / (max || 1) * 100))}%"></b></i>`;
-    const maxP = r.presets[0]?.size || 1;
-    const maxE = r.extData[0]?.size || 1;
-    const total = Math.max(r.readyAt || 0, ...r.timeline.map((t) => t.end)) || 1;
-    const pct = (v) => `${Math.max(0, Math.min(100, v / total * 100)).toFixed(2)}%`;
-    // 建议：只显示一句短结论；带数字的完整说明和原因都收进折叠的「详情」
-    // 2.12.19 建议行：语义圆点 + 标题；右边先露出唯一动作「去清理 ›」，再是收着的「详情 ▾」
-    const card = (w, warn) => `<div class="pa-card pa-tipcard ${warn ? "pa-card-warn" : ""}"><div class="pa-tiprow pa-tiphead"><p class="pa-tiptitle"><i class="pa-hdot${warn ? " is-warn" : ""}" aria-hidden="true"></i>${warn ? `<b>${esc(w.h || w.t)}</b>` : esc(w.h || w.t)}</p>${w.act === "clean" && goClean ? '<button type="button" class="pa-golink" data-h="clean">去清理 ›</button>' : ""}${tip(`${w.h ? `<p>${esc(w.t)}</p>` : ""}<p>${esc(w.d)}</p>`, "详情", { caret: true })}</div></div>`;
-    const bgEnd = r.background.length ? Math.max(...r.background.map((x) => x.end)) : null;
-    const readyText = r.readyAt ? fmtMs(r.readyAt) : r.readySource === "late" ? "未记录（本扩展加载时酒馆已启动完成）" : "未记录";
-    const n = r.warn.length + r.tips.length;
-    box.innerHTML = `
-      <div class="pa-sum ${r.warn.length ? "pa-bad" : "pa-good"}">
-        <p class="pa-sum-main">启动 <b>${r.readyAt ? fmtMs(r.readyAt) : "未记录"}</b> · 预设 <b>${fmtSize(r.presetTotal)}</b> · 扩展数据 ${fmtSize(r.extDataTotal)} · 角色卡 ${r.charCount}${r.rate ? ` · 约 ${fmtSize(r.rate)}/秒` : ""}</p>
-        ${tip(`<dl class="pa-kv">
-          <dt>页面 DOM 就绪</dt><dd>${r.domReady ? fmtMs(r.domReady) : "未取得"}</dd>
-          <dt>酒馆启动完成（APP_READY）</dt><dd>${esc(readyText)}</dd>
-          <dt>聊天可操作</dt><dd>未测得<small>目前无法可靠判断聊天什么时候能正常操作，不用启动完成的时间代替</small></dd>
-          ${r.readyAt ? `<dt>启动完成后仍在进行</dt><dd>${r.background.length ? `${r.background.length} 笔请求，最后结束于 ${fmtMs(bgEnd)}` : "没有"}</dd>` : ""}
-        </dl>
-        <p>每次打开要读取：全部预设（内存中约 ${fmtSize(r.presetTotal)}${r.presetByApi.length > 1 ? `：${r.presetByApi.map((x) => `${x.label} ${fmtSize(x.size)}`).join("，")}` : ""}），扩展数据 ${fmtSize(r.extDataTotal)}，角色卡 ${r.charCount} 张${r.lazyChars ? "（按需加载）" : ""}。内存中的大小是序列化后的统计量，不是网络传输量。</p>
-        ${r.rate ? `<p>本次接收速率估计约 ${fmtSize(r.rate)}/秒（按${r.rateSource === "settings" ? "设置请求的接收阶段" : "所有同源请求的接收阶段"}估算，受同时进行的请求和网络波动影响，不是服务器带宽上限）。</p>` : ""}`, "这些数字怎么来的")}
-      </div>
-      ${jankHtml(r.extData)}
-      ${n ? `<h3 class="pa-h">建议 <span class="pa-dim">${n}</span></h3>` : '<p class="pa-hint">没有发现明显拖慢打开的地方。</p>'}
-      ${r.warn.map((w) => card(w, true)).join("")}
-      ${r.tips.map((w) => card(w, false)).join("")}
-      <details class="pa-more pa-breathe"><summary>详细数据</summary><div class="pa-details-body">
-      ${r.timeline.length > 1 ? `<h3 class="pa-h">打开过程</h3>
-      <div class="pa-tl">${r.timeline.map((t) => `<div><span>${esc(t.label)}${t.n > 1 ? `<i>×${t.n}</i>` : ""}</span><i class="pa-tl-track"><b style="left:${pct(t.start)};width:${pct(Math.max(t.end - t.start, total * 0.006))}"></b></i><em>${fmtMs(t.end)}</em></div>`).join("")}
-        ${r.readyAt ? `<div class="pa-tl-ready"><span>启动完成</span><i class="pa-tl-track"><b style="left:${pct(r.readyAt)}"></b></i><em>${fmtMs(r.readyAt)}</em></div>` : ""}</div>
-      ${tip("每一行是该类请求从第一笔开始到最后一笔结束的范围，中间可能有空档；右侧是结束于打开后第几秒。")}` : ""}
-      <h3 class="pa-h">打开时的请求</h3>
-      <div class="pa-rtable" role="table">
-        <div class="pa-rt-head" role="row"><span>类别</span><span>笔数</span><span>结束于</span><span>忙碌时长</span><span>实际传输</span></div>
-        ${r.groups.map((g) => `<div class="pa-rt-row" role="row"><span>${esc(g.label)}${noteCell(g) ? `<small>${esc(noteCell(g))}</small>` : ""}</span><span>${g.n}</span><span>${fmtMs(g.end)}</span><span>${fmtMs(g.busy)}</span><span>${sizeCell(g)}</span></div>`).join("")}
-      </div>
-      ${tip(`<span class="pa-narrow-only">窄屏上省略了笔数和忙碌时长，可在宽屏或导出的报告里查看。</span>「结束于」是这一类最后一笔请求在打开后第几秒结束，不是它的耗时。「忙碌时长」是这一类请求时间段的并集，同时进行的不重复计算；各类之间也有重叠，不能相加。「实际传输」是经过网络的字节，缓存命中时为 0。`)}
-      <h3 class="pa-h">单笔耗时最长的请求</h3>
-      ${r.slow.length ? `<div class="pa-rank">${r.slow.map((s) => `<div title="${esc(redactUrl(s.url))}"><span>${esc(CAT_LABEL[s.cat] || s.cat)}${s.provider ? `<i class="pa-dim">·${esc(s.provider)}</i>` : ""}</span>${bar(s.dur, r.slow[0].dur)}<em>${fmtMs(s.dur)}${s.transfer ? ` · ${fmtSize(s.transfer)}` : s.transfer == null ? " · 体积未取得" : ""}</em></div>`).join("")}</div>
-      ${tip("单笔耗时从发出请求算到接收完毕，包含排在其他请求后面等待、等待首字节和接收数据，不全是服务器处理时间。点下方「每笔明细」可以看分段。")}` : '<p class="pa-hint">没有超过 0.3 秒的请求，或未记录到。</p>'}
-      <h3 class="pa-h">最大的预设（内存中）</h3>
-      <div class="pa-rank">${r.presets.slice(0, 8).map((p) => `<div><span>${p.api !== "openai" ? `<i class="pa-dim">${esc(PRESET_APIS.find(([a]) => a === p.api)?.[1] || "")}·</i>` : ""}${esc(p.name)}</span>${bar(p.size, maxP)}<em>${fmtSize(p.size)}</em></div>`).join("") || '<p class="pa-hint">未读取到</p>'}</div>
-      <h3 class="pa-h">扩展在设置文件中的数据</h3>
-      <div class="pa-rank">${r.extData.filter((p) => p.size >= 1024).slice(0, 8).map((p) => `<div><span>${esc(p.key)}</span>${bar(p.size, maxE)}<em>${fmtSize(p.size)}</em></div>`).join("") || '<p class="pa-hint">均小于 1 KB。</p>'}</div>
-      <h3 class="pa-h">这次测量覆盖不到的</h3>
-      <ul class="pa-gaps">${r.gaps.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
-      <p class="pa-hint">${r.extEnabled != null ? `第三方扩展：已开启 ${r.extEnabled} 个，共安装 ${r.extTotal} 个。` : ""}世界书 ${r.worldCount} 本。如仅在长时间未使用后首次打开较慢，可能是云服务器休眠后重新启动；这次测量无法区分。</p>
-      </div></details>`;
+    if (el.hidden) el.hidden = false;
+    const cls = `mdl-badge is-${st.kind}`;
+    if (el._c !== cls) {
+      el._c = cls;
+      el.className = cls;
+    }
+    setTxt(txtEl, st.text);
   }
-  function showDetail() {
-    if (!last) return;
-    if (!accClosed(detail)) { accHidden(detail, false); return; }
-    const rows = last.reqs.slice().sort((a, b) => a.start - b.start).slice(0, 400);
-    const cacheText = { hit: "缓存", revalidated: "校验", unknown: "未取得", network: "" };
-    detail.innerHTML = `<h3 class="pa-h">每笔请求（按开始时间，最多 400 笔）</h3>
-      <div class="pa-hscroll"><div class="pa-rtable pa-rt-detail" role="table">
-        <div class="pa-rt-head" role="row"><span>地址（已隐去名称）</span><span>开始</span><span>耗时</span><span>首字节／接收</span><span>传输／解压后</span></div>
-        ${rows.map((x) => `<div class="pa-rt-row" role="row"><span>${esc(redactUrl(x.url))}<small>${esc(CAT_LABEL[x.cat] || x.cat)}${x.provider ? ` · ${esc(x.provider)}接口` : ""}${x.sw ? " · Service Worker" : ""}${cacheText[x.cache] ? ` · ${cacheText[x.cache]}` : ""}</small><small class="pa-rt-more">首字节 ${x.ttfb == null ? "—" : fmtMs(x.ttfb)} / 接收 ${x.recv == null ? "—" : fmtMs(x.recv)} · ${x.transfer == null ? "传输未取得" : `${fmtSize(x.transfer)} / ${fmtSize(x.decoded)}`}</small></span><span>${fmtMs(x.start)}</span><span>${fmtMs(x.dur)}</span><span>${x.ttfb == null ? "—" : fmtMs(x.ttfb)} / ${x.recv == null ? "—" : fmtMs(x.recv)}</span><span>${x.transfer == null ? "未取得" : `${fmtSize(x.transfer)} / ${fmtSize(x.decoded)}`}</span></div>`).join("")}
-      </div></div>
-      <p class="pa-hint">「首字节」是从发出请求到收到第一个字节，包含网络往返，不等于服务器处理时间。</p>`;
-    accHidden(detail, true);
-    scrollToView(detail, "start", true);
+
+  function syncBarAria(i) {
+    const b = buckets[i];
+    const bar = dom.bars[i];
+    if (!b || !bar) return;
+    const lbl = b.beforeOpen
+      ? `第 ${i + 1} 段，酒馆尚未启动`
+      : `${mdlFmtRel(windowEnd - b.end)}，${b.count ? `${MDL_LEVEL_LABELS[b.level]}，卡顿 ${b.count} 次，最长 ${mdlFmtMs(b.maxMs)}` : "运行流畅"}`;
+    if (bar._mdlLbl !== lbl) {
+      bar._mdlLbl = lbl;
+      bar.setAttribute("aria-label", lbl);
+    }
   }
+
+  function paintDetail(idx, jSnap) {
+    if (!buckets.length) return;
+    const clamped = Math.max(0, Math.min(buckets.length - 1, idx));
+    if (selIdx !== clamped) {
+      if (selIdx >= 0 && selIdx < dom.bars.length) {
+        dom.bars[selIdx].classList.remove("is-sel");
+        dom.bars[selIdx].setAttribute("aria-pressed", "false");
+      }
+      selIdx = clamped;
+      dom.bars[selIdx].classList.add("is-sel");
+      dom.bars[selIdx].setAttribute("aria-pressed", "true");
+    }
+    const mode = jSnap ? jSnap.mode : jankSummary({ fast: true }).mode;
+    if (mode === "none") {
+      setTxt(dom.detailMain, "当前浏览器不支持监测页面卡顿");
+      setTxt(dom.detailSub, "");
+      return;
+    }
+    const info = mdlBucketDetail(buckets[selIdx], windowEnd, name());
+    setTxt(dom.detailMain, info.main);
+    setTxt(dom.detailSub, info.sub);
+  }
+
+  function paintStartupDetail() {
+    if (!dom.detStartup.open) return;
+    detailsDirty.startup = false;
+    const wf = mdlBuildStartupWaterfall(lastReport);
+    if (!wf.bars.length) {
+      dom.bodyStartup.innerHTML = `<p class="mdl-muted">本次启动未记录到阶段耗时。</p>`;
+      return;
+    }
+    const mid = wf.scaleMs / 2;
+    const wfHtml = `<div class="mdl-wf">${wf.bars.map((b) => `<div class="mdl-wf-row">
+      <span class="mdl-wf-lbl">${esc(b.label)}${b.n > 1 ? ` ×${b.n}` : ""}</span>
+      <span class="mdl-wf-track"><span class="mdl-wf-bar" style="left:${b.left}%;width:${b.width}%"></span></span>
+      <span class="mdl-wf-ms">${esc(mdlFmtMs(b.end))}</span>
+    </div>`).join("")}
+    <div class="mdl-wf-axis"><span>0 s</span><span>${esc(mdlFmtAxisSec(mid))}</span><span>${esc(mdlFmtAxisSec(wf.scaleMs))}</span></div></div>`;
+    const notesHtml = wf.lateNotes.length
+      ? `<p class="mdl-muted mdl-note-gap">${esc(wf.lateNotes.join("；"))}。</p>`
+      : "";
+    const groups = lastReport?.groups || [];
+    const tblHtml = groups.length
+      ? `<div class="mdl-mini-table">${groups.slice(0, 8).map((g) => `<div class="mdl-mini-tr"><span>${esc(g.label)}（${g.n} 笔）</span><span>${esc(mdlFmtMs(g.busy))}</span></div>`).join("")}</div>`
+      : "";
+    dom.bodyStartup.innerHTML = wfHtml + notesHtml + tblHtml;
+  }
+
+  function paintDataDetail() {
+    if (!dom.detData.open) return;
+    detailsDirty.data = false;
+    const r = lastReport;
+    if (!r) {
+      dom.bodyData.innerHTML = `<p class="mdl-muted">正在统计数据…</p>`;
+      return;
+    }
+    const rows = [
+      ["全部预设", `${r.presets?.length || 0} 份`, mdlFmtSize(r.presetTotal || 0)],
+      ["扩展设置", `${r.extData?.length || 0} 项`, mdlFmtSize(r.extDataTotal || 0)],
+      ["角色卡", `${r.charCount || 0} 张`, r.lazyChars ? "按需加载" : "启动时读取"]
+    ];
+    if (r.settingsOnce > 0) rows.push(["设置请求实际传输", r.settingsCount > 1 ? `${r.settingsCount} 次` : "1 次", mdlFmtSize(r.settingsOnce)]);
+    dom.bodyData.innerHTML = `<div class="mdl-mini-table">${rows.map(([k, m, v]) => `<div class="mdl-mini-tr"><span>${esc(k)}<small class="mdl-mini-sub"> · ${esc(m)}</small></span><span>${esc(v)}</span></div>`).join("")}</div>
+      <p class="mdl-muted mdl-note-gap">「启动时加载的数据」统计启动时读取的全部类型预设和设置，与「清理」页的「空间占用」统计范围不同。${goClean ? ' <button type="button" class="mdl-textlink" data-h="clean">前往清理</button>' : ""}</p>`;
+  }
+
+  function paintOwnDetail(jSnap) {
+    if (!dom.detOwn.open) return;
+    detailsDirty.own = false;
+    const j = jSnap || jankSummary({ fast: true });
+    if (!j.own.length) {
+      dom.bodyOwn.innerHTML = `<p class="mdl-muted">暂无耗时记录。</p>`;
+      return;
+    }
+    dom.bodyOwn.innerHTML = `<div class="mdl-mini-table">${j.own.slice(0, 12).map((x) => `<div class="mdl-mini-tr"><span>${esc(x.label)}<small class="mdl-mini-sub"> · ${x.n} 次</small></span><span>最长 ${esc(mdlFmtMs(x.max))}</span></div>`).join("")}</div>`;
+  }
+
+  function paintFast() {
+    const j = jankSummary({ fast: true });
+    const n = name();
+    setTxt(dom.laneLbl, `${n}工作线`);
+    setTxt(dom.ownName, n);
+
+    windowEnd = j.now;
+    const openT = Number.isFinite(j.openedAt) ? j.openedAt : 0;
+    const winMs = winMode === "30m" ? 30 * 60000 : winMode === "2h" ? 2 * 3600000 : Math.max(60000, windowEnd - openT);
+    const windowStart = winMode === "all" ? openT : windowEnd - winMs;
+    buckets = mdlBuildBuckets(j.stalls, j.work, windowStart, windowEnd, openT);
+
+    for (let i = 0; i < 40; i++) {
+      const b = buckets[i];
+      const bar = dom.bars[i];
+      const lane = dom.lanes[i];
+      const key = b.beforeOpen ? "b" : String(b.level);
+      if (bar._mdlKey !== key) {
+        bar._mdlKey = key;
+        const base = b.beforeOpen ? "mdl-bar is-before" : `mdl-bar is-l${b.level}`;
+        bar.className = selIdx === i ? `${base} is-sel` : base;
+      }
+      const sig = b.beforeOpen ? "b" : `${b.level}:${b.count}:${Math.round(b.maxMs)}`;
+      if (bar._mdlSig !== sig) {
+        bar._mdlSig = sig;
+        syncBarAria(i);
+      }
+      const on = !b.beforeOpen && b.mdlWorked;
+      if (lane._mdlOn !== on) {
+        lane._mdlOn = on;
+        lane.classList.toggle("is-on", on);
+      }
+    }
+
+    if (winMode === "30m") {
+      setTxt(dom.axL, "30 分钟前");
+      setTxt(dom.axC, "15 分钟前");
+    } else if (winMode === "2h") {
+      setTxt(dom.axL, "2 小时前");
+      setTxt(dom.axC, "1 小时前");
+    } else {
+      setTxt(dom.axL, "启动时");
+      setTxt(dom.axC, mdlFmtRel((windowEnd - windowStart) / 2, true));
+    }
+    setTxt(dom.axR, "现在");
+
+    const nextIdx = userPicked && selIdx >= 0 && selIdx < 40 ? selIdx : mdlPickDefaultBucket(buckets);
+    paintDetail(nextIdx, j);
+
+    const ownMaxMs = j.own.length ? j.own[0].max : 0;
+    const r = lastReport;
+    const startupMs = r ? (r.readyAt != null ? r.readyAt : (r.startupEnd != null ? r.startupEnd : (r.loadEvent || r.domReady || null))) : null;
+    const startupBytes = r ? (r.presetTotal || 0) + (r.extDataTotal || 0) : 0;
+    const v = mdlHealthVerdict({
+      name: n,
+      mode: j.mode,
+      jankCount: j.count,
+      mdlBlameCount: j.overlapped,
+      ownMaxMs,
+      startupMs,
+      startupBytes
+    });
+
+    const badgeCls = `mdl-badge is-${v.statusKind}`;
+    if (dom.badge._c !== badgeCls) {
+      dom.badge._c = badgeCls;
+      dom.badge.className = badgeCls;
+    }
+    setTxt(dom.badgeTxt, v.statusText);
+    setTxt(dom.headline, v.headline);
+    const up = mdlFmtUptime(windowEnd - openT);
+    setTxt(dom.sub, `酒馆已运行${/^\d/.test(up) ? ` ${up}` : up}，持续监测中`);
+
+    setTxt(dom.valStartup, startupMs != null ? mdlFmtMs(startupMs) : (r ? "未测得" : "检测中"));
+    setStatusBadge(dom.stStartup, dom.stStartupTxt, r ? v.startupStatus : null);
+
+    setTxt(dom.valData, r ? mdlFmtSize(startupBytes) : "检测中");
+    setStatusBadge(dom.stData, dom.stDataTxt, r ? v.dataStatus : null);
+
+    setTxt(dom.valOwn, ownMaxMs > 0 ? `最长 ${mdlFmtMs(ownMaxMs)}` : "0 ms");
+    setStatusBadge(dom.stOwn, dom.stOwnTxt, v.ownStatus);
+
+    detailsDirty.startup = true;
+    detailsDirty.data = true;
+    detailsDirty.own = true;
+    if (dom.detStartup.open) paintStartupDetail();
+    if (dom.detData.open) paintDataDetail();
+    if (dom.detOwn.open) paintOwnDetail(j);
+  }
+
+  async function runCollect() {
+    if (collecting) return;
+    collecting = true;
+    lastCollectAt = Date.now();
+    try {
+      lastReport = await collectHealth();
+    } catch (e) {
+      toast(`检查出错：${e.message}`, "error");
+    } finally {
+      collecting = false;
+    }
+    if (sec.isConnected) paintFast();
+  }
+
+  function openAboutSheet() {
+    const j = jankSummary();
+    const r = lastReport;
+    const modeDesc = {
+      loaf: "使用浏览器「长动画帧（LoAF）」接口：单帧超过 50 ms 记为一次卡顿，并记录各脚本耗时。",
+      longtask: "使用浏览器「长任务」接口：主线程被连续占住超过 50 ms 记为一次卡顿。",
+      timer: "当前浏览器未开放长帧接口，按每秒计时器延迟超过 120 ms 估算。",
+      none: "当前浏览器未提供页面卡顿监测接口。"
+    }[j.mode] || "未测得。";
+    const readyTxt = r?.readyAt != null ? mdlFmtMs(r.readyAt) : (r?.readySource === "late" ? "未记录（本扩展加载时酒馆已启动完成）" : "未记录");
+    const gaps = (r?.gaps || []).map((g) => `<li>${esc(g)}</li>`).join("");
+    sheet({
+      place: "center",
+      title: "口径说明",
+      body: `<div class="mdl-about">
+        <p>${esc(modeDesc)}</p>
+        <p>启动时间点：页面 DOM 就绪 ${esc(r?.domReady ? mdlFmtMs(r.domReady) : "未取得")}，酒馆启动完成（APP_READY）${esc(readyTxt)}。启动之后才发起的请求单独标注，不画进启动瀑布图。</p>
+        <p>卡顿程度：轻微 50～99 ms，明显 100～199 ms，严重 200 ms 及以上。页面总结论仅反映${esc(name())}自身是否参与卡顿。</p>
+        ${gaps ? `<ul class="mdl-about-list">${gaps}</ul>` : ""}
+      </div>`,
+      actions: [{ label: "知道了", kind: "primary", value: true }]
+    });
+  }
+
   function exportReport() {
-    if (!last) return;
-    const report = buildDiagReport({ version: VERSION, kind: BUILD_KIND, measure: last, presets: last.presets, extData: last.extData, charCount: last.charCount, lazyChars: last.lazyChars, compat: typeof lastCompatSummary === "function" ? lastCompatSummary() : null });
+    if (!lastReport) {
+      toast("请稍等检查完成后再导出");
+      return;
+    }
+    const report = buildDiagReport({
+      version: VERSION,
+      kind: BUILD_KIND,
+      measure: lastReport,
+      presets: lastReport.presets,
+      extData: lastReport.extData,
+      charCount: lastReport.charCount,
+      lazyChars: lastReport.lazyChars,
+      compat: typeof lastCompatSummary === "function" ? lastCompatSummary() : null
+    });
     const t = new Date();
     const stamp = `${t.getFullYear()}${String(t.getMonth() + 1).padStart(2, "0")}${String(t.getDate()).padStart(2, "0")}-${String(t.getHours()).padStart(2, "0")}${String(t.getMinutes()).padStart(2, "0")}`;
     downloadBlob(new Blob([JSON.stringify(report, null, 2)], { type: "application/json" }), `diagnostics-${stamp}.json`);
-    toast("已交给浏览器下载诊断报告。报告不含预设正文、聊天内容和密钥，角色、聊天等文件名已隐去");
+    toast("已导出诊断报告，不含预设正文、聊天内容和密钥");
   }
-  sec.querySelector("[data-h=run]").addEventListener("click", run);
-  box.addEventListener("click", (e) => {
-    if (!e.target.closest("[data-h=jankclear]")) return;
-    jankClear();
-    run();
+
+  // 事件委托：40 根条形只绑一份监听（pointerover / focusin / click / 左右方向键）
+  dom.strip.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    const b = e.target.closest(".mdl-bar");
+    if (!b) return;
+    const idx = Number(b.dataset.i);
+    if (idx !== selIdx) {
+      userPicked = true;
+      paintDetail(idx);
+    }
   });
-  sec.querySelector("[data-h=detail]").addEventListener("click", showDetail);
-  sec.querySelector("[data-h=export]").addEventListener("click", exportReport);
-  box.addEventListener("click", (e) => {
-    if (e.target.closest("[data-h=clean]")) goClean?.();
+  dom.strip.addEventListener("focusin", (e) => {
+    const b = e.target.closest(".mdl-bar");
+    if (!b) return;
+    const idx = Number(b.dataset.i);
+    syncBarAria(idx);
+    if (idx !== selIdx) {
+      userPicked = true;
+      paintDetail(idx);
+    }
   });
-  // 每次切到这一页都重新检查（清理、归档之后数字会变）
-  let lastRun = 0;
+  dom.strip.addEventListener("click", (e) => {
+    const b = e.target.closest(".mdl-bar");
+    if (!b) return;
+    userPicked = true;
+    paintDetail(Number(b.dataset.i));
+  });
+  dom.strip.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const b = e.target.closest(".mdl-bar");
+    if (!b) return;
+    e.preventDefault();
+    const cur = Number(b.dataset.i);
+    const next = Math.max(0, Math.min(39, cur + (e.key === "ArrowRight" ? 1 : -1)));
+    userPicked = true;
+    paintDetail(next);
+    dom.bars[next]?.focus();
+  });
+
+  // 折叠项展开时按需渲染内部明细
+  dom.detStartup.addEventListener("toggle", () => { if (dom.detStartup.open && detailsDirty.startup) paintStartupDetail(); });
+  dom.detData.addEventListener("toggle", () => { if (dom.detData.open && detailsDirty.data) paintDataDetail(); });
+  dom.detOwn.addEventListener("toggle", () => { if (dom.detOwn.open && detailsDirty.own) paintOwnDetail(); });
+
+  sec.addEventListener("click", async (e) => {
+    const w = e.target.closest("[data-win]");
+    if (w) {
+      const next = w.dataset.win;
+      if (next && next !== winMode) {
+        winMode = next;
+        userPicked = false;
+        for (let i = 0; i < dom.winBtns.length; i++) {
+          dom.winBtns[i].setAttribute("aria-pressed", String(dom.winBtns[i] === w));
+        }
+        paintFast();
+      }
+      return;
+    }
+    const h = e.target.closest("[data-h]")?.dataset.h;
+    if (!h) return;
+    if (h === "run") {
+      userPicked = false;
+      paintFast();
+      runCollect();
+    } else if (h === "about") {
+      openAboutSheet();
+    } else if (h === "export") {
+      exportReport();
+    } else if (h === "clean") {
+      goClean?.();
+    } else if (h === "clear") {
+      const ok = await confirmBox("清空卡顿记录", "清空后，本次运行期间的卡顿与耗时记录将归零并重新统计。", "清空");
+      if (!ok) return;
+      jankClear();
+      userPicked = false;
+      paintFast();
+      toast("已清空卡顿记录");
+    }
+  });
+
+  // 实时更新节流：rAF + 至多每秒 1 次；页面隐藏、面板关闭或酒馆生成时暂停
+  let liveTimer = 0;
+  let liveRaf = 0;
+  let lastLivePaint = 0;
+  function isPageActive() {
+    if (!sec.isConnected || sec.hidden || document.hidden) return false;
+    const root = sec.closest("#mcd-root");
+    if (root && root.hidden) return false;
+    if (document.body.classList.contains("is_generating")) return false;
+    try { if (ctx()?.is_send_press) return false; } catch {}
+    return true;
+  }
+  function scheduleLivePaint() {
+    if (!isPageActive() || liveRaf || liveTimer) return;
+    const wait = Math.max(0, 1000 - (Date.now() - lastLivePaint));
+    const fire = () => {
+      liveTimer = 0;
+      if (!isPageActive()) return;
+      liveRaf = requestAnimationFrame(() => {
+        liveRaf = 0;
+        if (!isPageActive()) return;
+        lastLivePaint = Date.now();
+        paintFast();
+      });
+    };
+    if (wait > 0) liveTimer = setTimeout(fire, wait);
+    else fire();
+  }
+  const unsub = typeof jankSubscribe === "function" ? jankSubscribe(scheduleLivePaint) : () => {};
+  if (typeof cleanups !== "undefined") {
+    cleanups.push(() => {
+      unsub();
+      clearTimeout(liveTimer);
+      cancelAnimationFrame(liveRaf);
+    });
+  }
+
   return {
     render() {
-      if (Date.now() - lastRun < 3000) return;
-      lastRun = Date.now();
-      run();
+      // 同步部分只原地更新 40 根条形和摘要文字（< 1 ms）；重型采集放到下一帧异步执行
+      paintFast();
+      if (!lastReport || Date.now() - lastCollectAt > 3000) {
+        setTimeout(() => { if (sec.isConnected && !sec.hidden) runCollect(); }, 0);
+      }
     }
   };
-}
-
-// 2.7.8 运行中的卡顿：打开酒馆以来页面卡了几次、卡顿时本扩展是否在处理
-function jankHtml(extData) {
-  const j = jankSummary();
-  const mins = j.minutes < 1 ? "不到 1 分钟" : `${Math.round(j.minutes)} 分钟`;
-  const how = j.mode === "loaf" ? "一帧画面超过 50 毫秒才画出记为一次卡顿，并记下这一帧里各来源脚本的耗时" : j.mode === "longtask" ? "单次占住页面超过 50 毫秒记为一次卡顿（本浏览器不提供按来源归类的记录）" : "按计时器晚到的时间估算（本浏览器不提供更准确的记录）";
-  const top = j.scripts[0];
-  const mine = extData?.find((x) => x.key === KEY);
-  let verdict;
-  if (j.mode === "none") verdict = "本浏览器不提供卡顿记录。";
-  else if (!j.count) verdict = "记录期间没有出现卡顿。卡顿再出现时，回到这一页查看。";
-  else if (top) {
-    verdict = `卡顿帧里耗时最多的是${esc(top.who)}（共 ${fmtMs(top.ms)}）。`;
-    if (j.layout.ms > top.ms) verdict += `浏览器重新计算样式和排版共 ${fmtMs(j.layout.ms)}，页面元素多或特效重时常见。`;
-    verdict += j.overlapped ? `${esc(appName())}参与 ${j.overlapped} 次，主要是「${esc(j.blame[0][0])}」。` : `${esc(appName())}没有参与。`;
-    if (!top.who.includes("（本扩展）") && top.who.startsWith("扩展")) verdict += "可停用它对比。";
-  }
-  else if (!j.overlapped) verdict = `卡顿发生时${esc(appName())}都没有在处理，原因在酒馆本身或其他扩展。可看下方「扩展在设置文件中的数据」，存得多的扩展每次保存设置都要整份上传；也可逐个停用扩展对比。`;
-  else verdict = `有 ${j.overlapped} 次卡顿发生在${esc(appName())}处理期间，主要是「${esc(j.blame[0][0])}」。导出报告发给作者可帮助定位。`;
-  const ms = (v) => v < 10 ? `${v.toFixed(1)} 毫秒` : fmtMs(v);
-  const ago = (t) => { const s = Math.max(0, Math.round((performance.now() - t) / 1e3)); return s < 60 ? `${s} 秒前` : `${Math.round(s / 60)} 分钟前`; };
-  const rows = (xs) => `<div class="pa-kvl">${xs.join("")}</div>`;
-  const row = (k, v) => `<div><span>${k}</span><em>${v}</em></div>`;
-  const any = j.count || j.own.length;
-  return `<div class="pa-jank-h"><h3 class="pa-h">运行中的卡顿 <small class="pa-dim">打开酒馆后 ${mins}</small></h3>${tip(`${how}。只记时间和处理名称，不记内容，只保存在本页内存中，刷新页面后重新开始。「重叠」指卡顿期间${esc(appName())}有一项处理超过 16 毫秒。`)}${any ? '<button type="button" class="pa-link" data-h="jankclear">清空</button>' : ""}</div>
-    <div class="pa-card pa-jank">
-      <div class="pa-tiprow pa-tiphead pa-jank-top"><p class="pa-jank-line" title="${j.count ? `卡顿 ${j.count} 次 · 最长 ${fmtMs(j.longest)} · ${esc(appName())}参与 ${j.overlapped} 次` : ""}"><b>${j.mode === "none" ? "无法记录" : j.count ? `卡顿 ${j.count} 次` : "没有卡顿"}</b>${j.count ? ` · 最长 ${fmtMs(j.longest)} · ${esc(appName())}参与 ${j.overlapped} 次` : ""}</p>${tip(`<p>${j.severe ? `${j.severe} 次超过 0.2 秒。` : ""}${verdict}${mine ? `本扩展在设置文件中的数据 ${fmtSize(mine.size)}。` : ""}</p>`, "详情", { caret: true })}</div>
-      ${j.scripts.length || j.layout.n ? `<details class="pa-breathe"><summary>卡顿时在运行的脚本</summary><div class="pa-details-body">${rows([...j.scripts.slice(0, 8).map((x) => row(esc(x.who), `${x.n} 次 · 共 ${fmtMs(x.ms)}${x.forced >= 5 ? ` · 强制排版 ${fmtMs(x.forced)}` : ""}`)), ...(j.layout.n ? [row("浏览器计算样式和排版", `${j.layout.n} 次 · 共 ${fmtMs(j.layout.ms)}`)] : [])])}</div></details>` : ""}
-      ${j.recent.length ? `<details class="pa-breathe"><summary>最近的卡顿</summary><div class="pa-details-body"><ul class="pa-notes">${j.recent.map((x) => `<li>${ago(x.at)}，${fmtMs(x.ms)}${x.owners?.length ? `，脚本来源：${esc(x.owners.join("、"))}` : ""}${x.own.length ? `，${esc(appName())}在处理：${esc(x.own.join("、"))}` : ""}</li>`).join("")}</ul></div></details>` : ""}
-      ${j.own.length ? `<details class="pa-breathe"><summary>${esc(appName())}各项处理耗时</summary><div class="pa-details-body">${rows(j.own.slice(0, 12).map((x) => row(esc(x.label), `${x.n} 次 · 最长 ${ms(x.max)} · 平均 ${ms(x.avg)}`)))}</div></details>` : ""}
-    </div>`;
 }

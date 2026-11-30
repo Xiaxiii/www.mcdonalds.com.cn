@@ -101,7 +101,7 @@ function wbEntryForm(e, hint = "") {
 async function wbEntrySheet(e, { title = "编辑条目", hint = "", onDelete = null } = {}) {
   const { body, read } = wbEntryForm(e, hint);
   const acts = [{ label: "取消", value: null }, { label: "保存", kind: "primary", value: read }];
-  if (onDelete) acts.unshift({ label: "删除", kind: "danger-soft", value: "delete", validate: async () => !!await onDelete() });
+  if (onDelete) acts.unshift({ label: "删除", kind: "danger-soft", value: "delete", holdDelete: true, validate: async () => !!await onDelete() });
   return sheet({
     title, body, wide: true, noFocus: true, guardDirty: true, actions: acts,
     onMount: (w) => {
@@ -148,7 +148,7 @@ function mountBooks(page) {
         <div class="pa-delbar-acts">
           <button class="pa-btn pa-btn-s pa-delpill-all" data-bd="all">全选</button>
           <button class="pa-btn pa-btn-s" data-bd="cancel" data-esc-del hidden>取消</button>
-          <button class="pa-btn pa-btn-s pa-btn-danger" data-bd="confirm" disabled hidden>删除</button>
+          <button class="pa-btn pa-btn-s pa-btn-danger pa-hdel" data-bd="confirm" data-hdel="soft" disabled hidden>删除</button>
         </div>
       </div>
       ${splitterHtml("拖动调整世界书列表和条目的宽度")}
@@ -632,7 +632,7 @@ function mountBooks(page) {
         <button class="pa-link" data-ed="all">全选</button>
         <div class="pa-delbar-acts">
           <button class="pa-btn pa-btn-s" data-ed="cancel" data-esc-del>取消</button>
-          <button class="pa-btn pa-btn-s pa-btn-danger" data-ed="confirm" disabled>删除</button>
+          <button class="pa-btn pa-btn-s pa-btn-danger pa-hdel" data-ed="confirm" data-hdel="soft" disabled>删除</button>
         </div>
       </div>`;
     const q = detail.querySelector("[data-e=q]");
@@ -737,22 +737,13 @@ function mountBooks(page) {
     st.entryDelSel.clear();
     paintEntries();
   }
-  // 删除整本世界书：删前可下载备份；全局列表、角色附加世界书里的链接由酒馆一起去掉
+  // 删除整本世界书：先收进「最近删除」（7 天留存），再删除，无二次确认弹窗
   async function deleteOpenBook() {
     const n = st.open;
     if (!n) return;
-    const go = await confirmDeleteOfferBackup("删除世界书", `<p class="pa-p">删除「${esc(n)}」后，酒馆里找不回来，需要的话先下载备份。</p>`, async () => {
-      try {
-        const data = await mods.wi.loadWorldInfo(n);
-        if (!data || typeof data !== "object") throw new Error("读取结果为空");
-        downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${n}.json`);
-        return `已让浏览器下载「${esc(n)}.json」，可在下载记录里确认。`;
-      } catch (e) {
-        return `读取失败，没有下载：${esc(e?.message || e)}`;
-      }
-    });
-    if (!go) return;
     try {
+      const snap = await mods.wi.loadWorldInfo(n).catch(() => null);
+      if (snap && typeof snap === "object") trashAdd("world", n, snap, `${Object.keys(snap.entries || {}).length} 条`);
       await deleteWorldbook(n);
     } catch (e) {
       return toast("删除失败：" + e.message, "error");
@@ -760,33 +751,17 @@ function mountBooks(page) {
     st.counts.delete(n);
     closeBook();
     render();
-    toast(`已删除世界书「${n}」`, "success");
+    toast(`已删除世界书「${n}」，可在「清理 → 最近删除」恢复`, "success");
   }
-  // 列表页原地多选删除选中的世界书，删前居中轻浮卡片提供下载备份
+  // 列表页原地多选长按删除选中的世界书：自动收入「最近删除」，无二次弹窗
   async function deleteSelectedBooks() {
     const names = [...st.delSel];
     if (!names.length) return;
-    const desc = names.length === 1
-      ? `<p class="pa-p">删除「${esc(names[0])}」后，酒馆里找不回来，需要的话先下载备份。</p>`
-      : `<p class="pa-p">删除选中的 ${names.length} 本世界书（${esc(names.slice(0, 4).join("、"))}${names.length > 4 ? " 等" : ""}）后，酒馆里找不回来，需要的话先下载备份。</p>`;
-    const go = await confirmDeleteOfferBackup("删除世界书", desc, async () => {
-      const ok = [], bad = [];
-      for (const name of names) {
-        try {
-          const data = await mods.wi.loadWorldInfo(name);
-          if (!data || typeof data !== "object") throw new Error("读取结果为空");
-          downloadBlob(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }), `${name}.json`);
-          ok.push(`${name}.json`);
-        } catch (err) {
-          bad.push(`${name}（${err?.message || err}）`);
-        }
-      }
-      return `${ok.length ? `已让浏览器下载 ${ok.length} 个文件（${esc(ok.join("、"))}），可在下载记录里确认。` : ""}${bad.length ? `读取失败，没有下载：${esc(bad.join("、"))}` : ""}`;
-    });
-    if (!go) return;
     const done = [], fail = [];
     for (const name of names) {
       try {
+        const snap = await mods.wi.loadWorldInfo(name).catch(() => null);
+        if (snap && typeof snap === "object") trashAdd("world", name, snap, `${Object.keys(snap.entries || {}).length} 条`);
         await deleteWorldbook(name);
         st.counts.delete(name);
         done.push(name);
@@ -796,19 +771,19 @@ function mountBooks(page) {
     }
     if (done.includes(st.open)) closeBook();
     setBookDelMode(false);
-    if (done.length) toast(done.length === 1 ? `已删除世界书「${done[0]}」` : `已删除 ${done.length} 本世界书`, "success");
+    if (done.length) toast(done.length === 1 ? `已删除世界书「${done[0]}」，可在「清理 → 最近删除」恢复` : `已删除 ${done.length} 本世界书，可在「清理 → 最近删除」恢复`, "success");
     if (fail.length) toast("没删掉：" + fail.join("；"), "error");
   }
-  // 删掉了返回 true；取消、没删成返回 false
+  // 删掉了返回 true；没删成返回 false
   async function deleteSingleEntry(uid) {
     const n = st.open;
     const e = st.entries?.find((x) => String(x.uid) === String(uid));
     if (!n || !e) return false;
-    if (!await confirmBox("删除条目", `删除「${wbEntryName(e)}」？${backupOn() ? "删除前会备份这本世界书，可在页头的备份按钮或「清理 → 本地备份」恢复。" : ""}`, "删除", true)) return false;
     if (!await backupOnce(n)) return false;
     try {
+      trashAdd("wb_entry", wbEntryName(e), { book: n, entry: structuredClone(e) }, `世界书「${n}」`);
       await deleteWorldEntry(n, uid);
-      toast("已删除", "success");
+      toast(`已删除「${wbEntryName(e)}」，可在「清理 → 最近删除」恢复`, "success");
     } catch (err) {
       toast("删除失败：" + err.message, "error");
       return false;
@@ -835,11 +810,14 @@ function mountBooks(page) {
     const n = st.open;
     const uids = [...st.entryDelSel];
     if (!n || !uids.length) return;
-    if (!await confirmBox("删除条目", `删除选中的 ${uids.length} 条？${backupOn() ? "删除前会备份这本世界书，可在页头的备份按钮或「清理 → 本地备份」恢复。" : ""}`, "删除", true)) return;
     if (!await backupOnce(n)) return;
     try {
+      const idSet = new Set(uids.map(String));
+      for (const e of st.entries || []) {
+        if (idSet.has(String(e.uid))) trashAdd("wb_entry", wbEntryName(e), { book: n, entry: structuredClone(e) }, `世界书「${n}」`);
+      }
       const removed = await deleteWorldEntries(n, uids);
-      toast(`已删除 ${removed} 条`, "success");
+      toast(`已删除 ${removed} 条，可在「清理 → 最近删除」恢复`, "success");
     } catch (err) {
       return toast("删除失败：" + err.message, "error");
     }
@@ -853,7 +831,7 @@ function mountBooks(page) {
       { label: "重命名世界书", value: "rename" },
       { label: "批量删除条目", value: "delentries" },
       { label: "查看本地备份", value: "backups" },
-      { label: "删除这本世界书", value: "delbook", danger: true }
+      { label: "删除这本世界书", sub: "长按删除 · 进最近删除", value: "delbook", danger: true, holdDelete: true }
     ]);
     if (v === "rename") return renameOpen();
     if (v === "backups") return backupsSheet(`世界书：${n}`);
@@ -866,7 +844,7 @@ function mountBooks(page) {
     const v = await pickBox(wbEntryName(e), [
       { label: "编辑", value: "edit" },
       { label: "复制一条", value: "dup" },
-      { label: "删除条目", value: "del", danger: true }
+      { label: "删除条目", sub: "长按删除", value: "del", danger: true, holdDelete: true }
     ]);
     if (v === "edit") return editEntry(uid);
     if (v === "dup") return duplicateEntry(uid);
@@ -944,7 +922,7 @@ function mountBooks(page) {
     Object.assign(pane, { uid: e.uid, n: st.open, form, entry: e });
     paneEl.innerHTML = `<div class="pa-editpane-head"><b></b><button class="pa-icon-btn" data-ep="x" aria-label="关闭编辑栏" title="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div class="pa-editpane-body"></div>
-      <div class="pa-editpane-foot"><button class="pa-btn pa-btn-danger-soft pa-ep-del" data-ep="del">删除</button><button class="pa-btn" data-ep="copy" title="把现在填的内容另存一条，放在这条后面">复制</button><button class="pa-btn" data-ep="close">取消</button><button class="pa-btn pa-btn-primary" data-ep="save">保存</button></div>`;
+      <div class="pa-editpane-foot"><button class="pa-btn pa-btn-danger-soft pa-ep-del pa-hdel" data-ep="del" data-hdel="soft">删除</button><button class="pa-btn" data-ep="copy" title="把现在填的内容另存一条，放在这条后面">复制</button><button class="pa-btn" data-ep="close">取消</button><button class="pa-btn pa-btn-primary" data-ep="save">保存</button></div>`;
     paneEl.querySelector(".pa-editpane-head b").textContent = wbEntryName(e);
     paneEl.querySelector(".pa-editpane-body").append(form.body);
     paneEl.hidden = false;

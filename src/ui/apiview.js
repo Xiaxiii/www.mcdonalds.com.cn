@@ -301,7 +301,7 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
       if (cm) {
         const c = cats().find((x) => x.id === cm.dataset.catmenu);
         if (!c) return;
-        const a = await pickBox(`分类「${c.name}」`, [{ label: "编辑模型", sub: "勾选要留下的模型", value: "edit" }, { label: "改名", value: "rename" }, { label: "删除分类", sub: "模型不受影响", value: "del", danger: true }]);
+        const a = await pickBox(`分类「${c.name}」`, [{ label: "编辑模型", sub: "勾选要留下的模型", value: "edit" }, { label: "改名", value: "rename" }, { label: "删除分类", sub: "长按删除 · 模型不受影响", value: "del", danger: true, holdDelete: true }]);
         if (a === "edit") {
           selecting = true;
           editing = c;
@@ -316,9 +316,9 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
             saveCats();
           }
         } else if (a === "del") {
-          if (!await confirmBox("删除分类", `删除「${c.name}」？里面的模型不受影响。`, "删除", true)) return;
           site.modelCats = cats().filter((x) => x !== c);
           saveCats();
+          toast(`已删除分类「${c.name}」`, "success");
         }
         return paint();
       }
@@ -917,7 +917,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const kept = Object.keys(s.reasoningByPreset || {}).length;
     const reasoningBody = follow
       ? rows.map(reasoningRow).join("") + '<button class="pa-srow pa-optadd" data-a="reasoningadd" type="button">＋ 给其他预设设置</button>'
-      : info("开启后", "离开预设时记下推理格式，切回时恢复") + (kept ? `<div class="pa-srow"><div class="pa-srow-main"><b>已记住 ${kept} 个预设</b></div><button class="pa-btn pa-btn-s pa-btn-danger-soft" data-a="reasoningclear">清除</button></div>` : "");
+      : info("开启后", "离开预设时记下推理格式，切回时恢复") + (kept ? `<div class="pa-srow"><div class="pa-srow-main"><b>已记住 ${kept} 个预设</b></div><button class="pa-btn pa-btn-s pa-btn-danger-soft pa-hdel pa-hdel-hard" data-a="reasoningclear" data-hdel="hard">清除</button></div>` : "");
     if (optsBox === sitesBox) return;
     optsBox.innerHTML = `
         ${optCard("chattoast", `<input type="checkbox" data-o="chattoast" aria-label="换角色或聊天时，提示当前预设和模型" ${s.chatToast !== false ? "checked" : ""}>`, "换角色或聊天时，提示当前预设和模型", 0,
@@ -944,7 +944,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const tag = showBreaks(x.r.prefix).trim();
     return `<div class="pa-srow pa-rrow${x.cur ? " pa-srow-on" : ""}" data-name="${esc(x.name)}">
           <div class="pa-srow-main"><b title="${esc(x.name)}">${esc(x.name)}</b>${x.cur ? '<span class="pa-chip">当前</span>' : ""}<small class="pa-rfmt" title="${esc(reasoningSummary(x.r))}"><code class="pa-rtag">${esc(tag || "无前缀")}</code><span class="pa-rauto${x.r.auto_parse ? " on" : ""}">${x.r.auto_parse ? "自动解析" : "不解析"}</span></small></div>
-          <button class="pa-btn pa-btn-s" data-a="reasoningedit">修改</button>${x.cur ? "" : '<button class="pa-btn pa-btn-s pa-btn-danger-soft" data-a="reasoningdel">删除</button>'}
+          <button class="pa-btn pa-btn-s" data-a="reasoningedit">修改</button>${x.cur ? "" : '<button class="pa-btn pa-btn-s pa-btn-danger-soft pa-hdel" data-a="reasoningdel" data-hdel="soft">删除</button>'}
         </div>`;
   }
   async function getModels(site) {
@@ -968,12 +968,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   const failMsg = (site, k) => `「${keyName(site, k)}」密钥请求失败（额度用完或已失效）`;
   // 编辑窗口里的一个密钥：已有的带着密钥库编号、模型；新加的只有编号
   const blankKey = () => ({ id: uid(), name: "", secretId: null, keyMask: "", localKey: false, model: "", models: [] });
-  // 删除站点：先问（编辑窗里在关窗前问，点「取消」时窗口和填写的内容都还在），再删
-  function askDelSite(site) {
-    const users = settings().schemes.filter((sc) => schemeConn(sc)?.siteId === site.id);
-    return confirmBox("删除站点", `删除「${site.name}」？酒馆密钥库中的密钥不会删除。${users.length ? `${users.length} 个方案使用此站点，将保留其网址、模型和密钥记录。` : ""}`, "删除", true);
-  }
   function dropSite(site) {
+    trashAdd("site", site.name || "未命名站点", structuredClone(site), site.url ? hostOf(site.url) : SOURCES[site.source]?.label || "API 站点");
     settings().schemes.filter((sc) => schemeConn(sc)?.siteId === site.id).forEach((sc) => { sc.conn = { ...schemeConn(sc), siteId: null }; delete sc.siteId; });
     settings().sites = sites().filter((x) => x.id !== site.id);
     if (settings().activeSiteId === site.id) settings().activeSiteId = null;
@@ -1260,7 +1256,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
           btn.textContent = "获取模型列表";
         });
       },
-      actions: [...isNew ? [] : [{ label: "删除", kind: "danger-soft", value: "del", validate: () => askDelSite(site) }], { label: "取消", value: null }, {
+      actions: [...isNew ? [] : [{ label: "删除", kind: "danger-soft", value: "del", holdDelete: true }], { label: "取消", value: null }, {
         label: "保存",
         kind: "primary",
         validate: (w) => {
@@ -1757,10 +1753,10 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       else btn.textContent = t;
     };
     if (a === "reasoningclear") {
-      if (!await confirmBox("清除推理格式记录", "清除所有预设记住的推理格式？当前酒馆设置不变。", "清除")) return;
       settings().reasoningByPreset = {};
       if (reasoningFollowOn()) rememberReasoning();
       saveSettings();
+      toast("已清除所有推理格式记录", "success");
       return render();
     }
     if (a === "reasoningedit" || a === "reasoningadd") {
@@ -1785,9 +1781,10 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     }
     if (a === "reasoningdel") {
       const name = from?.closest(".pa-rrow")?.dataset.name;
-      if (!name || !await confirmBox("删除推理格式记录", `删除「${name}」记住的推理格式？切到它时将保持当时的设置。`, "删除", true)) return;
+      if (!name) return;
       delete reasoningStore()[name];
       saveSettings();
+      toast(`已删除「${name}」的推理格式记录`, "success");
       return render();
     }
     // 2.12.19 分组子行原地呼吸展开、收起

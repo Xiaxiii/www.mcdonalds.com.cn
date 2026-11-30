@@ -1,8 +1,18 @@
 // 2.7.8 运行中的卡顿记录：页面卡顿（浏览器长任务）和本扩展自身处理的耗时，
 // 供「体检 → 运行中的卡顿」判断卡顿是不是本扩展造成的。只记时间和名称，不记内容，只在内存里。
 // 优先用「长动画帧」（新版 Chrome、Edge、安卓，可归到具体扩展），其次用长任务；Safari 都不提供，改用计时器延迟估算。
-var JANK = { since: performance.now(), mode: "none", stalls: [], own: new Map(), ownSlow: [], scripts: new Map(), layout: { n: 0, ms: 0 }, started: false };
-var JANK_KEEP = 300;
+var JANK = { since: performance.now(), mode: "none", stalls: [], own: new Map(), ownSlow: [], work: [], scripts: new Map(), layout: { n: 0, ms: 0 }, started: false, subs: new Set() };
+var JANK_KEEP = 5000;
+function jankNotify() {
+  for (const fn of JANK.subs) {
+    try { fn(); } catch {}
+  }
+}
+function jankSubscribe(fn) {
+  if (typeof fn !== "function") return () => {};
+  JANK.subs.add(fn);
+  return () => JANK.subs.delete(fn);
+}
 function jankStart() {
   if (JANK.started) return;
   JANK.started = true;
@@ -42,8 +52,11 @@ function jankStart() {
 function jankStall(at, ms, owners = []) {
   const end = at + ms;
   const own = JANK.ownSlow.filter((x) => x.at < end && x.at + x.ms > at).map((x) => x.label);
-  JANK.stalls.push({ at, ms, own: [...new Set(own)], owners });
-  if (JANK.stalls.length > JANK_KEEP) JANK.stalls.shift();
+  const uniqOwn = [...new Set(own)];
+  const byMdl = uniqOwn.length > 0 || owners.some((o) => String(o).includes("本扩展"));
+  JANK.stalls.push({ at, ms, own: uniqOwn, owners, byMdl });
+  if (JANK.stalls.length > JANK_KEEP + 500) JANK.stalls.splice(0, JANK.stalls.length - JANK_KEEP);
+  jankNotify();
 }
 // 脚本地址 → 来源：第三方扩展按目录名，酒馆内置扩展、酒馆本身分开
 function jankOwner(url) {
@@ -91,9 +104,11 @@ function jankOwn(label, at, ms) {
   s.n++;
   s.total += ms;
   if (ms > s.max) s.max = ms;
+  JANK.work.push({ start: at, end: at + Math.max(0, ms), label, ms });
+  if (JANK.work.length > JANK_KEEP + 500) JANK.work.splice(0, JANK.work.length - JANK_KEEP);
   if (ms >= 16) {
     JANK.ownSlow.push({ label, at, ms });
-    if (JANK.ownSlow.length > JANK_KEEP) JANK.ownSlow.shift();
+    if (JANK.ownSlow.length > JANK_KEEP + 500) JANK.ownSlow.splice(0, JANK.ownSlow.length - JANK_KEEP);
   }
 }
 // 包一层计时：只计同步部分（异步处理里真正占住页面的也是同步部分）
@@ -114,28 +129,55 @@ function jankClear() {
   JANK.since = performance.now();
   JANK.stalls.length = 0;
   JANK.ownSlow.length = 0;
+  JANK.work.length = 0;
   JANK.own.clear();
   JANK.scripts.clear();
   JANK.layout = { n: 0, ms: 0 };
+  jankNotify();
 }
 // 汇总给体检页：卡顿次数、最长、与本扩展重叠的次数，本扩展各项处理的次数和最长耗时
-function jankSummary() {
+function jankSummary({ fast = false } = {}) {
   const stalls = JANK.stalls;
-  const overlapped = stalls.filter((s) => s.own.length);
-  const own = [...JANK.own].map(([label, s]) => ({ label, n: s.n, max: s.max, avg: s.total / s.n })).sort((a, b) => b.max - a.max);
-  const blame = new Map();
-  for (const s of overlapped) for (const l of s.own) blame.set(l, (blame.get(l) || 0) + 1);
+  let severe = 0;
+  let longest = 0;
+  let overlapped = 0;
+  const blame = fast ? null : new Map();
+  for (let i = 0; i < stalls.length; i++) {
+    const s = stalls[i];
+    if (s.ms >= 200) severe++;
+    if (s.ms > longest) longest = s.ms;
+    if (s.byMdl || s.own.length) {
+      overlapped++;
+      if (blame) {
+        for (let k = 0; k < s.own.length; k++) {
+          const l = s.own[k];
+          blame.set(l, (blame.get(l) || 0) + 1);
+        }
+      }
+    }
+  }
+  const own = [];
+  for (const [label, s] of JANK.own) {
+    own.push({ label, n: s.n, max: s.max, avg: s.total / s.n });
+  }
+  own.sort((a, b) => b.max - a.max);
+  const now = performance.now();
   return {
     mode: JANK.mode,
-    minutes: (performance.now() - JANK.since) / 6e4,
+    openedAt: 0,
+    since: JANK.since,
+    now,
+    minutes: (now - JANK.since) / 6e4,
     count: stalls.length,
-    severe: stalls.filter((s) => s.ms >= 200).length,
-    longest: stalls.reduce((m, s) => Math.max(m, s.ms), 0),
-    overlapped: overlapped.length,
-    blame: [...blame].sort((a, b) => b[1] - a[1]),
+    severe,
+    longest,
+    overlapped,
+    blame: blame ? [...blame].sort((a, b) => b[1] - a[1]) : [],
     own,
-    scripts: [...JANK.scripts].map(([who, r]) => ({ who, ...r })).sort((a, b) => b.ms - a.ms),
+    work: fast ? JANK.work : JANK.work.slice(),
+    scripts: fast ? [] : [...JANK.scripts].map(([who, r]) => ({ who, ...r })).sort((a, b) => b.ms - a.ms),
     layout: JANK.layout,
-    recent: stalls.slice(-12).reverse()
+    stalls: fast ? stalls : stalls.slice(),
+    recent: fast ? [] : stalls.slice(-12).reverse()
   };
 }

@@ -18,8 +18,8 @@ function mountAux(page) {
   const hostOf = (url) => { try { return new URL(url).host; } catch { return String(url || ""); } };
   const siteOf = (id) => (settings().sites || []).find((x) => x.id === id) || null;
   const mainSites = () => (settings().sites || []).filter((x) => SOURCES[x.source]);
-  const USE_SUB = { suture: "缝合页「AI 推荐」", review: "检查页语义核对" };
-  const SHORT = { suture: "缝合", review: "审查" };
+  const USE_SUB = { suture: "缝合页「AI 推荐」", cot: "批量接入思维链「AI 推荐」", review: "检查页语义核对" };
+  const SHORT = { suture: "缝合", cot: "思维链", review: "审查" };
   const usesOf = (id) => AUX_USES.filter((u) => auxSettings().use[u.key] === id).map((u) => u.key);
   const routeLabel = (uses) => uses.length > 1 ? `${uses.length} 项在用` : uses.length ? `${SHORT[uses[0]] || "已"}在用` : "选用";
   const fromOf = (ch) => { const s = ch.site ? siteOf(ch.site) : null; return ch.site ? (s ? `主 API · ${s.name || "站点"}` : "来自的站点已删除") : hostOf(ch.url) || "未填网址"; };
@@ -31,7 +31,7 @@ function mountAux(page) {
     return `<button class="pa-icon-btn pa-aux-test has-morph" type="button" ${attrs} data-sig="${esc(sig)}" aria-label="${esc(label)}" title="发一句 Hi，看能不能用"${st === "busy" ? " disabled" : ""}>${icoMorph(ICON.bolt, st)}</button>`;
   };
   const grip = (label) => `<span class="grip-slot">${editing ? `<button type="button" class="pa-key-grip pa-aux-grip" aria-label="「${esc(label)}」：拖动或按上下方向键调整顺序" title="拖动调整顺序">${ICON_GRIP}</button>` : ""}</span>`;
-  const delBtn = (ch) => `<button class="pa-icon-btn pa-site-del" data-a="delch" type="button" aria-label="删除渠道「${esc(ch.name || "渠道")}」" title="删除">${ICON.trash}</button>`;
+  const delBtn = (ch) => `<button class="pa-icon-btn pa-site-del pa-hdel" data-a="delch" data-hdel="soft" type="button" aria-label="长按删除渠道「${esc(ch.name || "渠道")}」" title="长按删除">${ICON.trash}</button>`;
   // 上半区：每项功能一张白卡。卡头功能名、用途、测速；下面全宽模型框（圆点：实心绿 渠道 / 空心灰 跟随主 API / 橙 渠道已失效）
   function fnCard(u) {
     const t = auxTarget(u.key);
@@ -291,7 +291,7 @@ function mountAux(page) {
       noFocus: !isNew,
       guardDirty: true,
       // 2.12.16 在关窗前问「删除渠道」：点「取消」时窗口和填写的内容都还在
-      actions: [...isNew ? [] : [{ label: "删除", kind: "danger-soft", value: "del", validate: () => confirmBox("删除渠道", `删除「${d.name || "渠道"}」？用它的功能改为跟随主 API。${fromSite ? "主 API 的站点不受影响。" : ""}`, "删除", true) }], { label: "取消", value: null }, { label: "保存", kind: "primary", value: "save", validate: check }]
+      actions: [...isNew ? [] : [{ label: "删除", kind: "danger-soft", value: "del", holdDelete: true }], { label: "取消", value: null }, { label: "保存", kind: "primary", value: "save", validate: check }]
     });
     if (r === "del") {
       if (tempId) await dropKey("custom", tempId);
@@ -334,6 +334,7 @@ function mountAux(page) {
   }
   // 删除渠道：用它的功能改回跟随主 API；只在副 API 用的渠道连同密钥一起删
   async function dropChannel(d) {
+    trashAdd("aux", d.name || "副 API 渠道", structuredClone(d), d.model || (d.url ? hostOf(d.url) : "副 API 渠道"));
     const a = auxSettings();
     a.channels = a.channels.filter((c) => c.id !== d.id);
     for (const [k, v] of Object.entries(a.use)) if (v === d.id) delete a.use[k];
@@ -342,7 +343,7 @@ function mountAux(page) {
       setLocalKey(d.id, null);
     }
     saveSettings();
-    toast(`已删除渠道「${d.name || "渠道"}」`, "success");
+    toast(`已删除渠道「${d.name || "渠道"}」，可在「清理 → 最近删除」恢复`, "success");
   }
   // 测速：上下两处共用 sig 的状态，图标闪电 → 转圈 → ✓ 原地叠化
   async function runTest(sig, t) {
@@ -423,7 +424,6 @@ function mountAux(page) {
     }
     if (a === "assign") return assign(id, btn);
     if (a === "delch") {
-      if (!await confirmBox("删除渠道", `删除「${ch.name || "渠道"}」？用它的功能改为跟随主 API。${ch.site ? "主 API 的站点不受影响。" : ""}`, "删除", true)) return;
       await dropChannel(ch);
       return render();
     }

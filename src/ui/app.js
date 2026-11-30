@@ -788,6 +788,33 @@ async function manifestVersion(url) {
     return "";
   }
 }
+var PA_SET_ICO = {
+  open: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><circle cx="4.5" cy="4.5" r="2"/><circle cx="4.5" cy="11.5" r="2"/><path d="M13.5 3.5L6.2 10.2M6.2 5.8l7.3 6.7"/></svg>',
+  health: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8.5h3l1.7-4.5 2.4 8 1.9-5 1.2 1.5h2.8"/></svg>',
+  edit: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M11.2 2.6l2.2 2.2-7.8 7.8-2.8.6.6-2.8 7.8-7.8z"/></svg>',
+  check: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.4l3.1 3.1 6.5-6.8"/></svg>',
+  close: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
+  sync: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4M13 2.8v2.7h-2.7"/></svg>',
+  down: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8.2M4.8 7.8L8 11l3.2-3.2M3 13.5h10"/></svg>',
+  chev: '<svg class="pa-set-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>'
+};
+function syncSettingsCardTheme(boxEl) {
+  const box = boxEl || document.getElementById("mcd-settings");
+  if (!box) return;
+  try {
+    const cs = getComputedStyle(box);
+    const bodyCs = getComputedStyle(document.body);
+    const ink = readColor(cs.color) || readColor(bodyCs.getPropertyValue("--SmartThemeBodyColor").trim()) || { r: 30, g: 31, b: 34 };
+    const isDark = themeLuminance(ink) > 0.35;
+    box.dataset.setTone = isDark ? "dark" : "light";
+    box.style.colorScheme = isDark ? "dark" : "light";
+    box.style.setProperty("--set-ink", themeRgb(ink));
+    box.style.setProperty("--set-on-ink", isDark ? "#151619" : "#ffffff");
+    const accent = readColor(bodyCs.getPropertyValue("--SmartThemeQuoteColor").trim());
+    if (accent) box.style.setProperty("--set-accent", themeRgb(accent));
+  } catch {
+  }
+}
 function addSettingsEntry() {
   if (document.getElementById("mcd-settings")) return;
   const host2 = document.getElementById("extensions_settings2") || document.getElementById("extensions_settings");
@@ -797,42 +824,54 @@ function addSettingsEntry() {
   const box = el(`<div id="mcd-settings" class="pa-set">
     <div class="inline-drawer">
       <div class="inline-drawer-toggle inline-drawer-header">
-        <b><span class="pa-appname">${esc(appName())}</span> <span class="pa-set-badge">v${esc(VERSION)}</span></b>
+        <b><span class="pa-appname">${esc(appName())}</span><span class="pa-set-badge">v${esc(VERSION)}</span></b>
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
       </div>
       <div class="inline-drawer-content">
-        <div class="pa-set-intro">整理预设、跨预设缝合、按角色卡切换世界书和正则、检查回复与思维链、连接与余额、方案、体检、预设清理。</div>
+        <div class="pa-set-intro">整理预设、跨预设缝合、角色卡世界书与正则联动、回复检查、连接与体检清理。</div>
         <div class="pa-set-btns">
-          <div class="menu_button menu_button_icon" data-a="open" tabindex="0" role="button"><i class="fa-solid fa-scissors"></i><span>打开<span class="pa-appname">${esc(appName())}</span></span></div>
-          <div class="menu_button menu_button_icon" data-a="health" tabindex="0" role="button"><i class="fa-solid fa-gauge-high"></i><span>体检</span></div>
+          <div class="menu_button menu_button_icon pa-set-primary" data-a="open" tabindex="0" role="button">${PA_SET_ICO.open}<span>打开<span class="pa-appname">${esc(appName())}</span></span></div>
+          <div class="menu_button menu_button_icon pa-set-secondary" data-a="health" tabindex="0" role="button">${PA_SET_ICO.health}<span>体检</span></div>
         </div>
         <div class="pa-set-card">
           <div class="pa-set-row pa-set-namerow">${nameRowHtml()}</div>
           <div class="pa-set-row">
             <span class="pa-set-k">版本</span>
             <span class="pa-set-v">${esc(VERSION)}${kind}<small class="pa-set-by">by EC</small></span>
-            ${EXT_DIR ? '<div class="menu_button menu_button_icon pa-set-mini" data-a="check" tabindex="0" role="button"><i class="fa-solid fa-rotate"></i><span>检查更新</span></div>' : ""}
+            ${EXT_DIR ? `<div class="menu_button menu_button_icon pa-set-mini" data-a="check" tabindex="0" role="button">${PA_SET_ICO.sync}<span>检查更新</span></div>` : ""}
           </div>
           <div class="pa-set-status" hidden></div>
           <div class="pa-set-row pa-set-optrow">
-            <label class="checkbox_label pa-set-check"><input type="checkbox" data-opt="noPullRefresh" ${settings().noPullRefresh !== false ? "checked" : ""}><span>防止下拉误刷新</span></label>
-            <div class="pa-set-why" data-a="why" tabindex="0" role="button" aria-label="说明" title="说明">?</div>
+            <div class="pa-set-kwrap">
+              <span class="pa-set-k-main">防止下拉误刷新</span>
+              <div class="pa-set-why" data-a="why" tabindex="0" role="button" aria-label="说明" aria-expanded="false" title="说明">?</div>
+            </div>
+            <label class="pa-set-switch" title="防止下拉误刷新">
+              <input type="checkbox" data-opt="noPullRefresh" aria-label="防止下拉误刷新" ${settings().noPullRefresh !== false ? "checked" : ""}>
+              <span class="pa-set-track" aria-hidden="true"><span class="pa-set-thumb"></span></span>
+            </label>
           </div>
-          <div class="pa-set-note pa-set-whynote" hidden>在页面顶部往下拖时，浏览器会刷新整个酒馆（iPhone、iPad 的 Safari 最常见，安卓 Chrome 也会）。开启后阻止这种刷新；浏览器的刷新按钮照常可用。</div>
+          <div class="pa-set-note pa-set-whynote" hidden>在页面顶部往下拖时，浏览器会刷新整个酒馆（iPhone、iPad 的 Safari 最常见，安卓 Chrome 也会）。开启后阻止这种刷新，浏览器自带的刷新按钮仍可正常使用。</div>
           <div class="pa-set-row pa-set-optrow">
-            <label class="pa-set-check pa-set-entry"><span>入口</span><select class="text_pole" data-opt="entry">${ENTRY_MODES.map(([k, l]) => `<option value="${k}" ${k === entryMode() ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+            <span class="pa-set-k-main">打开入口</span>
+            <span class="pa-set-selectwrap">
+              <select class="text_pole pa-set-select" data-opt="entry" aria-label="打开入口">${ENTRY_MODES.map(([k, l]) => `<option value="${k}" ${k === entryMode() ? "selected" : ""}>${l}</option>`).join("")}</select>
+              ${PA_SET_ICO.chev}
+            </span>
           </div>
           <div class="pa-set-note pa-noentry" ${entryMode() === "none" ? "" : "hidden"}>${NO_ENTRY_NOTE}</div>
         </div>
-        <div class="pa-set-maint"></div>
-        ${log.length ? `<details class="pa-set-log pa-set-fold"><summary><span class="pa-set-fold-t">更新说明</span><small class="pa-set-sum">${esc(log[0].head)}</small></summary><div class="pa-set-logs">${log.slice(0, 2).map((x) => `<div class="pa-set-logv"><b>${esc(x.head)}</b><div>${esc(x.body).replace(/\n/g, "<br>")}</div></div>`).join("")}</div></details>` : ""}
-        <div class="pa-set-foot">打开方式：点上方按钮，或用选好的入口（魔棒菜单、悬浮球），或在聊天输入框发送 /mcd。<a href="https://github.com/Xiaxiii/www.mcdonalds.com.cn" target="_blank" rel="noopener">GitHub</a></div>
+        <div class="pa-set-folds">
+          <div class="pa-set-maint"></div>
+          ${log.length ? `<details class="pa-set-log pa-set-fold"><summary><span class="pa-set-fold-t">更新说明</span><small class="pa-set-sum">${esc(log[0].head)}</small>${PA_SET_ICO.chev}</summary><div class="pa-set-logs">${log.slice(0, 2).map((x) => `<div class="pa-set-logv"><b>${esc(x.head)}</b><div>${esc(x.body).replace(/\n/g, "<br>")}</div></div>`).join("")}</div></details>` : ""}
+        </div>
+        <div class="pa-set-foot">除上方按钮与入口外，也可在聊天框发送 <code>/mcd</code> 打开<span class="pa-set-sep" aria-hidden="true">·</span><a href="https://github.com/Xiaxiii/www.mcdonalds.com.cn" target="_blank" rel="noopener">GitHub</a></div>
       </div>
     </div>
   </div>`);
   // 维护模块的卡片自己处理点击（data-c），和这里的 data-a 分开
   const card = mountCompatCard(box.querySelector(".pa-set-maint"), { openHealth: () => open("health") });
-  box.querySelector(".inline-drawer-toggle")?.addEventListener("click", () => setTimeout(() => card.refresh(), 0));
+  box.querySelector(".inline-drawer-toggle")?.addEventListener("click", () => setTimeout(() => { syncSettingsCardTheme(box); card.refresh(); }, 0));
   const status = box.querySelector(".pa-set-status");
   const say = (html, cls = "") => {
     status.hidden = false;
@@ -847,14 +886,15 @@ function addSettingsEntry() {
     if (a === "why") {
       const n = box.querySelector(".pa-set-whynote");
       n.hidden = !n.hidden;
+      btn?.setAttribute("aria-expanded", String(!n.hidden));
       return;
     }
     // 改名就在这一行里改，不弹浏览器自带的输入框
     if (a === "rename") {
       const row = box.querySelector(".pa-set-namerow");
       row.innerHTML = `<span class="pa-set-k">名称</span><input class="text_pole pa-set-input" maxlength="30" value="${esc(appName())}" placeholder="${esc(DEFAULT_APP_NAME)}" aria-label="扩展名称">
-        <div class="menu_button menu_button_icon pa-set-mini" data-a="rename-ok" tabindex="0" role="button"><i class="fa-solid fa-check"></i><span>保存</span></div>
-        <div class="menu_button menu_button_icon pa-set-mini" data-a="rename-cancel" tabindex="0" role="button"><i class="fa-solid fa-xmark"></i><span>取消</span></div>`;
+        <div class="menu_button menu_button_icon pa-set-mini pa-set-mini-ok" data-a="rename-ok" tabindex="0" role="button">${PA_SET_ICO.check}<span>保存</span></div>
+        <div class="menu_button menu_button_icon pa-set-mini" data-a="rename-cancel" tabindex="0" role="button">${PA_SET_ICO.close}<span>取消</span></div>`;
       const input = row.querySelector("input");
       input.addEventListener("keydown", (ev) => {
         if (ev.key === "Enter" && !imeEnter(ev)) { ev.preventDefault(); act("rename-ok", null); }
@@ -876,8 +916,8 @@ function addSettingsEntry() {
     }
     if (busy) return;
     busy = true;
-    const icon = btn.querySelector("i");
-    icon?.classList.add("fa-spin");
+    const icon = btn?.querySelector(".pa-set-ico, i");
+    icon?.classList.add("is-spin");
     try {
       if (a === "check") {
         say("正在检查更新…");
@@ -885,21 +925,21 @@ function addSettingsEntry() {
         if (v.isUpToDate) {
           // 已经更新过但还没刷新页面时，磁盘上的版本比正在运行的新：显示磁盘上的，并提示刷新
           const disk = await manifestVersion(stUrl(`scripts/extensions/third-party/${EXT_DIR}/manifest.json`)) || VERSION;
-          say(disk !== VERSION ? `已是最新版本（${esc(disk)}），刷新页面后生效。<div class="menu_button menu_button_icon pa-set-mini" data-a="reload" tabindex="0" role="button"><i class="fa-solid fa-arrows-rotate"></i><span>刷新页面</span></div>` : `已是最新版本（${esc(VERSION)}）。`, "ok");
+          say(disk !== VERSION ? `<span>已是最新版本（${esc(disk)}），刷新页面后生效。</span><div class="menu_button menu_button_icon pa-set-mini" data-a="reload" tabindex="0" role="button">${PA_SET_ICO.sync}<span>刷新页面</span></div>` : `<span>已是最新版本（${esc(VERSION)}）。</span>`, "ok");
         } else {
           const remote = await manifestVersion(`https://raw.githubusercontent.com/Xiaxiii/www.mcdonalds.com.cn/${encodeURIComponent(v.currentBranchName || "main")}/manifest.json`);
-          say(`检测到新版本${remote ? `（${esc(remote)}）` : ""}。<div class="menu_button menu_button_icon pa-set-mini" data-a="update" tabindex="0" role="button"><i class="fa-solid fa-download"></i><span>更新</span></div>`, "new");
+          say(`<span>检测到新版本${remote ? `（${esc(remote)}）` : ""}。</span><div class="menu_button menu_button_icon pa-set-mini pa-set-mini-ok" data-a="update" tabindex="0" role="button">${PA_SET_ICO.down}<span>更新</span></div>`, "new");
         }
       } else if (a === "update") {
         say("正在更新…");
         const v = await extApi("update");
-        if (v.isUpToDate) say("已是最新版本。", "ok");
-        else say(`已更新${await manifestVersion(stUrl(`scripts/extensions/third-party/${EXT_DIR}/manifest.json`)).then((x) => x ? `到 ${esc(x)}` : "")}，刷新页面后生效。<div class="menu_button menu_button_icon pa-set-mini" data-a="reload" tabindex="0" role="button"><i class="fa-solid fa-arrows-rotate"></i><span>刷新页面</span></div>`, "ok");
+        if (v.isUpToDate) say("<span>已是最新版本。</span>", "ok");
+        else say(`<span>已更新${await manifestVersion(stUrl(`scripts/extensions/third-party/${EXT_DIR}/manifest.json`)).then((x) => x ? `到 ${esc(x)}` : "")}，刷新页面后生效。</span><div class="menu_button menu_button_icon pa-set-mini" data-a="reload" tabindex="0" role="button">${PA_SET_ICO.sync}<span>刷新页面</span></div>`, "ok");
       }
     } catch (e) {
-      say(`更新失败：${esc(e.message).slice(0, 200)}<br>可在「扩展管理」中更新。`, "bad");
+      say(`<span>更新失败：${esc(e.message).slice(0, 200)}<br>可在「扩展管理」中更新。</span>`, "bad");
     } finally {
-      icon?.classList.remove("fa-spin");
+      icon?.classList.remove("is-spin");
       busy = false;
     }
   }
@@ -921,6 +961,7 @@ function addSettingsEntry() {
     applyPullGuard();
   });
   host2.append(box);
+  syncSettingsCardTheme(box);
 }
 // 1.5.1：iOS Safari 在页面顶部下拉会刷新整页（酒馆没有关掉这个行为），玩着玩着就被刷新了。
 // 给 html、body 加 overscroll-behavior-y: none 即可阻止（Safari 16 起支持）。只影响「拖到顶再往下拖」，不影响正常滚动。
@@ -1151,8 +1192,30 @@ function watchMirrorWrites() {
     return orig.apply(this, arguments);
   };
   wrapped.__mcdWatch = true;
-  window.fetch = wrapped;
-  cleanups.push(() => { if (window.fetch === wrapped) window.fetch = orig; });
+  const origDesc = Object.getOwnPropertyDescriptor(window, "fetch");
+  let patched = false;
+  try {
+    window.fetch = wrapped;
+    patched = window.fetch === wrapped;
+  } catch {
+    if (!origDesc || origDesc.configurable) {
+      try {
+        Object.defineProperty(window, "fetch", { value: wrapped, writable: true, configurable: true });
+        patched = window.fetch === wrapped;
+      } catch {
+      }
+    }
+  }
+  if (patched) {
+    cleanups.push(() => {
+      if (window.fetch !== wrapped) return;
+      try {
+        if (origDesc) Object.defineProperty(window, "fetch", origDesc);
+        else window.fetch = orig;
+      } catch {
+      }
+    });
+  }
 }
 // 1.9.8 规则：换预设，API 不变；切方案，恢复方案记录的 API。
 // 去掉「切换预设后连回使用中站点」；关闭酒馆的「预设绑定连接」（只在升级后做一次，之后由用户在酒馆里自行决定）
@@ -1452,7 +1515,7 @@ function appName() {
 function nameRowHtml() {
   return `<span class="pa-set-k">名称</span>
           <span class="pa-set-v pa-appname">${esc(appName())}</span>
-          <div class="menu_button menu_button_icon pa-set-mini" data-a="rename" tabindex="0" role="button" title="修改名称（留空恢复默认）"><i class="fa-solid fa-pencil"></i><span>修改</span></div>`;
+          <div class="menu_button menu_button_icon pa-set-mini" data-a="rename" tabindex="0" role="button" title="修改名称（留空恢复默认）">${PA_SET_ICO.edit}<span>修改</span></div>`;
 }
 function refreshAppName() {
   document.querySelectorAll(".pa-appname").forEach((x) => { x.textContent = appName(); });

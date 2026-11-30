@@ -33,12 +33,12 @@ function mountCompatCard(box, { openHealth } = {}) {
     const running = Object.entries(q.running).filter(([, v]) => v).map(([k]) => names[k]);
     return running.length ? `在运行：${running.join("、")}` : "没发现相关扩展";
   }
-  box.innerHTML = `<details class="pa-set-fold"><summary><span class="pa-set-fold-t">加载与兼容</span><small class="pa-set-sum">${esc(sumText())}</small></summary>
+  box.innerHTML = `<details class="pa-set-fold"><summary><span class="pa-set-fold-t">加载与兼容</span><small class="pa-set-sum">${esc(sumText())}</small><svg class="pa-set-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
     <div class="pa-set-fold-body">
     <div class="pa-set-quick">${quickHtml()}</div>
     <div class="pa-set-full"></div>
-    <div class="pa-set-btns">
-      <div class="menu_button menu_button_icon" data-c="check" tabindex="0" role="button"><i class="fa-solid fa-stethoscope"></i><span>检查兼容性</span></div>
+    <div class="pa-set-btns pa-set-btns-single">
+      <div class="menu_button menu_button_icon pa-set-secondary" data-c="check" tabindex="0" role="button"><svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 8.5h3l1.7-4.5 2.4 8 1.9-5 1.2 1.5h2.8"/></svg><span>检查兼容性</span></div>
     </div>
     </div></details>`;
   const full = box.querySelector(".pa-set-full");
@@ -47,7 +47,7 @@ function mountCompatCard(box, { openHealth } = {}) {
     if (a === "health") return openHealth?.();
     if (a !== "check" || busy) return;
     busy = true;
-    btn.querySelector("i")?.classList.add("fa-spin");
+    btn.querySelector(".pa-set-ico, i")?.classList.add("is-spin");
     full.innerHTML = '<div class="pa-set-note">正在检查…（会读取扩展列表、探测柏宝库和鸡尾酒+ 的后端）</div>';
     try {
       const c = await compatFull();
@@ -57,7 +57,7 @@ function mountCompatCard(box, { openHealth } = {}) {
     } catch (e) {
       full.innerHTML = `<div class="pa-set-note pa-set-bad">检查出错：${esc(e.message)}</div>`;
     } finally {
-      btn.querySelector("i")?.classList.remove("fa-spin");
+      btn.querySelector(".pa-set-ico, i")?.classList.remove("is-spin");
       busy = false;
     }
   }

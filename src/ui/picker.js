@@ -8,8 +8,8 @@
  */
 // extra：搜索框旁边的一个按钮（例如「取消归属」），点了就返回它的 value
 async function pickName({ title, items, current = null, search, extra = null, manage = null } = {}) {
-  const useSearch = search ?? (items.length >= 6);
-  // 2.15.0 顶部一行：左边搜索胶囊（带清空），右边（能删除时）垃圾桶——和正则页的多选删除同一套：开盖、勾选、长按 ✓ 删除
+  const useSearch = search ?? (!!manage || items.length >= 6);
+  // 2.15.2 顶部一行：左边搜索胶囊（带清空），右边（能删除时）垃圾桶——预设/可删列表始终保留搜索框
   const q0 = useSearch ? `<div class="pa-npick-qwrap"><svg class="pa-npick-qico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-npick-q" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="搜索" autocapitalize="off" autocomplete="off" aria-label="搜索"><button type="button" class="pa-npick-clr" aria-label="清空搜索" hidden>×</button></div>` : "";
   const ex = extra ? `<button class="pa-btn pa-btn-s pa-npick-extra${extra.value === current ? " on" : ""}" type="button" data-v="${esc(extra.value)}">${esc(extra.label)}</button>` : "";
   const trash = manage ? `<button type="button" class="pa-icon-btn pa-del pa-npick-trash" data-np="delmany" aria-pressed="false" aria-label="${esc(manage.title || "删除预设")}" title="多选${esc(manage.title || "删除预设")}"></button>` : "";
@@ -39,7 +39,7 @@ async function pickName({ title, items, current = null, search, extra = null, ma
       const n = dmSel.size, unit = manage.unit || "个";
       dmHead.hidden = false;
       // confirm：给垃圾桶的 ✓ 判断「有没有选中」用，不显示
-      dmHead.innerHTML = `<div class="pa-dm-bar"><span class="pa-dm-count"><b>${n}</b><span>已选 ${n} ${unit}<small>长按 ✓ 删除</small></span></span><span class="pa-dm-acts">${manage.download ? `<button type="button" class="pa-link" data-np="dl" ${n ? "" : "disabled"}>下载备份</button>` : ""}<button type="button" class="pa-link" data-np="all" ${can.length ? "" : "disabled"}>${allOn ? "全不选" : "全选"}</button></span><button type="button" data-np="confirm" hidden ${n ? "" : "disabled"}></button></div>${manage.hint ? `<p class="pa-hint pa-dm-hint">${esc(manage.hint)}</p>` : ""}`;
+      dmHead.innerHTML = `<div class="pa-dm-bar"><span class="pa-dm-count"><b class="${n ? "is-on" : ""}">${n}</b><span>已选 ${n} ${unit}</span></span><span class="pa-dm-acts">${manage.download ? `<button type="button" class="pa-dm-btn" data-np="dl" ${n ? "" : "disabled"}>备份</button>` : ""}<button type="button" class="pa-dm-btn" data-np="all" ${can.length ? "" : "disabled"}>${allOn ? "取消全选" : "全选"}</button></span><button type="button" data-np="confirm" hidden ${n ? "" : "disabled"}></button></div><p class="pa-dm-foot"><span>长按右上角 ✓ 删除 · 轻点收起</span>${manage.hint ? `<span>${esc(manage.hint.replace(/[。.]$/, ""))}</span>` : ""}</p>`;
       trashBtn?.querySelector(".pa-rdb-ok")?.classList.toggle("is-ready", n > 0);
       box.setAttribute("role", "group");
       box.innerHTML = hits.map((it) => `<button type="button" class="pa-npick-item pa-dm-item${it.disabled ? " pa-off" : ""}${dmSel.has(it.name) ? " pa-sel" : ""}" data-dm-name="${esc(it.name)}" aria-pressed="${dmSel.has(it.name)}" ${it.disabled ? "disabled" : ""}><span class="pa-check" aria-hidden="true"></span><span class="pa-dm-t"><span class="pa-dm-name">${esc(it.label ?? it.name)}</span>${it.why || it.sub ? `<small>${esc(it.why || it.sub)}</small>` : ""}</span></button>`).join("") || '<p class="pa-hint">没有匹配的</p>';
@@ -168,7 +168,7 @@ function presetPicker(slot, onPick, { label = "预设", use = false, manage = nu
   });
   btn.addEventListener("click", async () => {
     const using = currentPresetName();
-    const v = await pickName({ title: label ? `选择${label}` : "选择预设", current: current2, items: listPresets().map((n) => ({ value: n, sub: n === using && n !== current2 ? "使用中" : "" })), manage });
+    const v = await pickName({ title: label ? `选择${label}` : "选择预设", current: current2, search: true, items: listPresets().map((n) => ({ value: n, sub: n === using && n !== current2 ? "使用中" : "" })), manage });
     paintBtn();
     if (!v || v === current2) return;
     current2 = v;

@@ -89,7 +89,7 @@ async function editEntrySheet(p, { marker = false, promptOnly = false, hint = ""
       if (focusName) setTimeout(() => { const n = w.querySelector("[data-f=name]"); if (softFocus(n)) n.select(); }, 60);
     },
     actions: [
-      ...onDelete ? [{ label: "删除", kind: "danger-soft", value: "delete", validate: async () => !!await onDelete() }] : [],
+      ...onDelete ? [{ label: "删除", kind: "danger-soft", value: "delete", holdDelete: true, validate: async () => !!await onDelete() }] : [],
       ...onCopy ? [{ label: "复制", value: "copy", validate: async () => !!await onCopy(f.read()) }] : [],
       { label: "取消", value: null }, { label: "保存", kind: "primary", value: f.read }
     ]
@@ -170,7 +170,7 @@ function mountOrganize(page) {
             <button type="button" class="pa-link pa-selpill-all" data-sel="all">全选</button>
             <div class="pa-selpill-acts">
                 <button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-sel="moveto">移动</button>
-                <button type="button" class="pa-btn pa-btn-s pa-btn-danger-soft" data-sel="delete">删除</button>
+                <button type="button" class="pa-btn pa-btn-s pa-btn-danger-soft pa-hdel" data-sel="delete" data-hdel="soft">删除</button>
                 <button type="button" class="pa-btn pa-btn-s pa-sq" data-sel="more" aria-label="更多操作" title="更多操作">${ICON.more}</button>
                 <button type="button" class="pa-btn pa-btn-s pa-sq pa-selcancel" data-sel="none" aria-label="退出多选" title="取消">✕</button>
             </div>
@@ -364,7 +364,7 @@ function mountOrganize(page) {
       }
     }
     if (done.includes(focusPreset())) setFocusPreset(currentPresetName());
-    if (done.length) toast(done.length === 1 ? `已删除预设「${done[0]}」（本地备份留存 ${TRASH_DAYS} 天）` : `已删除 ${done.length} 个预设（本地备份留存 ${TRASH_DAYS} 天）`, "success");
+    if (done.length) toast(done.length === 1 ? `已删除预设「${done[0]}」，可在「清理 → 最近删除」恢复` : `已删除 ${done.length} 个预设，可在「清理 → 最近删除」恢复`, "success");
     if (fail.length) toast("没删掉：" + fail.join("；"), "error");
     return true;
   }
@@ -863,16 +863,23 @@ function mountOrganize(page) {
     }
     if (a === "delete") {
       if (ids.some((id) => d.isMarker(id))) return toast("选中的条目包含系统位置条目（如聊天记录、角色描述），不能删除", "warning");
-      if (!await confirmBox("删除条目", `删除选中的 ${ids.length} 条？可撤销${backupOn() ? "，也可从备份恢复" : ""}。`, "删除", true)) return;
+      for (const id of ids) {
+        const p = d.prompt(id);
+        if (p) {
+          const on = d.order.find((o) => o.identifier === id)?.enabled !== false;
+          trashAdd("entry", p.name || id, { preset: d.name, prompt: clone(p), enabled: on, groupId: d.groupOf(id) || null }, `预设「${d.name}」`);
+        }
+      }
       mutate(d, "删除", (x) => x.deletePrompts(ids));
       st.selected.clear();
+      toast(`已删除 ${ids.length} 条，可在「清理 → 最近删除」恢复`, "success");
       return render();
     }
   }
   async function groupMenu(d, gid) {
     const g = d.group(gid);
     if (d.isEmptyGroup(gid)) {
-      const v2 = await pickBox(`分组「${g?.name}」`, [{ label: "重命名", value: "rename" }, { label: "删除空分组", value: "dissolve", danger: true }]);
+      const v2 = await pickBox(`分组「${g?.name}」`, [{ label: "重命名", value: "rename" }, { label: "删除空分组", value: "dissolve", danger: true, holdDelete: true }]);
       if (v2 === "rename") {
         const name = await promptBox("分组名称", g.name);
         if (name) mutate(d, "重命名分组", (x) => x.renameGroup(gid, name));
@@ -886,7 +893,7 @@ function mountOrganize(page) {
       { label: "移动整组", value: "move" }
     ];
     if (parts > 1) items.push({ label: `合并分散的 ${parts} 段`, value: "gather" });
-    items.push({ label: "解散分组", value: "dissolve", danger: true });
+    items.push({ label: "解散分组", sub: "条目保留在原位置", value: "dissolve", danger: true, holdDelete: true });
     const v = await pickBox(`分组「${g?.name}」`, items);
     if (!v) return;
     if (v === "rename") {
@@ -900,7 +907,7 @@ function mountOrganize(page) {
       render();
     }
     if (v === "gather") return repairGroups(d, gid);
-    if (v === "dissolve" && await confirmBox("解散分组", `解散「${g.name}」？条目保留在原位置。`, "解散")) mutate(d, "解散分组", (x) => x.dissolveGroup(gid));
+    if (v === "dissolve") mutate(d, "解散分组", (x) => x.dissolveGroup(gid));
   }
   // 新建条目：2.12.17 直接打开编辑窗（光标在名称框），点「保存」才写入；放在选中的那条后面（没选就放最后）
   async function newEntry() {
@@ -948,10 +955,12 @@ function mountOrganize(page) {
     const dd = getDraft(d.name);
     const p = dd.prompt(id);
     if (!p) return false;
-    if (!await confirmBox("删除条目", `删除「${p.name || id}」？可撤销${backupOn() ? "，也可从备份恢复" : ""}。`, "删除", true)) return false;
+    const on = dd.order.find((o) => o.identifier === id)?.enabled !== false;
+    trashAdd("entry", p.name || id, { preset: d.name, prompt: clone(p), enabled: on, groupId: dd.groupOf(id) || null }, `预设「${d.name}」`);
     mutate(getDraft(d.name), "删除条目", (x) => x.deletePrompts([id]));
     st.selected.delete(id);
     render();
+    toast(`已删除「${p.name || id}」，可在「清理 → 最近删除」恢复`, "success");
     return true;
   }
   // 2.7.2 宽屏（≥1000px）在右侧编辑栏里编辑，列表不被遮住；手机仍用弹窗
@@ -981,7 +990,7 @@ function mountOrganize(page) {
     pane = { id, preset: d.name, form };
     paneEl.innerHTML = `<div class="pa-editpane-head"><b></b><button class="pa-icon-btn" data-ep="x" aria-label="关闭编辑栏" title="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div class="pa-editpane-body"></div>
-      <div class="pa-editpane-foot">${marker ? "" : '<button class="pa-btn pa-btn-danger-soft pa-ep-del" data-ep="del">删除</button><button class="pa-btn" data-ep="copy" title="把现在填的内容另存一条，放在这条后面">复制</button>'}<button class="pa-btn" data-ep="close">取消</button><button class="pa-btn pa-btn-primary" data-ep="save">保存</button></div>`;
+      <div class="pa-editpane-foot">${marker ? "" : '<button class="pa-btn pa-btn-danger-soft pa-ep-del pa-hdel" data-ep="del" data-hdel="soft">删除</button><button class="pa-btn" data-ep="copy" title="把现在填的内容另存一条，放在这条后面">复制</button>'}<button class="pa-btn" data-ep="close">取消</button><button class="pa-btn pa-btn-primary" data-ep="save">保存</button></div>`;
     paneEl.querySelector(".pa-editpane-head b").textContent = p.name || id;
     paneEl.querySelector(".pa-editpane-body").append(form.body);
     paneEl.hidden = false;

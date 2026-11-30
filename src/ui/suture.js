@@ -123,7 +123,7 @@ function mountSuture(page, app) {
     </div>
     <div class="pa-stitchbar pa-sbar">
         <div class="pa-stitch-info"><button class="pa-link pa-picked-n" data-st="picked" title="查看已选的条目">未选条目</button><div class="pa-where-row"><span class="pa-where">未选位置</span><button class="pa-aiplace" data-st="aiplace" type="button" hidden title="让 AI 看目标预设的目录，推荐放在哪">${ICON.spark}AI 推荐</button><button class="pa-aiplace" data-st="aiqueue" type="button" aria-label="继续下一组 AI 推荐" hidden></button></div></div>
-        <button class="pa-btn" data-st="wbundo" hidden>撤销</button>
+        <button class="pa-btn pa-hdel" data-st="wbundo" data-hdel="soft" hidden>撤销</button>
         <button class="pa-btn" data-st="clear" title="清空已选的条目和缝合位置">清空</button>
         <button class="pa-btn pa-btn-primary" data-st="go" disabled>预览</button>
     </div>
@@ -1878,7 +1878,6 @@ function mountSuture(page, app) {
   async function undoWorld() {
     const last = st.lastWb;
     if (!last) return;
-    if (!await confirmBox("撤销缝合", `从世界书「${last.name}」删掉刚缝进去的 ${last.uids.length} 条？`, "删除", true)) return;
     try {
       const data = await mods.wi.loadWorldInfo(last.name);
       const gone = new Set(last.uids.map(String));

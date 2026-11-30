@@ -6,6 +6,7 @@
 // 收到回复开头就换回（流式请求，酒馆后台此时已读过密钥）。换着的这段时间酒馆开始生成，先把密钥换回去再让它发请求。
 var AUX_USES = [
   { key: "suture", label: "推荐缝合位置" },
+  { key: "cot", label: "思维链接入建议" },
   { key: "review", label: "回复语义审查" }
 ];
 var auxSwap = null;

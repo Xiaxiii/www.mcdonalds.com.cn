@@ -271,7 +271,7 @@ function mountSchemes(page, { after } = {}) {
       <button class="pa-link" data-s="pickall">全选</button>
       <div class="pa-delbar-acts">
         <button class="pa-btn pa-btn-s" data-s="pickoff" data-esc-del>取消</button>
-        <button class="pa-btn pa-btn-s pa-btn-danger" data-s="delpicked" disabled>删除</button>
+        <button class="pa-btn pa-btn-s pa-btn-danger pa-hdel" data-s="delpicked" data-hdel="soft" disabled>删除</button>
       </div>
     </div>`);
   (page.closest(".pa-page") || page).append(delBar);
@@ -482,7 +482,7 @@ function mountSchemes(page, { after } = {}) {
     const r = await sheet({
       title: "编辑方案", body, noFocus: true, guardDirty: true,
       actions: [
-        { label: "删除方案", kind: "danger-soft", value: "del", validate: () => confirmBox("删除方案", `删除「${s.name}」？预设不受影响。`, "删除", true) },
+        { label: "删除方案", kind: "danger-soft", value: "del", holdDelete: true },
         { label: "取消", value: null },
         { label: "保存", kind: "primary", validate: (w) => {
           if (!w.querySelector("[data-f=name]").value.trim()) { toast("请填写方案名称"); return false; }
@@ -502,7 +502,7 @@ function mountSchemes(page, { after } = {}) {
     });
     if (r === "del") {
       await removeSchemes([s.id]);
-      toast(`已删除方案「${s.name}」`, "success");
+      toast(`已删除方案「${s.name}」，可在「清理 → 最近删除」恢复`, "success");
       return render();
     }
     if (!r || !all().includes(s)) return render();
@@ -527,6 +527,9 @@ function mountSchemes(page, { after } = {}) {
   }
   async function removeSchemes(ids) {
     const gone = new Set(ids);
+    for (const x of all()) {
+      if (gone.has(x.id)) trashAdd("scheme", x.name || "未命名方案", structuredClone(x), x.preset ? `预设「${x.preset}」` : "方案");
+    }
     settings().schemes = all().filter((x) => !gone.has(x.id));
     const cb = settings().schemeCharBind || {};
     for (const k of Object.keys(cb)) if (gone.has(cb[k])) delete cb[k];
@@ -565,11 +568,10 @@ function mountSchemes(page, { after } = {}) {
     if (sv === "delpicked") {
       const names = all().filter((x) => picked.has(x.id)).map((x) => `「${x.name}」`);
       if (!names.length) return;
-      if (!await confirmBox("删除方案", `删除 ${names.length} 个方案：${names.slice(0, 6).join("、")}${names.length > 6 ? " 等" : ""}？预设不受影响。`, "删除", true)) return;
       await removeSchemes([...picked]);
       picking = false;
       picked.clear();
-      toast(`已删除 ${names.length} 个方案`, "success");
+      toast(`已删除 ${names.length} 个方案，可在「清理 → 最近删除」恢复`, "success");
       return render();
     }
     if (sv === "view") {

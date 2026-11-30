@@ -187,13 +187,67 @@ async function varHookDialog(d, id, { cotId = null } = {}) {
   });
   toast(`已用变量「${plan.varName}」接入「${d.prompt(plan.cotId)?.name}」${r?.initCreated ? "，并在最前面新增「变量初始化」" : ""}`, "success");
 }
+// 2.15.2 AI 推荐批量接入思维链：构造精简提示词与容错 JSON 解析（纯函数，便于单测）
+function buildCotRecommendMessages(cotName, cotContent, entries) {
+  const lines = String(cotContent || "").split("\n");
+  const numberedCot = lines.slice(0, 120).map((l, i) => `${i + 1}: ${l.slice(0, 120)}`).join("\n");
+  const entryText = entries.map((e, i) => {
+    const snip = String(e.content || "").replace(/\s+/g, " ").trim().slice(0, 140);
+    const flags = [e.group || "未分组", e.active ? "已开启" : "未开启", e.level === "mention" ? "文字提及" : e.active ? "未提及" : ""].filter(Boolean).join(" / ");
+    return `[${i + 1}] ${e.name}（${flags}）: ${snip || "（空）"}`;
+  }).join("\n");
+  return [
+    {
+      role: "system",
+      content: [
+        "你是 SillyTavern 预设工程师，协助决定哪些条目值得通过问句变量接入思维链（CoT），以及应插入在思维链哪一行之后。",
+        "选择原则：优先选对回复质量影响显著的核心条目（文风/叙事要求、人设/角色塑造、核心玩法与状态推进、强约束规则）；跳过纯格式/分隔/破限/冗余说明。数量保持克制（通常 2-8 条），避免思维链膨胀。",
+        "只输出合法 JSON，不要附带其他解释：",
+        '{"line": 整数行号(0表示最前，1..N表示第k行之后), "picks": [{"index": 条目编号(从1开始), "reason": "12字内理由"}], "summary": "一句简短建议"}'
+      ].join("\n")
+    },
+    {
+      role: "user",
+      content: `目标思维链「${cotName || "思维链"}」（共 ${lines.length} 行）：\n${numberedCot}\n\n候选条目（共 ${entries.length} 条）：\n${entryText}`
+    }
+  ];
+}
+function parseCotRecommendReply(raw, entryCount, lineCount) {
+  const text = String(raw || "").trim();
+  if (!text) throw new Error("模型未返回内容");
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : text;
+  const start = candidate.indexOf("{");
+  const end = candidate.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("未在回复中找到有效 JSON");
+  let data;
+  try {
+    data = JSON.parse(candidate.slice(start, end + 1));
+  } catch {
+    throw new Error("AI 回复 JSON 解析失败，请重试");
+  }
+  const maxLine = Math.max(0, Number(lineCount) || 0);
+  const line = Number.isInteger(data.line) ? Math.max(0, Math.min(maxLine, data.line)) : null;
+  const rawPicks = Array.isArray(data.picks) ? data.picks : Array.isArray(data.items) ? data.items : [];
+  const seen = new Set();
+  const picks = [];
+  for (const item of rawPicks) {
+    const idx = typeof item === "number" ? item : Number(item?.index ?? item?.id);
+    if (!Number.isInteger(idx) || idx < 1 || idx > entryCount || seen.has(idx)) continue;
+    seen.add(idx);
+    const reason = typeof item === "object" && item?.reason ? String(item.reason).trim().slice(0, 28) : "";
+    picks.push({ index: idx, reason });
+  }
+  const summary = typeof data.summary === "string" ? data.summary.trim().slice(0, 120) : "";
+  return { line, picks, summary };
+}
 // 2.11.20 批量用变量接入：勾选多条（开着的、关着的都行），各写入一个问句变量，思维链在选定的行按预设顺序依次读取
-async function batchVarHookDialog(d, cotId = null) {
+async function batchVarHookDialog(d, cotId = null, app = null) {
   const a = analyze(d);
   if (!a.cotIds.length) return toast("未识别到开启的思维链，可在「手动指定思维链」中指定", "warning");
   const cands = varHookCandidates(d);
   if (!cands.length) {
-    await sheet({ place: "center", title: "批量用变量接入", body: `<p class="pa-p">没有可接入的条目：其余条目已被思维链用变量读到，或是思维链、分隔等短条目。</p>`, actions: [{ label: "确定", value: true }] });
+    await sheet({ place: "center", title: "批量用变量接入", body: `<p class="pa-p">暂无可接入条目（其余条目已通过变量读取，或为思维链与分隔条目）。</p>`, actions: [{ label: "确定", value: true }] });
     return;
   }
   const version = JSON.stringify(d.toPreset());
@@ -203,7 +257,7 @@ async function batchVarHookDialog(d, cotId = null) {
     for (const c2 of a.coverage.values()) if (c2.level === "mention" && c2.cot) n.set(c2.cot, (n.get(c2.cot) || 0) + 1);
     return [...n].sort((x, y) => y[1] - x[1])[0]?.[0];
   })();
-  const st = { cot: cotId && a.cotIds.includes(cotId) ? cotId : mentionCot || mainCotOf(d, a.cotIds), line: null, sel: new Set() };
+  const st = { cot: cotId && a.cotIds.includes(cotId) ? cotId : mentionCot || mainCotOf(d, a.cotIds), line: null, sel: new Set(), aiReasons: new Map() };
   const nm = (x) => esc(d.prompt(x)?.name || x);
   // 按分组列出，组名一行可整组勾选
   const groups = [];
@@ -218,26 +272,46 @@ async function batchVarHookDialog(d, cotId = null) {
   }
   const candOf = new Map(cands.map((c) => [c.id, c]));
   const status = (c) => !c.active ? `<span class="pa-lv pa-lv-none">未开启</span>` : `<span class="pa-lv ${LEVEL[c.level]?.[0] || "pa-lv-none"}">${LEVEL[c.level]?.[1] || ""}</span>`;
+  const aiTarget = auxTarget("cot");
+  const SPARK_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>';
   const body = el(`<div class="pa-form pa-varbatch">
-    <p class="pa-p">勾选的条目各写入一个问句变量，思维链在选定的行按预设顺序依次读取。关着的条目，思维链里那一行为空，换着开也不用再改思维链。</p>
+    <p class="pa-p">为所选条目写入问句变量，并在思维链指定行按序插入读取；条目关闭时对应变量为空，无需再改思维链。</p>
+    <div class="pa-vb-ai">
+      <div class="pa-vb-ai-row">
+        <button type="button" class="pa-btn pa-btn-soft pa-btn-s pa-vb-aibtn" data-ai="run">${SPARK_SVG}<span>AI 推荐接入</span></button>
+        <span class="pa-vb-ai-src" data-ai="src">${esc(aiTarget.name)}${aiTarget.model ? ` · ${esc(aiTarget.model)}` : ""}</span>
+        ${app?.show ? '<button type="button" class="pa-link pa-vb-aich" data-ai="aux">切换 API</button>' : ""}
+      </div>
+      <div class="pa-vb-ai-note" data-ai="note" hidden></div>
+    </div>
     <label class="pa-field"><span>思维链</span><select class="pa-input" data-k="cot">${a.cotIds.map((x) => `<option value="${esc(x)}">${nm(x)}</option>`).join("")}</select></label>
     <label class="pa-field"><span>放在哪一行之后</span><select class="pa-input" data-k="line"></select></label>
     <div class="pa-vb" role="group" aria-label="要接入的条目">${groups.map((g, gi) => `<div class="pa-vb-g">
       <label class="pa-vb-row pa-vb-ghead"><input type="checkbox" data-vg="${gi}" aria-label="整组勾选：${esc(g.name)}"><span class="pa-vb-name">${esc(g.name)}</span><small>${g.ids.length} 条</small></label>
-      ${g.ids.map((id) => `<label class="pa-vb-row"><input type="checkbox" data-vid="${esc(id)}"><span class="pa-vb-name">${nm(id)}</span>${status(candOf.get(id))}</label>`).join("")}</div>`).join("")}</div>
+      ${g.ids.map((id) => `<label class="pa-vb-row" data-vrow="${esc(id)}"><input type="checkbox" data-vid="${esc(id)}"><span class="pa-vb-main"><span class="pa-vb-name">${nm(id)}</span><small class="pa-vb-ai-why" data-aiwhy="${esc(id)}" hidden></small></span>${status(candOf.get(id))}</label>`).join("")}</div>`).join("")}</div>
     <div data-k="warns"></div>
     <p class="pa-hint" data-k="how"></p>
     <details class="pa-card" open><summary>加入后的思维链</summary><pre class="pa-pre" data-k="preview" translate="no"></pre></details></div>`);
   const $ = (sel) => body.querySelector(sel);
-  const cotSel = $("[data-k=cot]"), lineSel = $("[data-k=line]");
+  const cotSel = $("[data-k=cot]"), lineSel = $("[data-k=line]"), aiBtn = $('[data-ai="run"]'), aiNote = $('[data-ai="note"]');
   cotSel.value = st.cot;
   const fillLines = () => { lineSel.innerHTML = cotLineOptions(d.prompt(st.cot)?.content); };
-  let batch = null;
+  let batch = null, aiCtrl = null, aiTick = 0, wrapRef = null;
   const paint = () => {
     batch = planVarHookBatch(d, [...st.sel], { cotId: st.cot, line: st.line });
     const own = batch.done.filter((x) => x.plan.mode === "own" && x.plan.cotId === st.cot);
     const at = Number.isInteger(batch.line) ? batch.line : hookLine(d, { cotId: st.cot }, st.line).line;
     lineSel.value = String(at);
+    for (const c of cands) {
+      const cb = body.querySelector(`[data-vid="${CSS.escape(c.id)}"]`);
+      if (cb) cb.checked = st.sel.has(c.id);
+      const why = body.querySelector(`[data-aiwhy="${CSS.escape(c.id)}"]`);
+      if (why) {
+        const txt = st.aiReasons.get(c.id) || "";
+        why.textContent = txt ? `AI：${txt}` : "";
+        why.hidden = !txt;
+      }
+    }
     groups.forEach((g, gi) => {
       const box = body.querySelector(`[data-vg="${gi}"]`);
       const n = g.ids.filter((id) => st.sel.has(id)).length;
@@ -255,15 +329,69 @@ async function batchVarHookDialog(d, cotId = null) {
     $("[data-k=preview]").innerHTML = [...lines.slice(0, pos).map(esc), ...macros.map((m) => `<mark>${esc(m)}</mark>`), ...lines.slice(pos).map(esc)].join("\n");
     const others = batch.done.filter((x) => !own.includes(x));
     const initId = findInitEntry(d);
-    const init = !own.length ? "" : own.some((x) => x.plan.createInit) ? "在最前面新增「变量初始化」，每轮清空这些变量；" : initId ? `「${nm(initId)}」中添加清空；` : "";
-    $("[data-k=how]").innerHTML = !batch.done.length ? "勾选要接入的条目。" : `${own.length ? `${own.length} 条末尾各添加 <code translate="no">{{setvar::变量::问句}}</code>；${init}「${nm(st.cot)}」${at ? `第 ${at} 行之后` : "最前面"}添加 ${own.length} 行读取。` : ""}${others.map((x) => `「${nm(x.id)}」沿用变量「${esc(x.plan.varName)}」，思维链已读取。`).join("")}可在页头撤销。`;
+    const init = !own.length ? "" : own.some((x) => x.plan.createInit) ? "顶部新增「变量初始化」用于每轮清空；" : initId ? `「${nm(initId)}」补充清空；` : "";
+    $("[data-k=how]").innerHTML = !batch.done.length ? "勾选要接入的条目，或点击上方「AI 推荐接入」。" : `${own.length ? `为 ${own.length} 条写入 <code translate="no">{{setvar::变量::问句}}</code>；${init}「${nm(st.cot)}」${at ? `第 ${at} 行后` : "开头"}插入 ${own.length} 行读取。` : ""}${others.map((x) => `「${nm(x.id)}」沿用已有变量「${esc(x.plan.varName)}」。`).join("")}支持页头撤销。`;
     const ok = body.closest(".pa-sheet")?.querySelector(".pa-btn-primary");
     if (ok) {
       ok.disabled = !batch.done.length;
       ok.textContent = batch.done.length ? `接入 ${batch.done.length} 条` : "接入";
     }
   };
+  const runAiRecommend = async () => {
+    if (aiCtrl) { aiCtrl.abort(); return; }
+    aiCtrl = new AbortController();
+    const t0 = Date.now();
+    aiBtn.innerHTML = `<span class="pa-spin" aria-hidden="true">${ICON.refresh}</span><span>分析中 <em data-ai="sec">0</em>s · 取消</span>`;
+    aiNote.hidden = true;
+    aiNote.className = "pa-vb-ai-note";
+    aiTick = setInterval(() => {
+      const s = aiBtn.querySelector('[data-ai="sec"]');
+      if (s) s.textContent = String(Math.round((Date.now() - t0) / 1e3));
+    }, 1e3);
+    try {
+      const cotP = d.prompt(st.cot);
+      const cotLines = String(cotP?.content || "").split("\n");
+      const entryList = cands.map((c) => {
+        const p = d.prompt(c.id);
+        const gid = d.groupOf(c.id);
+        return { id: c.id, name: p?.name || c.id, content: p?.content || "", group: gid ? d.group(gid)?.name || "" : "", active: c.active, level: c.level };
+      });
+      const messages = buildCotRecommendMessages(cotP?.name || "", cotP?.content || "", entryList);
+      const res = await auxRequest("cot", messages, { signal: aiCtrl.signal, maxTokens: 2048, timeout: 9e4, temperature: 0.2 });
+      const parsed = parseCotRecommendReply(res.text, entryList.length, cotLines.length);
+      if (!body.isConnected) return;
+      st.aiReasons.clear();
+      st.sel.clear();
+      for (const pk of parsed.picks) {
+        const entry = entryList[pk.index - 1];
+        if (!entry) continue;
+        st.sel.add(entry.id);
+        if (pk.reason) st.aiReasons.set(entry.id, pk.reason);
+      }
+      if (parsed.line !== null) st.line = parsed.line;
+      paint();
+      aiNote.hidden = false;
+      aiNote.innerHTML = parsed.picks.length
+        ? `<span>已推荐 <b>${parsed.picks.length}</b> 条${parsed.line !== null ? `，建议插在第 ${parsed.line} 行后` : ""}${parsed.summary ? ` · ${esc(parsed.summary)}` : ""}。可自由增减勾选。</span>`
+        : `<span>${esc(parsed.summary || "AI 认为当前候选条目暂无必须接入思维链的项，可按需手动勾选。")}</span>`;
+    } catch (err) {
+      if (!body.isConnected) return;
+      aiNote.hidden = false;
+      aiNote.className = "pa-vb-ai-note is-err";
+      aiNote.textContent = /已取消$/.test(err.message) ? "已取消推荐。" : err.message;
+    } finally {
+      clearInterval(aiTick);
+      aiTick = 0;
+      aiCtrl = null;
+      if (body.isConnected) aiBtn.innerHTML = `${SPARK_SVG}<span>${st.aiReasons.size ? "重新推荐" : "AI 推荐接入"}</span>`;
+    }
+  };
   fillLines();
+  body.addEventListener("click", (e) => {
+    const act = e.target.closest("[data-ai]")?.dataset.ai;
+    if (act === "run") return runAiRecommend();
+    if (act === "aux" && app?.show) { wrapRef?._close(false); app.show("aux"); }
+  });
   body.addEventListener("change", (e) => {
     const t = e.target;
     if (t === cotSel) { st.cot = cotSel.value; st.line = null; fillLines(); }
@@ -276,12 +404,12 @@ async function batchVarHookDialog(d, cotId = null) {
     } else return;
     paint();
   });
-  const ok = await sheet({ title: "批量用变量接入", body, wide: true, noFocus: true, guardDirty: true, onMount: paint, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: () => !!batch?.done.length }] });
+  const ok = await sheet({ title: "批量用变量接入", body, wide: true, noFocus: true, guardDirty: true, onMount: (w) => { wrapRef = w; paint(); w.addEventListener("pa-closed", () => aiCtrl?.abort(), { once: true }); }, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: () => !!batch?.done.length }] });
   if (!ok) return;
   if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
   let r = null;
   mutate(d, `批量用变量接入思维链（${batch.done.length} 条）`, (x) => { r = applyVarHookBatch(x, batch); });
-  toast(`已用变量接入 ${r?.count ?? 0} 条到「${d.prompt(batch.cotId)?.name}」${r?.initCreated ? "，并在最前面新增「变量初始化」" : ""}`, "success");
+  toast(`已用变量接入 ${r?.count ?? 0} 条到「${d.prompt(batch.cotId)?.name}」${r?.initCreated ? "，并新增「变量初始化」" : ""}`, "success");
 }
 function mountCot(page, app) {
   const st = { filter: "none" };
@@ -348,10 +476,10 @@ function mountCot(page, app) {
         const why = similar.length
           ? `写入的是「${vn}」，读取的是「${esc(similar.join("」「"))}」。酒馆变量名区分大小写和空格，不一致即读不到。`
           : forCot
-            ? `该条把思考步骤存入变量「${vn}」，需由思维链中的 {{getvar::${vn}}} 取出。${off ? `读取它的 ${off} 未开启。` : "当前思维链没有这一句，模型思考时看不到。"}${offCot.length ? "那是另一套思维链，开启会导致两套并行，应在当前思维链中加入读取。" : "点「加入思维链读取」补上；不需要的可忽略。"}`
+            ? `该条将思考步骤写入「${vn}」，需在思维链中以 {{getvar::${vn}}} 读取。${off ? `读取方 ${off} 未开启。` : "当前思维链未读取该变量。"}${offCot.length ? "读取方属于另一套思维链，建议直接在当前思维链补充读取，避免并行。" : ""}`
             : off
-              ? `内容存入变量「${vn}」，读取它的 ${off} 未开启，未进入提示词。开启前核对原用途。`
-              : `内容存入变量「${vn}」，没有开启的条目读取，未进入提示词。由脚本、世界书或其他扩展读取的，以实际发送的提示词为准。`;
+              ? `内容存入变量「${vn}」，读取方 ${off} 未开启，未进入提示词。开启前请核对原用途。`
+              : `内容存入变量「${vn}」，无开启条目读取。若由脚本、世界书或其他扩展消费，以实际提示词为准。`;
         // 同一条目可能写多个变量：下方「变量读到/间接读到」说的是另一个变量，这里只说这一个
         const other = i.ids.filter((id) => ["var", "chain"].includes(a.coverage.get(id)?.level)).map((id) => `「${nm(id)}」经变量「${esc(String(a.coverage.get(id).via).split(" → ")[0].replace(/^全局:/, ""))}」已被思维链读到`);
         // 2.5.1 两行：条目名在上、原因胶囊固定在右边，变量名小字在下
@@ -389,7 +517,7 @@ function mountCot(page, app) {
     }
     html += "</div>";
     html += `<div class="pa-row-head"><h3 class="pa-h">开启条目与思维链的关联</h3>${a.cotIds.length ? `<button class="pa-link" data-batchhook="1">批量用变量接入</button>` : ""}</div>
-            <p class="pa-hint">「未提及」不等于有问题。只需为文风、人设、玩法等重点条目接入思维链；接入越多，思考越长。</p>
+            <p class="pa-hint">仅需为文风、人设、核心玩法等重点条目接入思维链；接入过多会增加思考耗时。</p>
             <div class="pa-seg pa-seg-s" role="tablist">
                 ${[["none", `未提及 ${counts.none}`], ["mention", `文字提及 ${counts.mention}`], ["ok", `变量读到 ${counts.var + counts.chain}`], ["all", "全部"]].map(([k, l]) => `<button data-f="${k}" class="${st.filter === k ? "on" : ""}">${l}</button>`).join("")}
             </div>`;
@@ -443,8 +571,8 @@ function mountCot(page, app) {
     const vh = e.target.closest("[data-varhook]");
     if (vh) { try { await varHookDialog(d, vh.dataset.varhook, { cotId: vh.dataset.cot }); } catch(err) { toast("用变量接入失败：" + err.message, "error"); } return; }
     const cp = e.target.closest("[data-cotpick]");
-    if (cp) { try { await batchVarHookDialog(d, cp.dataset.cotpick); } catch(err) { toast("用变量接入失败：" + err.message, "error"); } return; }
-    if (e.target.closest("[data-batchhook]")) { try { await batchVarHookDialog(d); } catch(err) { toast("用变量接入失败：" + err.message, "error"); } return; }
+    if (cp) { try { await batchVarHookDialog(d, cp.dataset.cotpick, app); } catch(err) { toast("用变量接入失败：" + err.message, "error"); } return; }
+    if (e.target.closest("[data-batchhook]")) { try { await batchVarHookDialog(d, null, app); } catch(err) { toast("用变量接入失败：" + err.message, "error"); } return; }
     const f = e.target.closest("[data-f]");
     if (f) {
       st.filter = f.dataset.f;
@@ -500,7 +628,7 @@ async function cotReadDialog(d, key, manual = {}) {
   let plan = cotReadPlan(d, key, null, null, manual);
   const name = (id) => esc(d.prompt(id)?.name || id);
   const body = el(`<div class="pa-form">
-    <p class="pa-p">在思维链中加入一行 <code>${esc(plan.macro)}</code>，模型思考时即可读到这段步骤。可在页头撤销。</p>
+    <p class="pa-p">在思维链中插入 <code>${esc(plan.macro)}</code>，思考阶段即可读取该步骤（支持页头撤销）。</p>
     <label class="pa-field"><span>加到哪条思维链</span><select class="pa-input" data-k="cot">${plan.choices.map((id) => `<option value="${esc(id)}">${name(id)}</option>`).join("")}</select></label>
     <label class="pa-field"><span>放在哪一行之后</span><select class="pa-input" data-k="line"></select></label>
     <p class="pa-hint">默认位置：最后一个片段读取之后；没有则放在结束标签或最后一个分步标题之前。</p>
