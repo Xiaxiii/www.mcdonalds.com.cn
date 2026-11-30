@@ -425,20 +425,58 @@ function mountCot(page, app) {
     if (!s.cotManual[name]) s.cotManual[name] = {};
     return s.cotManual[name];
   };
+  let lastSig = "";
+  let lastCtx = null;
+  function renderCovList(d, a, nm) {
+    const groupsOrder = [];
+    const byGroup = /* @__PURE__ */ new Map();
+    for (const [id, c2] of a.coverage) {
+      const ok = st.filter === "all" || (st.filter === "ok" ? c2.level === "var" || c2.level === "chain" : c2.level === st.filter);
+      if (!ok) continue;
+      const g = d.groupOf(id);
+      const gname = g ? d.group(g)?.name : "未分组";
+      if (!byGroup.has(gname)) {
+        byGroup.set(gname, []);
+        groupsOrder.push(gname);
+      }
+      byGroup.get(gname).push([id, c2]);
+    }
+    let out = "";
+    for (const gname of groupsOrder) {
+      out += `<div class="pa-cov-group" style="--n:${byGroup.get(gname).length}"><h4>${esc(gname)}</h4>`;
+      for (const [id, c2] of byGroup.get(gname)) {
+        const [cls, label] = LEVEL[c2.level];
+        const via = c2.level === "none" ? "" : `${esc(c2.via)} → ${nm(c2.cot)}`;
+        const act = c2.level === "none" ? `<button class="pa-btn pa-btn-soft pa-hookbtn" data-hook="${esc(id)}">接入思维链</button>`
+          : c2.level === "mention" ? `<button class="pa-link" data-varhook="${esc(id)}" data-cot="${esc(c2.cot)}">用变量接入</button>`
+          : c2.level === "var" ? `<button class="pa-link pa-unhookbtn" data-unhook="${esc(id)}">取消接入</button>` : "";
+        out += `<div class="pa-cov"><span class="pa-lv ${cls}">${label}</span><span class="pa-cov-name" title="${nm(id)}">${nm(id)}</span>${via ? `<small>${via}</small>` : ""}${act}</div>`;
+      }
+      out += "</div>";
+    }
+    return out || '<p class="pa-hint">无</p>';
+  }
   function render() {
     let d;
     try {
       d = getDraft(focusPreset());
     } catch (e) {
+      lastSig = "";
+      lastCtx = null;
       box.innerHTML = `<p class="pa-empty">${esc(e.message)}</p>`;
       return;
     }
     picker.set(d.name);
     // 2.7.8 分析结果按预设改动缓存（手动指定的思维链也算在缓存键里）；条目名查索引
     const manual = manualFor(d.name);
-    const a = memoByDraft(d, "cot:" + JSON.stringify(manual || {}), () => analyze(d, manual));
+    const manualKey = JSON.stringify(manual || {});
+    const sig = `${draftId(d)}|${d.rev}|${manualKey}`;
+    if (sig === lastSig && box.firstElementChild) return;
+    lastSig = sig;
+    const a = memoByDraft(d, "cot:" + manualKey, () => analyze(d, manual));
     const names = new Map(d.preset.prompts.map((p) => [p.identifier, p.name]));
     const nm = (id) => esc(names.get(id) || id);
+    lastCtx = { d, a, nm };
     const dead = a.issues.filter((i) => i.kind === "dead" || i.kind === "cotfrag");
     const counts = { var: 0, chain: 0, mention: 0, none: 0 };
     for (const c2 of a.coverage.values()) counts[c2.level]++;
@@ -519,35 +557,9 @@ function mountCot(page, app) {
     html += `<div class="pa-row-head"><h3 class="pa-h">开启条目与思维链的关联</h3>${a.cotIds.length ? `<button class="pa-link" data-batchhook="1">批量用变量接入</button>` : ""}</div>
             <p class="pa-hint">仅需为文风、人设、核心玩法等重点条目接入思维链；接入过多会增加思考耗时。</p>
             <div class="pa-seg pa-seg-s" role="tablist">
-                ${[["none", `未提及 ${counts.none}`], ["mention", `文字提及 ${counts.mention}`], ["ok", `变量读到 ${counts.var + counts.chain}`], ["all", "全部"]].map(([k, l]) => `<button data-f="${k}" class="${st.filter === k ? "on" : ""}">${l}</button>`).join("")}
+                ${[["none", `未提及 ${counts.none}`], ["mention", `文字提及 ${counts.mention}`], ["ok", `变量读到 ${counts.var + counts.chain}`], ["all", "全部"]].map(([k, l]) => `<button type="button" role="tab" aria-selected="${st.filter === k}" data-f="${k}" class="${st.filter === k ? "on" : ""}">${l}</button>`).join("")}
             </div>`;
-    const groupsOrder = [];
-    const byGroup = /* @__PURE__ */ new Map();
-    for (const [id, c2] of a.coverage) {
-      const ok = st.filter === "all" || (st.filter === "ok" ? c2.level === "var" || c2.level === "chain" : c2.level === st.filter);
-      if (!ok) continue;
-      const g = d.groupOf(id);
-      const gname = g ? d.group(g)?.name : "未分组";
-      if (!byGroup.has(gname)) {
-        byGroup.set(gname, []);
-        groupsOrder.push(gname);
-      }
-      byGroup.get(gname).push([id, c2]);
-    }
-    for (const gname of groupsOrder) {
-      // 2.7.8 --n：行数；屏幕外的组跳过排版，按它占位（条目多时切到这一页不卡）
-      html += `<div class="pa-cov-group" style="--n:${byGroup.get(gname).length}"><h4>${esc(gname)}</h4>`;
-      for (const [id, c2] of byGroup.get(gname)) {
-        const [cls, label] = LEVEL[c2.level];
-        const via = c2.level === "none" ? "" : `${esc(c2.via)} → ${nm(c2.cot)}`;
-        const act = c2.level === "none" ? `<button class="pa-btn pa-btn-soft pa-hookbtn" data-hook="${esc(id)}">接入思维链</button>`
-          : c2.level === "mention" ? `<button class="pa-link" data-varhook="${esc(id)}" data-cot="${esc(c2.cot)}">用变量接入</button>`
-          : c2.level === "var" ? `<button class="pa-link pa-unhookbtn" data-unhook="${esc(id)}">取消接入</button>` : "";
-        html += `<div class="pa-cov"><span class="pa-lv ${cls}">${label}</span><span class="pa-cov-name" title="${nm(id)}">${nm(id)}</span>${via ? `<small>${via}</small>` : ""}${act}</div>`;
-      }
-      html += "</div>";
-    }
-    if (!groupsOrder.length) html += '<p class="pa-hint">无</p>';
+    html += `<div class="pa-cov-list">${renderCovList(d, a, nm)}</div>`;
     if (a.optional.length) {
       html += `<details class="pa-card pa-optional"><summary>思维链已预留、但没有开启选项的变量（${a.optional.length}）</summary>
                 <ul class="pa-reads">${a.optional.map((o) => `<li><span class="pa-chip">${esc(o.varName)}</span>${o.ids.map((id) => `<span class="pa-sup">${nm(id)}</span>`).join("")}</li>`).join("")}</ul></details>`;
@@ -575,8 +587,23 @@ function mountCot(page, app) {
     if (e.target.closest("[data-batchhook]")) { try { await batchVarHookDialog(d, null, app); } catch(err) { toast("用变量接入失败：" + err.message, "error"); } return; }
     const f = e.target.closest("[data-f]");
     if (f) {
+      if (st.filter === f.dataset.f) return;
       st.filter = f.dataset.f;
-      return render();
+      const seg = f.closest(".pa-seg");
+      seg?.querySelectorAll("[data-f]").forEach((b) => {
+        const on = b.dataset.f === st.filter;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", String(on));
+      });
+      const covList = box.querySelector(".pa-cov-list");
+      if (covList && lastCtx) {
+        covList.innerHTML = renderCovList(lastCtx.d, lastCtx.a, lastCtx.nm);
+        replay(covList, "pa-soft-in-box", 210);
+      } else {
+        lastSig = "";
+        render();
+      }
+      return;
     }
     const fix = e.target.closest("[data-fix]");
     if (fix) {

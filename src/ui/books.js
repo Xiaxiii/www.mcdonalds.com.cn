@@ -12,10 +12,12 @@ function wbEntryName(e) {
 // 编辑世界书条目：名称、触发、关键词、插入位置、深度、顺序、正文。返回改了的字段（没改返回 {}），取消返回 null，删掉了返回 "delete"
 // 2.12.16 onDelete 在窗口关闭前确认并删除，返回 true 才关窗；确认框点「取消」时窗口和填写的内容都还在
 // 2.12.20 表单单独拿出来：手机上放进弹窗，宽屏（≥ 1000px）放进右边的编辑栏
-function wbEntryForm(e, hint = "") {
+function wbEntryForm(e, hint = "", searchQuery = "") {
   const pos = Number(e.position ?? 0);
   const keys = wbKeysText(e).join(", ");
+  const sq = String(searchQuery || "").trim();
   const body = el(`<div class="pa-form pa-wb-form-v2">
+      ${sq ? `<div class="pa-edit-hits" data-eh="bar"><div class="pa-eh-top"><span class="pa-eh-summary" data-eh="sum"></span><div class="pa-eh-nav" data-eh="nav" hidden><span class="pa-eh-idx" data-eh="idx"></span><button type="button" class="pa-eh-btn" data-eh="prev" aria-label="上一处匹配" title="上一处">‹</button><button type="button" class="pa-eh-btn" data-eh="next" aria-label="下一处匹配" title="下一处">›</button><button type="button" class="pa-eh-btn pa-eh-go" data-eh="jump">定位</button></div></div><div class="pa-eh-snip" data-eh="snip" hidden></div></div>` : ""}
       <label class="pa-field"><span>名称</span><input class="pa-input" data-w="comment" autocomplete="off" placeholder="输入条目名称" value="${esc(e.comment || "")}"></label>
       <div class="pa-wb-meta-card">
         <div class="pa-wb-row2">
@@ -33,6 +35,58 @@ function wbEntryForm(e, hint = "") {
       <textarea class="pa-input pa-text pa-edit-text" data-w="content" spellcheck="false" placeholder="输入世界书条目正文" aria-label="正文">${esc(e.content || "")}</textarea>
     </div>`);
   const ta = body.querySelector("[data-w=content]");
+  const nameIn = body.querySelector("[data-w=comment]");
+  if (sq) {
+    const sumEl = body.querySelector('[data-eh="sum"]');
+    const navEl = body.querySelector('[data-eh="nav"]');
+    const idxEl = body.querySelector('[data-eh="idx"]');
+    const snipEl = body.querySelector('[data-eh="snip"]');
+    let hitData = null;
+    let curIdx = 0;
+    const renderHits = (keepIdx = true) => {
+      hitData = findEntrySearchHits({ name: nameIn?.value || "", content: ta?.value || "", query: sq });
+      const summary = buildSearchHitSummary(hitData);
+      sumEl.innerHTML = `搜索 <mark>${esc(sq)}</mark> · ${esc(summary)}`;
+      const n = hitData.ranges.length;
+      if (!n) {
+        navEl.hidden = true;
+        snipEl.hidden = true;
+        return;
+      }
+      if (!keepIdx || curIdx >= n) curIdx = 0;
+      navEl.hidden = false;
+      idxEl.textContent = `${curIdx + 1}/${n}`;
+      const r = hitData.ranges[curIdx];
+      snipEl.hidden = false;
+      snipEl.innerHTML = `<span class="pa-eh-ln">第 ${r.line} 行</span><span class="pa-eh-txt">${esc(r.before)}<mark>${esc(r.match)}</mark>${esc(r.after)}</span>`;
+    };
+    const jumpTo = (nextIdx) => {
+      const n = hitData?.ranges?.length || 0;
+      if (!n || !ta) return;
+      curIdx = ((nextIdx % n) + n) % n;
+      renderHits(true);
+      const r = hitData.ranges[curIdx];
+      try {
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(r.start, r.end);
+      } catch {}
+      const box = ta.closest(".pa-sheet-body, .pa-editpane-body");
+      if (box) {
+        const totalLines = Math.max(1, (ta.value.match(/\n/g) || []).length + 1);
+        const ratio = Math.max(0, Math.min(1, (r.line - 1) / totalLines));
+        const taTop = ta.offsetTop;
+        const targetY = Math.max(0, taTop + ratio * ta.scrollHeight - box.clientHeight * 0.35);
+        box.scrollTo({ top: targetY, behavior: reduceMotion() ? "auto" : "smooth" });
+      }
+    };
+    renderHits(false);
+    ta?.addEventListener("input", () => renderHits(true));
+    nameIn?.addEventListener("input", () => renderHits(true));
+    body.querySelector('[data-eh="prev"]')?.addEventListener("click", () => jumpTo(curIdx - 1));
+    body.querySelector('[data-eh="next"]')?.addEventListener("click", () => jumpTo(curIdx + 1));
+    body.querySelector('[data-eh="jump"]')?.addEventListener("click", () => jumpTo(curIdx));
+    snipEl?.addEventListener("click", () => jumpTo(curIdx));
+  }
   const fit = () => {
     if (!ta.isConnected) return;
     const box = ta.closest(".pa-sheet-body, .pa-editpane-body");
@@ -98,8 +152,8 @@ function wbEntryForm(e, hint = "") {
   };
   return { body, read, fit };
 }
-async function wbEntrySheet(e, { title = "编辑条目", hint = "", onDelete = null } = {}) {
-  const { body, read } = wbEntryForm(e, hint);
+async function wbEntrySheet(e, { title = "编辑条目", hint = "", onDelete = null, searchQuery = "" } = {}) {
+  const { body, read } = wbEntryForm(e, hint, searchQuery);
   const acts = [{ label: "取消", value: null }, { label: "保存", kind: "primary", value: read }];
   if (onDelete) acts.unshift({ label: "删除", kind: "danger-soft", value: "delete", holdDelete: true, validate: async () => !!await onDelete() });
   return sheet({
@@ -918,7 +972,7 @@ function mountBooks(page) {
     const e = st.entries?.find((x) => String(x.uid) === String(uid));
     if (!e) return;
     if (String(pane.uid) !== String(uid) && !await leavePane()) return;
-    const form = wbEntryForm(e);
+    const form = wbEntryForm(e, "", st.equery?.trim() || "");
     Object.assign(pane, { uid: e.uid, n: st.open, form, entry: e });
     paneEl.innerHTML = `<div class="pa-editpane-head"><b></b><button class="pa-icon-btn" data-ep="x" aria-label="关闭编辑栏" title="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div class="pa-editpane-body"></div>
@@ -989,7 +1043,7 @@ function mountBooks(page) {
     const e = st.entries?.find((x) => String(x.uid) === String(uid));
     if (!e) return;
     if (wide()) return openPane(uid);
-    const r = await wbEntrySheet(e, { title: wbEntryName(e), onDelete: () => deleteSingleEntry(uid) });
+    const r = await wbEntrySheet(e, { title: wbEntryName(e), onDelete: () => deleteSingleEntry(uid), searchQuery: st.equery?.trim() || "" });
     if (!r || r === "delete" || !Object.keys(r).length) return;
     if (!await backupOnce(n)) return;
     try {

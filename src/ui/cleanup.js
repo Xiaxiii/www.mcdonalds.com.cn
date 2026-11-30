@@ -128,12 +128,14 @@ function mountCleanup(sec) {
 
     <div class="mdl-clean-overview" data-mc="overview">
       <header class="mdl-verdict">
-        <div class="mdl-verdict-main">
+        <div class="mdl-verdict-top">
           <span class="mdl-badge is-good" data-mc="badge"><i class="mdl-dot" aria-hidden="true"></i><span data-mc="badge-txt">状态良好</span></span>
+          <button type="button" class="mdl-btn" data-mc-act="rescan">重新扫描</button>
+        </div>
+        <div class="mdl-verdict-main">
           <h3 class="mdl-verdict-title" data-mc="headline">正在扫描存储占用…</h3>
           <p class="mdl-verdict-sub" data-mc="sub">预设与扩展数据共占用 0.0 KB</p>
         </div>
-        <button type="button" class="mdl-btn" data-mc-act="rescan">重新扫描</button>
       </header>
 
       <section class="mdl-hero" aria-label="空间占用">

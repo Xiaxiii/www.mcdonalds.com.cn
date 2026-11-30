@@ -290,12 +290,14 @@ function mountHealth(sec, { goClean } = {}) {
 
   sec.innerHTML = `<div class="pa-scroll mdl-page mdl-health">
     <header class="mdl-verdict">
-      <div class="mdl-verdict-main">
+      <div class="mdl-verdict-top">
         <span class="mdl-badge is-good" data-mh="badge"><i class="mdl-dot" aria-hidden="true"></i><span data-mh="badge-txt">运行正常</span></span>
+        <button type="button" class="mdl-btn" data-h="run">重新检查</button>
+      </div>
+      <div class="mdl-verdict-main">
         <h3 class="mdl-verdict-title" data-mh="headline">正在检查运行状态…</h3>
         <p class="mdl-verdict-sub" data-mh="sub">持续监测中</p>
       </div>
-      <button type="button" class="mdl-btn" data-h="run">重新检查</button>
     </header>
 
     <section class="mdl-hero" aria-label="卡顿记录">

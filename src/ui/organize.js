@@ -17,12 +17,14 @@ function dupBannerHtml(d, dups) {
 // 编辑条目弹窗（整理页、缝合页共用）。打开时不把光标放进输入框：手机上点了正文才弹键盘。
 // promptOnly：世界书条目只有名称和正文。返回填写的值，取消返回 null；由调用方决定写到哪里
 // 2.7.2 表单拆出来：手机用弹窗，宽屏整理页用右侧编辑栏
-function entryForm(p, { marker = false, promptOnly = false, hint = "" } = {}) {
+function entryForm(p, { marker = false, promptOnly = false, hint = "", searchQuery = "" } = {}) {
   const s = detectShape(p.content);
   const info = s.shape === "wrap" || s.shape === "tagname" ? `${SHAPE_LABEL[s.shape]}「${s.varName}」` : SHAPE_LABEL[s.shape];
   const depthPos = p.injection_position === 1;
+  const sq = String(searchQuery || "").trim();
   const body = el(`<div class="pa-form">
           ${hint ? `<p class="pa-hint pa-edit-where">${esc(hint)}</p>` : ""}
+          ${sq ? `<div class="pa-edit-hits" data-eh="bar"><div class="pa-eh-top"><span class="pa-eh-summary" data-eh="sum"></span><div class="pa-eh-nav" data-eh="nav" hidden><span class="pa-eh-idx" data-eh="idx"></span><button type="button" class="pa-eh-btn" data-eh="prev" aria-label="上一处匹配" title="上一处">‹</button><button type="button" class="pa-eh-btn" data-eh="next" aria-label="下一处匹配" title="下一处">›</button><button type="button" class="pa-eh-btn pa-eh-go" data-eh="jump">定位</button></div></div><div class="pa-eh-snip" data-eh="snip" hidden></div></div>` : ""}
           <label class="pa-field"><span>名称</span><input class="pa-input" data-f="name" autocomplete="off" value="${esc(p.name || "")}"></label>
           ${marker ? '<p class="pa-hint">系统位置条目，正文由酒馆填入，这里只能改名称。</p>' : `
           ${promptOnly ? "" : `<div class="pa-item-ctl">
@@ -36,6 +38,58 @@ function entryForm(p, { marker = false, promptOnly = false, hint = "" } = {}) {
       </div>`);
   // 2.8.5 正文框随内容增高，整个窗口一起滚动，不在框里单独滚
   const ta = body.querySelector(".pa-edit-text");
+  const nameIn = body.querySelector("[data-f=name]");
+  if (sq) {
+    const sumEl = body.querySelector('[data-eh="sum"]');
+    const navEl = body.querySelector('[data-eh="nav"]');
+    const idxEl = body.querySelector('[data-eh="idx"]');
+    const snipEl = body.querySelector('[data-eh="snip"]');
+    let hitData = null;
+    let curIdx = 0;
+    const renderHits = (keepIdx = true) => {
+      hitData = findEntrySearchHits({ name: nameIn?.value || "", content: ta?.value || "", query: sq });
+      const summary = buildSearchHitSummary(hitData);
+      sumEl.innerHTML = `搜索 <mark>${esc(sq)}</mark> · ${esc(summary)}`;
+      const n = hitData.ranges.length;
+      if (!n) {
+        navEl.hidden = true;
+        snipEl.hidden = true;
+        return;
+      }
+      if (!keepIdx || curIdx >= n) curIdx = 0;
+      navEl.hidden = false;
+      idxEl.textContent = `${curIdx + 1}/${n}`;
+      const r = hitData.ranges[curIdx];
+      snipEl.hidden = false;
+      snipEl.innerHTML = `<span class="pa-eh-ln">第 ${r.line} 行</span><span class="pa-eh-txt">${esc(r.before)}<mark>${esc(r.match)}</mark>${esc(r.after)}</span>`;
+    };
+    const jumpTo = (nextIdx) => {
+      const n = hitData?.ranges?.length || 0;
+      if (!n || !ta) return;
+      curIdx = ((nextIdx % n) + n) % n;
+      renderHits(true);
+      const r = hitData.ranges[curIdx];
+      try {
+        ta.focus({ preventScroll: true });
+        ta.setSelectionRange(r.start, r.end);
+      } catch {}
+      const box = ta.closest(".pa-sheet-body, .pa-editpane-body");
+      if (box) {
+        const totalLines = Math.max(1, (ta.value.match(/\n/g) || []).length + 1);
+        const ratio = Math.max(0, Math.min(1, (r.line - 1) / totalLines));
+        const taTop = ta.offsetTop;
+        const targetY = Math.max(0, taTop + ratio * ta.scrollHeight - box.clientHeight * 0.35);
+        box.scrollTo({ top: targetY, behavior: reduceMotion() ? "auto" : "smooth" });
+      }
+    };
+    renderHits(false);
+    ta?.addEventListener("input", () => renderHits(true));
+    nameIn?.addEventListener("input", () => renderHits(true));
+    body.querySelector('[data-eh="prev"]')?.addEventListener("click", () => jumpTo(curIdx - 1));
+    body.querySelector('[data-eh="next"]')?.addEventListener("click", () => jumpTo(curIdx + 1));
+    body.querySelector('[data-eh="jump"]')?.addEventListener("click", () => jumpTo(curIdx));
+    snipEl?.addEventListener("click", () => jumpTo(curIdx));
+  }
   if (ta) {
     const fit = () => {
       if (!ta.isConnected) return;
@@ -80,8 +134,8 @@ function entryForm(p, { marker = false, promptOnly = false, hint = "" } = {}) {
 // 编辑条目弹窗（整理页、缝合页共用）。输入时不保存；点「保存」才写入，点「取消」或 ✕ 不改动
 // 2.12.17 onDelete：关窗前确认并删除，返回 true 才关窗（确认框点「取消」时窗口和内容都在）；
 // onCopy(填的值)：把现在填的内容另存一条，返回 "copy"；focusName：打开时光标放进名称框（新建条目）
-async function editEntrySheet(p, { marker = false, promptOnly = false, hint = "", title = "编辑条目", onDelete = null, onCopy = null, focusName = false } = {}) {
-  const f = entryForm(p, { marker, promptOnly, hint });
+async function editEntrySheet(p, { marker = false, promptOnly = false, hint = "", title = "编辑条目", onDelete = null, onCopy = null, focusName = false, searchQuery = "" } = {}) {
+  const f = entryForm(p, { marker, promptOnly, hint, searchQuery });
   return sheet({
     title, body: f.body, wide: true, noFocus: true, guardDirty: true,
     onMount: (w) => {
@@ -986,7 +1040,7 @@ function mountOrganize(page) {
     const p = d.prompt(id);
     if (!p) return closePane();
     const marker = d.isMarker(id);
-    const form = entryForm(p, { marker });
+    const form = entryForm(p, { marker, searchQuery: st.query.trim() });
     pane = { id, preset: d.name, form };
     paneEl.innerHTML = `<div class="pa-editpane-head"><b></b><button class="pa-icon-btn" data-ep="x" aria-label="关闭编辑栏" title="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div class="pa-editpane-body"></div>
@@ -1040,7 +1094,7 @@ function mountOrganize(page) {
     if (!p) return;
     if (wideEdit()) return openPane(d, id);
     const marker = d.isMarker(id);
-    const r = await editEntrySheet(p, { marker, onDelete: marker ? null : () => deleteEntry(d, id), onCopy: marker ? null : (cur) => !!copyEntry(d, id, cur) });
+    const r = await editEntrySheet(p, { marker, searchQuery: st.query.trim(), onDelete: marker ? null : () => deleteEntry(d, id), onCopy: marker ? null : (cur) => !!copyEntry(d, id, cur) });
     if (!r || typeof r !== "object") return;
     // 弹窗开着时草稿可能被换过（切换预设、别处修改），按名称重新取
     const dd = getDraft(d.name);

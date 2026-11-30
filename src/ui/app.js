@@ -411,7 +411,14 @@ function show(key, sub) {
     p.hidden = p.dataset.page !== pk;
   });
   const enter = pageWasHidden ? replayShown : replay;
-  // 2.15.0 彻底消灭硬切：同栏目子页签切换也按左右顺序轻滑柔焦进场；旧页面朝反方向淡出
+  try {
+    const subLabel = SUBNAV[sec]?.find(([x]) => x === k)?.[1];
+    jankTime(`显示页面：${sec === "more" ? subLabel : PAGE_TITLE[k] + (subLabel ? " · " + subLabel : "")}`, () => pages[pk].render(k, !wasVisible));
+  } catch (e) {
+    console.error(e);
+    toast("出错：" + e.message, "error");
+  }
+  // 2.15.0 彻底消灭硬切：先同步备好新页面内容，再启动同栏目滑入 + 旧页面淡出，避免首帧被 DOM 重建吃掉动画
   if (nextPage && rootEl2.dataset.paShown === "1" && prevKey && prevKey !== k) {
     let dx = 12;
     if (prevSec === sec && subs) {
@@ -428,13 +435,6 @@ function show(key, sub) {
       enter(nextPage, "pa-subenter", 220);
     }
     if (prevPage && prevPage !== nextPage) leavePage(prevPage, dx);
-  }
-  try {
-    const subLabel = SUBNAV[sec]?.find(([x]) => x === k)?.[1];
-    jankTime(`显示页面：${sec === "more" ? subLabel : PAGE_TITLE[k] + (subLabel ? " · " + subLabel : "")}`, () => pages[pk].render(k, !wasVisible));
-  } catch (e) {
-    console.error(e);
-    toast("出错：" + e.message, "error");
   }
   updateSavebar();
 }
@@ -460,7 +460,7 @@ function bindTabsDrag(nav) {
     }
     if (!ds.moved) return;
     const ink = nav.querySelector(".pa-tabs-ink");
-    const pad = 5, inner = Math.max(1, ds.rect.width - pad * 2), bw = inner / ds.btns.length;
+    const pad = 4, inner = Math.max(1, ds.rect.width - pad * 2), bw = inner / ds.btns.length;
     const x = Math.max(0, Math.min(inner - bw, e.clientX - ds.rect.left - pad - bw / 2));
     if (ink) {
       ink.style.width = bw + "px";
@@ -473,7 +473,7 @@ function bindTabsDrag(nav) {
     ds = null;
     nav.classList.remove("pa-ink-drag");
     if (!moved) return;
-    const pad = 5, inner = Math.max(1, rect.width - pad * 2);
+    const pad = 4, inner = Math.max(1, rect.width - pad * 2);
     const rel = Math.max(0, Math.min(0.999, (e.clientX - rect.left - pad) / inner));
     const idx = Math.floor(rel * btns.length);
     const target = btns[idx]?.dataset.nav;
@@ -489,7 +489,7 @@ function placeTabsInk(animate = true) {
   const on = nav?.querySelector('[data-nav][aria-current="page"]');
   if (!ink || !on || !on.offsetWidth || !nav.offsetWidth) return;
   bindTabsDrag(nav);
-  const x = on.offsetLeft - 5, w = on.offsetWidth, h = on.offsetHeight;
+  const x = on.offsetLeft - 4, w = on.offsetWidth, h = on.offsetHeight;
   const prevX = Number(nav.dataset.inkX);
   const move = animate && !reducedMotion() && nav.classList.contains("pa-ink-on") && Number.isFinite(prevX) && Math.abs(prevX - x) > 1;
   nav.dataset.inkX = String(x);

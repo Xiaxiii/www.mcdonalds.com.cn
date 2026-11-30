@@ -7,7 +7,14 @@ function variableForm(d) {
   const body = el(`<div class="pa-form pa-varform"><div class="pa-vargrid" data-vf="result" aria-live="polite"></div></div>`);
   const result = body.querySelector('[data-vf="result"]');
   let fixes = [];
-  function render() { d.withReadIndex(renderIndexed); }
+  let lastSig = "";
+  function render(force = false) {
+    const rec = variableObservations.get(variableContextKey());
+    const sig = `${draftId(d)}|${d.rev}|${currentPresetName()}|${variableContextKey()}|${snapshot ? snapshot.at : 0}|${liveOpen ? 1 : 0}|${settings().variableWatch ? 1 : 0}|${rec ? `${rec.phase}:${rec.changes?.length || 0}` : ""}`;
+    if (!force && sig === lastSig && result.firstElementChild) return;
+    lastSig = sig;
+    d.withReadIndex(renderIndexed);
+  }
   function renderIndexed() {
     const notCur = d.name !== currentPresetName();
     const report = memoByDraft(d, "varflow", () => auditVariableFlow(d)), nm = (id) => esc(d.prompt(id)?.name || id);

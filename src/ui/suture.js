@@ -457,7 +457,7 @@ function mountSuture(page, app) {
       const r = e.target.closest("[data-wid]");
       if (!r) return;
       const it = srcList._items.find((x) => x.id === r.dataset.wid);
-      if (peekBtn) return st.srcType === "file" ? editFileWorldEntry(it) : editWorldEntry(st.srcWorld, it.uid, it.name, it.content);
+      if (peekBtn) return st.srcType === "file" ? editFileWorldEntry(it, qOf("src")) : editWorldEntry(st.srcWorld, it.uid, it.name, it.content, qOf("src"));
       st.picked.has(it.id) ? st.picked.delete(it.id) : st.picked.set(it.id, { name: it.name, content: it.content, prompt: null, from: srcList._from, raw: it.raw });
       return paintPicked();
     }
@@ -485,7 +485,7 @@ function mountSuture(page, app) {
     if (!row) return;
     const id = row.dataset.id;
     const p = d.prompt(id);
-    if (peekBtn) return editPresetEntry(d, id);
+    if (peekBtn) return editPresetEntry(d, id, qOf("src"));
     if (d.isMarker(id)) return toast("系统位置条目不能缝合");
     const k = srcList._keyOf(id);
     st.picked.has(k) ? st.picked.delete(k) : st.picked.set(k, { name: p.name, content: p.content, prompt: p, from: d.name, srcDraft: d, srcId: id });
@@ -520,11 +520,11 @@ function mountSuture(page, app) {
       if (v.raw && rawPatch) Object.assign(v.raw, rawPatch);
     }
   }
-  async function editPresetEntry(d, id) {
+  async function editPresetEntry(d, id, searchQuery = "") {
     const p = d.prompt(id);
     if (!p) return;
     const file = d === st.fileDraft;
-    const r = await editEntrySheet(p, { marker: d.isMarker(id), hint: file ? "只改这次读入的文件内容，不会写回文件。" : `保存后写入预设「${d.name}」，可撤销。` });
+    const r = await editEntrySheet(p, { marker: d.isMarker(id), searchQuery, hint: file ? "只改这次读入的文件内容，不会写回文件。" : `保存后写入预设「${d.name}」，可撤销。` });
     if (!r) return;
     // 弹窗开着时草稿可能被换过（切换预设、别处修改），按名称重新取
     let dd = d;
@@ -542,8 +542,8 @@ function mountSuture(page, app) {
     toast("已保存", "success");
   }
   // 2.6.1 世界书文件里的条目：只改这次读入的内容
-  async function editFileWorldEntry(it) {
-    const r = await editEntrySheet({ name: it.name, content: it.content }, { promptOnly: true, hint: "只改这次读入的文件内容，不会写回文件。" });
+  async function editFileWorldEntry(it, searchQuery = "") {
+    const r = await editEntrySheet({ name: it.name, content: it.content }, { promptOnly: true, searchQuery, hint: "只改这次读入的文件内容，不会写回文件。" });
     if (!r || r.name === it.name && r.content === it.content) return;
     Object.assign(it, { name: r.name, content: r.content });
     Object.assign(it.raw, { comment: r.name, content: r.content });
@@ -552,8 +552,8 @@ function mountSuture(page, app) {
     renderSrc();
     toast("已保存", "success");
   }
-  async function editWorldEntry(wname, uid, name, content) {
-    const r = await editEntrySheet({ name, content }, { promptOnly: true, hint: `保存后写入世界书「${wname}」。` });
+  async function editWorldEntry(wname, uid, name, content, searchQuery = "") {
+    const r = await editEntrySheet({ name, content }, { promptOnly: true, searchQuery, hint: `保存后写入世界书「${wname}」。` });
     if (!r || r.name === name && r.content === content) return;
     const fields = { content: r.content };
     if (r.name !== name) fields.comment = r.name;
@@ -694,7 +694,7 @@ function mountSuture(page, app) {
       if (e.target.closest("[data-act]")?.dataset.act === "peek") {
         const id = e.target.closest(".pa-row").dataset.id;
         const p = d2.prompt(id);
-        return editWorldEntry(d2.name, d2.wb[id].uid, p.name, p.content);
+        return editWorldEntry(d2.name, d2.wb[id].uid, p.name, p.content, qOf("dst"));
       }
       const m2 = placeFromClick(d2, e, false);
       if (!m2) return;
@@ -704,7 +704,7 @@ function mountSuture(page, app) {
     const d = target();
     const act = e.target.closest("[data-act]")?.dataset.act;
     if (act === "peek") {
-      return editPresetEntry(d, e.target.closest(".pa-row").dataset.id);
+      return editPresetEntry(d, e.target.closest(".pa-row").dataset.id, qOf("dst"));
     }
     const head = e.target.closest(".pa-ghead");
     if (head && act === "collapse") {
@@ -1148,8 +1148,8 @@ function mountSuture(page, app) {
       try { fileRegex = st.srcType === "file" && st.fileKind === "preset" ? presetRegexList(st.fileDraft).length : 0; } catch {}
       const menuItems = [
         ...(fileRegex ? [{ label: "缝合文件中的正则", sub: `文件中有 ${fileRegex} 条正则`, value: "regex" }] : []),
-        { label: "搬到新版", sub: "把旧版里缝入的条目按原位置搬到新版", value: "migrate" },
-        { label: "合并新版", sub: "逐条比对新版的提示词、正则、酒馆助手脚本后并入自己改过的旧版", value: "merge" }
+        { label: "搬到新版", sub: "只搬走旧版里自己缝入的条目，按原位置放进新版", value: "migrate" },
+        { label: "合并新版", sub: "对比新版和自改旧版，逐条勾选更新并入旧版", value: "merge" }
       ];
       const v = await pickBox("工具", menuItems);
       if (v === "regex") return regexSuture();

@@ -1472,6 +1472,52 @@ function enhanceTrashBtn(btn) {
 function initDelMorph(root) {
   if (!root || root._delMorph) return;
   root._delMorph = true;
+  // 2.24.2 原生 <details> 在 iOS Safari 上不支持 ::details-content 高度过渡：统一用 WAAPI 丝滑展开收起（体检/清理页按规范保持零动画）
+  root.addEventListener("click", (ev) => {
+    const sum = ev.target.closest?.("summary");
+    if (!sum || ev.target.closest?.("button, a, input, select, label")) return;
+    const det = sum.parentElement;
+    if (!det || det.tagName !== "DETAILS") return;
+    if (det.closest?.(".mdl-page")) return;
+    if (reduceMotion() || typeof det.animate !== "function") return;
+    ev.preventDefault();
+    det._paAnim?.cancel?.();
+    const isClosing = det.open;
+    const startH = det.offsetHeight;
+    if (isClosing) {
+      const endH = sum.offsetHeight + (det.offsetHeight - det.clientHeight);
+      det.style.overflow = "hidden";
+      const anim = det.animate(
+        [{ height: `${startH}px` }, { height: `${Math.max(sum.offsetHeight, endH)}px` }],
+        { duration: 210, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      );
+      det._paAnim = anim;
+      const done = () => {
+        if (det._paAnim !== anim) return;
+        det._paAnim = null;
+        det.open = false;
+        det.style.overflow = "";
+      };
+      anim.onfinish = done;
+      anim.oncancel = () => { if (det._paAnim === anim) { det._paAnim = null; det.style.overflow = ""; } };
+    } else {
+      det.open = true;
+      const endH = det.offsetHeight;
+      det.style.overflow = "hidden";
+      const anim = det.animate(
+        [{ height: `${startH}px` }, { height: `${endH}px` }],
+        { duration: 230, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+      );
+      det._paAnim = anim;
+      const done = () => {
+        if (det._paAnim !== anim) return;
+        det._paAnim = null;
+        det.style.overflow = "";
+      };
+      anim.onfinish = done;
+      anim.oncancel = () => { if (det._paAnim === anim) { det._paAnim = null; det.style.overflow = ""; } };
+    }
+  });
   // 2.20.0 全局拦截原生 <select class="pa-select">，改为毛玻璃等宽下拉菜单，彻底告别系统灰方框
   let selOpenLock = false;
   root.addEventListener("pointerdown", (ev) => {
@@ -1486,7 +1532,7 @@ function initDelMorph(root) {
       disabled: o.disabled,
       active: o.value === sel.value
     }));
-    const body = el(`<div class="pa-npick"><div class="pa-npick-list" role="listbox">${opts.map((o) =>
+    const body = el(`<div class="pa-npick pa-npick-select"><div class="pa-npick-list" role="listbox">${opts.map((o) =>
       `<button type="button" class="pa-npick-item${o.active ? " on" : ""}" role="option" aria-selected="${o.active}" data-v="${esc(o.value)}"${o.disabled ? " disabled" : ""}><span class="pa-npick-t">${esc(o.label)}</span>${o.active ? '<i class="pa-npick-chk" aria-hidden="true">✓</i>' : ""}</button>`
     ).join("")}</div></div>`);
     sheet({

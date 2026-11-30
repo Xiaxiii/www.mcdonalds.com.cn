@@ -22,6 +22,7 @@
  "maintenance/auxapi.js",
  "maintenance/balance.js",
  "maintenance/charbooks.js",
+ "core/search-hits.js",
  "ui/list.js",
  "ui/tokens.js",
  "ui/sorttags.js",
