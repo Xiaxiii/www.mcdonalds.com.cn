@@ -27,15 +27,31 @@ const scan = (page, where) => page.evaluate((where) => {
     const a = els[i], b = els[j];
     if (a.contains(b) || b.contains(a) || a.type === "range" || b.type === "range") continue;
     // 2.12.17 滚动框里的按钮按看得见的部分算：滚到框外（被底栏所在的区域截掉）的不算压住
+    // 2.15.4 手机底栏悬浮在滚动区上方（滚动区底部留出了它的高度，内容可滚到它上面）：被它盖住的那截滚动区也算截掉
+    const nav = root.querySelector(".pa-tabs");
+    const navTop = nav && shown(nav) && getComputedStyle(nav).position === "absolute" ? nav.getBoundingClientRect().top : Infinity;
     const clip = (e) => {
       const r = e.getBoundingClientRect(), box = e.closest(".pa-scroll");
       if (!box || box.contains(a) && box.contains(b)) return r;
       const c = box.getBoundingClientRect();
-      return { left: Math.max(r.left, c.left), right: Math.min(r.right, c.right), top: Math.max(r.top, c.top), bottom: Math.min(r.bottom, c.bottom) };
+      return { left: Math.max(r.left, c.left), right: Math.min(r.right, c.right), top: Math.max(r.top, c.top), bottom: Math.min(r.bottom, c.bottom, navTop) };
     };
     const p = clip(a), q = clip(b);
     const x = Math.min(p.right, q.right) - Math.max(p.left, q.left), y = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
     if (x > 2 && y > 2) out.push(`压住：${name(a)} 和 ${name(b)}`);
+  }
+  // 2.15.4 悬浮底栏：滚动区滚到底时，最后一个控件要完全露在底栏上方
+  const floatNav = !sheet && root.querySelector(".pa-tabs");
+  if (floatNav && shown(floatNav) && getComputedStyle(floatNav).position === "absolute") {
+    const navTop = floatNav.getBoundingClientRect().top;
+    for (const box of root.querySelectorAll(".pa-scroll")) {
+      if (!shown(box) || box.scrollHeight <= box.clientHeight + 1) continue;
+      const prev = box.scrollTop;
+      box.scrollTop = box.scrollHeight;
+      const last = [...box.querySelectorAll("button, input, select, textarea")].filter(shown).pop();
+      if (last && last.getBoundingClientRect().bottom > navTop + 1) out.push(`滚到底仍被底栏盖住：${name(last)}`);
+      box.scrollTop = prev;
+    }
   }
   for (const box of layer.querySelectorAll(".pa-sheet-body, .pa-scroll, .pa-page, .pa-bk-dhead, .pa-rx-row, .pa-sub")) {
     if (shown(box) && box.scrollWidth > box.clientWidth + 2 && !/auto|scroll/.test(getComputedStyle(box).overflowX)) out.push(`内容溢出：${[...box.classList].join(".")} ${box.scrollWidth}>${box.clientWidth}`);

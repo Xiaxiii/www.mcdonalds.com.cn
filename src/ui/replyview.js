@@ -442,16 +442,26 @@ function mountReply(page, { go } = {}) {
     <div class="pa-scroll pa-replypage"><div class="pa-replybox"></div></div>`;
   const box = page.querySelector(".pa-replybox");
   const picker = presetPicker(page.querySelector(".pa-picker-slot"), (n) => setFocusPreset(n), { use: true });
-  let form = null, shown = null, savedSig = "";
+  let form = null, shown = null, savedSig = "", envSig = "";
   const sigOf = (name) => JSON.stringify(replyGuardConfig(name) || {});
+  // 表单默认值依赖的外部状态：酒馆推理前缀/后缀、预设条目（草稿修订号）
+  const envOf = (name) => {
+    const r = ctx().powerUserSettings?.reasoning || {};
+    let rev = 0;
+    try { rev = getDraft(name)?.rev || 0; } catch {}
+    return JSON.stringify([r.prefix || "", r.suffix || "", !!r.auto_parse, rev]);
+  };
   // 同一预设、设置未在别处改动时保留表单里尚未保存的输入
-  // 进入「回复」页时，设置没改过就按最新状态重建（酒馆推理前缀、预设条目可能已变）；在四个分页之间切换保留检查结果
+  // 进入「回复」页时：外部状态变了且没有未保存的输入就按最新状态重建；没变只刷新目标楼层，不重建（避免切回时闪一下）
   function render(entering = false) {
     const name = focusPreset();
     picker.set(name);
     if (form && shown === name && savedSig === sigOf(name)) {
-      if (entering) form.refreshTarget?.();
-      return;
+      if (!entering) return;
+      if (envSig === envOf(name) || form.dirty()) {
+        form.refreshTarget?.();
+        return;
+      }
     }
     form?.abort();
     shown = name;
@@ -461,6 +471,7 @@ function mountReply(page, { go } = {}) {
       return;
     }
     savedSig = sigOf(name);
+    envSig = envOf(name);
     form = replyForm(name, { onSaved: () => { savedSig = sigOf(name); } });
     box.replaceChildren(form.body);
   }

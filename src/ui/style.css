@@ -9974,19 +9974,20 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     padding: 3px 4px !important;
     border-radius: 999px !important;
     gap: 0 !important;
-    -webkit-backdrop-filter: blur(14px) saturate(1.45) !important;
-    backdrop-filter: blur(14px) saturate(1.45) !important;
+    /* 2.15.0 起底栏不做实时模糊（手机上滚动时每帧重算），只用配色的半透明底 */
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
   #mcd-root#mcd-root:not(.pa-dark) .pa-tabs,
   #mcd-root#mcd-root.pa-glass:not(.pa-dark) .pa-tabs,
   #mcd-root#mcd-root[data-theme]:not(.pa-dark) .pa-tabs {
-    background: color-mix(in srgb, var(--pa-tint) 68%, rgba(255, 255, 255, 0.56)) !important;
+    background: color-mix(in srgb, var(--pa-tint) 88%, rgba(255, 255, 255, 0.7)) !important;
     border: 1px solid color-mix(in srgb, var(--pa-text) 10%, rgba(255, 255, 255, 0.45)) !important;
     box-shadow: 0 8px 24px -10px rgba(24, 20, 26, 0.22), 0 1px 2px rgba(24, 20, 26, 0.06) !important;
   }
   #mcd-root#mcd-root.pa-dark .pa-tabs,
   #mcd-root#mcd-root.pa-dark[data-theme] .pa-tabs {
-    background: rgba(26, 28, 36, 0.78) !important;
+    background: rgba(26, 28, 36, 0.92) !important;
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
     box-shadow: 0 10px 26px -10px rgba(0, 0, 0, 0.58), 0 1px 2px rgba(0, 0, 0, 0.25) !important;
   }
