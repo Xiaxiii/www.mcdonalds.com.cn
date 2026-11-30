@@ -915,8 +915,9 @@ function menuIcon(label) {
   const key = { "＋": "plus", "+": "plus", "↑": "arrowUp", "↓": "arrowDown" }[m[1]];
   return { text: t.slice(m[0].length), icon: `<span class="pa-mi" aria-hidden="true">${ICON[key]}</span>` };
 }
-async function pickBox(title, items, { hint = "", anchor = recentAnchor() } = {}) {
-  const body = el(`<div>${hint ? `<p class="pa-hint">${esc(hint)}</p>` : ""}<div class="pa-pick"></div></div>`);
+// wide：说明文字较长的菜单（如缝合页「工具」）加宽，其余菜单保持贴合内容的宽度
+async function pickBox(title, items, { hint = "", anchor = recentAnchor(), wide = false } = {}) {
+  const body = el(`<div>${hint ? `<p class="pa-hint">${esc(hint)}</p>` : ""}<div class="pa-pick${wide ? " pa-pick-wide" : ""}"></div></div>`);
   const list = body.querySelector(".pa-pick");
   let resolveFn;
   const pop = !!anchor && !hint && items.length <= 9;
@@ -1472,7 +1473,7 @@ function enhanceTrashBtn(btn) {
 function initDelMorph(root) {
   if (!root || root._delMorph) return;
   root._delMorph = true;
-  // 2.24.2 原生 <details> 在 iOS Safari 上不支持 ::details-content 高度过渡：统一用 WAAPI 丝滑展开收起（体检/清理页按规范保持零动画）
+  // 2.15.2 原生 <details> 在 iOS Safari 上不支持 ::details-content 高度过渡：统一用 WAAPI 丝滑展开收起（体检/清理页按规范保持零动画）
   root.addEventListener("click", (ev) => {
     const sum = ev.target.closest?.("summary");
     if (!sum || ev.target.closest?.("button, a, input, select, label")) return;

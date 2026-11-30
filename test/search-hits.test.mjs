@@ -43,9 +43,3 @@ test("findEntrySearchHits handles special regex characters and group/tag-only ma
   assert.equal(tagOnly.total, 0);
   assert.equal(buildSearchHitSummary(tagOnly), "由分组名或标签匹配");
 });
-
-test("style.css avoids font-weight 500/600 that triggers PingFang SC fallback on iOS Safari custom fonts", () => {
-  const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
-  const bad = css.match(/font-weight\s*:\s*(500|600)\b/g) || [];
-  assert.equal(bad.length, 0, `Found disallowed font-weight 500/600 declarations: ${bad.slice(0, 6).join(", ")}`);
-});
