@@ -1151,7 +1151,7 @@ function mountSuture(page, app) {
         { label: "搬到新版", sub: "只搬走旧版里自己缝入的条目，按原位置放进新版", value: "migrate" },
         { label: "合并新版", sub: "对比新版和自改旧版，逐条勾选更新并入旧版", value: "merge" }
       ];
-      const v = await pickBox("工具", menuItems, { wide: true });
+      const v = await pickBox("工具", menuItems, { cls: "pa-pop-rich" });
       if (v === "regex") return regexSuture();
       if (v === "regexask") return regexSuture({ ask: true });
       if (v === "migrate") return migrateAsk();

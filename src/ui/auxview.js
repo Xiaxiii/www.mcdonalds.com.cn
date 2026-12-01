@@ -234,7 +234,7 @@ function mountAux(page) {
         <label class="pa-field"><span>名称</span><input class="pa-input" data-f="name" placeholder="${esc(fromSite ? site?.name || "" : "如 硅基流动")}" autocomplete="off"></label>
         ${fromSite ? `<p class="pa-hint">网址和密钥跟着主 API 的站点「${esc(site?.name || "已删除")}」。</p>` : `
         <label class="pa-field"><span>网址</span><input class="pa-input" data-f="url" placeholder="https://api.siliconflow.cn/v1" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-        <label class="pa-field"><span>密钥</span><input class="pa-input" data-f="key" type="password" style="${KEY_INPUT_STYLE}" placeholder="${hasKey ? "已保存，留空不改" : "粘贴密钥"}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>`}
+        <label class="pa-field"><span>密钥</span><input class="pa-input" data-f="key" type="password" style="${KEY_INPUT_STYLE}" placeholder="${hasKey ? "已保存，留空不改" : "粘贴密钥"}" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore autocapitalize="off" autocorrect="off" spellcheck="false"></label>`}
         <div class="pa-field"><span>模型</span><div class="pa-aux-mrow"><input class="pa-input" data-f="model" placeholder="如 deepseek-ai/DeepSeek-V3" autocomplete="off" autocapitalize="off" spellcheck="false"><button class="pa-btn pa-btn-s" data-f="fetch" type="button">${fromSite ? "选择" : "获取列表"}</button></div></div>
       </div>`);
     const f = (k) => body.querySelector(`[data-f="${k}"]`);
@@ -271,8 +271,8 @@ function mountAux(page) {
         const list = await withSiteKey({ source: "custom", secretId, name: f("name").value.trim() || "渠道" }, () => fetchModelList({ source: "custom", url }));
         if (!list.length) throw new Error("站点没有返回模型");
         fetched = list;
-        const m = await pickModel(list, f("model").value.trim(), { title: `选择模型（${list.length}）` });
-        if (m) f("model").value = m;
+        if (!f("model").value.trim()) f("model").value = list[0];
+        toast(`已获取 ${list.length} 个模型`, "success");
       } catch (err) {
         toast(`获取模型列表失败：${err.message}`, "warning");
       } finally {

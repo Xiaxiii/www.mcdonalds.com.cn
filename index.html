@@ -1,0 +1,446 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+  <title>麦当劳 — SillyTavern 预设与工作台</title>
+  <meta name="description" content="整理预设、跨预设缝合、按角色卡切换世界书和正则、检查回复与思维链、连接与余额、方案、体检、预设清理。">
+  <meta property="og:title" content="麦当劳 — SillyTavern 预设与工作台">
+  <meta property="og:description" content="整理预设、跨预设缝合、按角色卡切换世界书和正则、检查回复与思维链、连接与余额、方案、体检、预设清理。">
+  <style>
+    :root {
+      --SmartThemeBodyColor: #333;
+      --SmartThemeBlurTintColor: rgba(238, 236, 233, 0.45);
+      --SmartThemeBorderColor: rgba(0, 0, 0, 0.12);
+      --SmartThemeQuoteColor: #444;
+      --SmartThemeEmColor: #666;
+      --mainFontSize: 15px;
+    }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif;
+      background: #e9e6e1;
+      color: #2b2725;
+    }
+    .host-shell {
+      max-width: 760px;
+      margin: 0 auto;
+      padding: 20px 16px 40px;
+    }
+    .host-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 16px;
+    }
+    .host-open {
+      padding: 8px 16px;
+      border-radius: 10px;
+      border: 0;
+      background: #23201e;
+      color: #fff;
+      font: inherit;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    #extensions_settings, #extensions_settings2, #extensionsMenu {
+      display: block;
+    }
+    .host-hidden {
+      display: none !important;
+    }
+  </style>
+  <script>
+    // Minimal jQuery-compatible shim for standalone preview host
+    (function () {
+      function toNodes(sel, ctx) {
+        if (!sel) return [];
+        if (sel instanceof JQ) return sel.slice();
+        if (sel === window || sel === document || sel.nodeType) return [sel];
+        if (typeof sel === "string") {
+          const s = sel.trim();
+          if (s.startsWith("<")) {
+            const tpl = document.createElement("template");
+            tpl.innerHTML = s;
+            return Array.from(tpl.content.childNodes);
+          }
+          try {
+            return Array.from((ctx || document).querySelectorAll(s));
+          } catch {
+            return [];
+          }
+        }
+        if (Array.isArray(sel) || typeof sel.length === "number") return Array.from(sel);
+        return [];
+      }
+      class JQ extends Array {
+        constructor(nodes) {
+          super();
+          for (const n of nodes) this.push(n);
+        }
+        on(events, selOrFn, fn) {
+          const evList = String(events).split(/\s+/).filter(Boolean);
+          const delegate = typeof selOrFn === "string" ? selOrFn : null;
+          const handler = delegate ? fn : selOrFn;
+          if (typeof handler !== "function") return this;
+          this.forEach((el) => {
+            evList.forEach((ev) => {
+              const wrapped = delegate
+                ? (e) => {
+                    const hit = e.target?.closest?.(delegate);
+                    if (hit && (el === document || el.contains?.(hit))) handler.call(hit, e);
+                  }
+                : handler;
+              el.addEventListener?.(ev, wrapped);
+            });
+          });
+          return this;
+        }
+        off() { return this; }
+        trigger(ev) {
+          this.forEach((el) => el.dispatchEvent?.(new Event(ev, { bubbles: true })));
+          return this;
+        }
+        val(v) {
+          if (v === undefined) return this[0] ? this[0].value : undefined;
+          this.forEach((el) => { if ("value" in el) el.value = v; });
+          return this;
+        }
+        text(v) {
+          if (v === undefined) return this[0] ? this[0].textContent : "";
+          this.forEach((el) => { el.textContent = String(v); });
+          return this;
+        }
+        html(v) {
+          if (v === undefined) return this[0] ? this[0].innerHTML : "";
+          this.forEach((el) => { el.innerHTML = String(v); });
+          return this;
+        }
+        prop(k, v) {
+          if (v === undefined) return this[0] ? this[0][k] : undefined;
+          this.forEach((el) => { el[k] = v; });
+          return this;
+        }
+        attr(k, v) {
+          if (v === undefined) return this[0]?.getAttribute?.(k);
+          this.forEach((el) => el.setAttribute?.(k, String(v)));
+          return this;
+        }
+        append(child) {
+          const items = child instanceof JQ ? child : (typeof child === "string" ? toNodes(child) : [child]);
+          this.forEach((el) => {
+            items.forEach((c) => { if (c) el.appendChild?.(c); });
+          });
+          return this;
+        }
+        empty() {
+          this.forEach((el) => { el.innerHTML = ""; });
+          return this;
+        }
+        remove() {
+          this.forEach((el) => el.remove?.());
+          return this;
+        }
+        find(sel) {
+          const out = [];
+          this.forEach((el) => {
+            if (sel === ":selected" && el.selectedOptions) {
+              out.push(...Array.from(el.selectedOptions));
+            } else if (el.querySelectorAll) {
+              try { out.push(...Array.from(el.querySelectorAll(sel))); } catch {}
+            }
+          });
+          return new JQ(out);
+        }
+        closest(sel) {
+          const out = [];
+          this.forEach((el) => { const c = el.closest?.(sel); if (c) out.push(c); });
+          return new JQ(out);
+        }
+        hasClass(c) { return !!this[0]?.classList?.contains(c); }
+        addClass(c) { this.forEach((el) => el.classList?.add(...String(c).split(/\s+/).filter(Boolean))); return this; }
+        removeClass(c) { this.forEach((el) => el.classList?.remove(...String(c).split(/\s+/).filter(Boolean))); return this; }
+        is(sel) {
+          if (!this[0]) return false;
+          if (sel === ":visible") return !!(this[0].offsetWidth || this[0].offsetHeight || this[0].getClientRects?.().length);
+          try { return !!this[0].matches?.(sel); } catch { return false; }
+        }
+        map(fn) {
+          const out = [];
+          this.forEach((el, i) => {
+            const r = fn.call(el, i, el);
+            if (r != null) out.push(r);
+          });
+          return new JQ(out);
+        }
+        toArray() { return Array.from(this); }
+        first() { return new JQ(this[0] ? [this[0]] : []); }
+      }
+      function jQuery(sel, ctx) {
+        if (typeof sel === "function") {
+          if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", sel);
+          else sel();
+          return new JQ([document]);
+        }
+        return new JQ(toNodes(sel, ctx));
+      }
+      jQuery.fn = JQ.prototype;
+      window.jQuery = window.$ = jQuery;
+    })();
+  </script>
+</head>
+<body>
+  <div class="host-shell">
+    <div class="host-bar">
+      <button type="button" class="host-open" id="open-mcd">打开麦当劳</button>
+    </div>
+    <div id="extensions_settings2"></div>
+    <div id="extensions_settings"></div>
+    <div id="extensionsMenu" class="host-hidden"></div>
+    <div class="host-hidden">
+      <select id="main_api"><option value="openai" selected>openai</option></select>
+      <select id="chat_completion_source"><option value="custom" selected>custom</option></select>
+      <input id="custom_api_url_text" value="https://api.example.com/v1">
+      <input id="custom_model_id" value="claude-sonnet-4-5">
+      <select id="model_custom_select">
+        <option value="claude-sonnet-4-5" selected>claude-sonnet-4-5</option>
+        <option value="claude-opus-4-1">claude-opus-4-1</option>
+        <option value="gemini-2.5-pro">gemini-2.5-pro</option>
+      </select>
+      <input type="checkbox" id="stream_toggle" checked>
+      <input type="checkbox" id="bind_preset_to_connection">
+      <input type="checkbox" id="regex_preset_toggle" checked>
+      <input type="checkbox" id="regex_scoped_toggle" checked>
+      <button id="api_button_openai" type="button">Connect</button>
+      <button id="test_api_button" type="button">Test</button>
+      <select id="world_info" multiple>
+        <option value="0" selected>主线设定集</option>
+        <option value="1">角色关系表</option>
+      </select>
+      <select id="world_editor_select"><option value="0">主线设定集</option></select>
+      <input id="character_world" value="主线设定集">
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // Build realistic SillyTavern mock preset with prompt groups + nested 百宝箱 regex subgroups (36 rules)
+      function makeRegexRule(id, name, find, rep, disabled) {
+        return {
+          id,
+          scriptName: name,
+          findRegex: find,
+          replaceString: rep,
+          trimStrings: [],
+          placement: [2],
+          disabled: !!disabled,
+          markdownOnly: true,
+          promptOnly: false,
+          runOnEdit: true,
+          substituteRegex: 0,
+          minDepth: null,
+          maxDepth: null
+        };
+      }
+
+      const regexRules = [
+        makeRegexRule("rx_ws_1", "万事成真状态栏美化", "/<status>([\\s\\S]*?)<\\/status>/g", "<div class='card'>$1</div>", false)
+      ];
+      const rxScriptsMeta = {
+        rx_ws_1: { groupId: "grp_ws", order: 0 }
+      };
+      for (let i = 1; i <= 35; i++) {
+        const id = "rx_def_" + i;
+        regexRules.push(
+          makeRegexRule(
+            id,
+            i <= 5 ? ["清理思考标签", "隐藏状态栏源码", "对话引号排版", "清除多余空行", "角色心声折叠"][i - 1] : "正文排版规则 " + i,
+            "/<tag" + i + ">([\\s\\S]*?)<\\/tag" + i + ">/g",
+            "$1",
+            i > 19
+          )
+        );
+        rxScriptsMeta[id] = { groupId: "grp_default", order: i };
+      }
+
+      const mainPreset = {
+        prompts: [
+          { identifier: "main", name: "核心文风设定", role: "system", content: "保持克制而精准的叙事节奏，善用感官细节与留白，避免空洞抒情。\n{{setvar::tone::细腻克制}}" },
+          { identifier: "rule_1", name: "正文规则：场景描写", role: "system", content: "先写光线、温度与动作，再推进对话，禁止机械重复。" },
+          { identifier: "rule_2", name: "正文规则：人物口吻", role: "system", content: "每个角色保持独立语言习惯与潜台词，关键词「留白」与「节制」贯穿全文。" },
+          { identifier: "cot_1", name: "CoT 思维链规划", role: "system", content: "<thinking>\n检查当前人物立场与情绪变化：{{getvar::tone}}\n确认场景连续性与伏笔回收。\n</thinking>" },
+          { identifier: "chatHistory", name: "Chat History", marker: true, system_prompt: true },
+          { identifier: "tail_1", name: "结尾收束提醒", role: "system", content: "每次回复以自然的行动或悬念停顿收尾，不替用户决定动作。" }
+        ],
+        prompt_order: [
+          {
+            character_id: 100001,
+            order: [
+              { identifier: "main", enabled: true },
+              { identifier: "rule_1", enabled: true },
+              { identifier: "rule_2", enabled: true },
+              { identifier: "cot_1", enabled: true },
+              { identifier: "chatHistory", enabled: true },
+              { identifier: "tail_1", enabled: true }
+            ]
+          }
+        ],
+        extensions: {
+          regex_scripts: regexRules,
+          baibaiToolkit: {
+            presetPromptGroups: {
+              version: 1,
+              groups: [
+                { id: "g_body", name: "正文规则", order: 0, collapsed: false, enabled: true }
+              ],
+              prompts: {
+                rule_1: { groupId: "g_body" },
+                rule_2: { groupId: "g_body" }
+              }
+            },
+            regexGroups: {
+              version: 1,
+              groups: [
+                { id: "grp_ws", name: "【万事成真】v1.22", collapsed: true, order: 0 },
+                { id: "grp_default", name: "默认分组", collapsed: true, order: 1 }
+              ],
+              ungrouped: { name: "未分组", collapsed: true },
+              scripts: rxScriptsMeta
+            }
+          }
+        }
+      };
+
+      const secondPreset = {
+        prompts: [
+          { identifier: "main", name: "新版核心设定", role: "system", content: "新版精炼文风规范，强调动作与镜头感。" },
+          { identifier: "extra_1", name: "新版镜头语言", role: "system", content: "用特写与远景交替构图，增强代入感。" },
+          { identifier: "chatHistory", name: "Chat History", marker: true, system_prompt: true }
+        ],
+        prompt_order: [
+          {
+            character_id: 100001,
+            order: [
+              { identifier: "main", enabled: true },
+              { identifier: "extra_1", enabled: true },
+              { identifier: "chatHistory", enabled: true }
+            ]
+          }
+        ],
+        extensions: { regex_scripts: [] }
+      };
+
+      const names = ["【耶和华】Lite_1.4v_K", "【众生相】Claude-Lite-v1.8"];
+      const presets = [mainPreset, secondPreset];
+      const live = {
+        preset_settings_openai: names[0],
+        ...structuredClone(presets[0]),
+        chat_completion_source: "custom",
+        custom_url: "https://api.example.com/v1",
+        custom_model: "claude-sonnet-4-5"
+      };
+
+      window.__mock = { live, presets, names };
+      const listeners = {};
+      const ctx = {
+        getPresetManager: () => ({
+          getPresetList: () => ({
+            presets,
+            preset_names: Object.fromEntries(names.map((n, i) => [n, i]))
+          }),
+          getSelectedPresetName: () => live.preset_settings_openai,
+          savePreset: async (name, data) => {
+            const idx = names.indexOf(name);
+            if (idx >= 0) presets[idx] = structuredClone(data);
+            else { names.push(name); presets.push(structuredClone(data)); }
+            if (name === live.preset_settings_openai) Object.assign(live, structuredClone(data));
+          },
+          findPreset: (n) => names.indexOf(n),
+          selectPreset: async (i) => {
+            live.preset_settings_openai = names[i];
+            Object.assign(live, structuredClone(presets[i]));
+          }
+        }),
+        extensionSettings: {
+          regex: [
+            makeRegexRule("rx_gl_1", "全局引号规范", "/\"([^\"]+)\"/g", "「$1」", false)
+          ],
+          preset_regex_allowed: [names[0]]
+        },
+        saveSettingsDebounced() {},
+        eventSource: {
+          on(e, f) { (listeners[e] ||= []).push(f); },
+          removeListener(e, f) {
+            if (!listeners[e]) return;
+            listeners[e] = listeners[e].filter((x) => x !== f);
+          },
+          async emit(e, ...a) {
+            for (const f of listeners[e] || []) await f(...a);
+          }
+        },
+        eventTypes: {
+          APP_READY: "app_ready",
+          PRESET_CHANGED: "preset_changed",
+          CHAT_CHANGED: "chat_changed",
+          OAI_PRESET_CHANGED_BEFORE: "oai_before",
+          OAI_PRESET_CHANGED_AFTER: "oai_after",
+          CHATCOMPLETION_MODEL_CHANGED: "cc_model_changed",
+          GENERATION_STARTED: "generation_started",
+          GENERATION_ENDED: "generation_ended",
+          GENERATION_STOPPED: "generation_stopped",
+          WORLDINFO_ENTRIES_LOADED: "wi_loaded",
+          WORLDINFO_SETTINGS_UPDATED: "wi_settings"
+        },
+        characters: [
+          {
+            name: "林清晏",
+            avatar: "lin.png",
+            data: {
+              extensions: {
+                world: "主线设定集",
+                regex_scripts: [
+                  makeRegexRule("rx_ch_1", "角色卡状态提示", "/\\[状态:([^\\]]+)\\]/g", "<em>$1</em>", false)
+                ]
+              }
+            }
+          }
+        ],
+        characterId: 0,
+        chat: [
+          { is_user: true, mes: "窗外下着雨，你今天回来得比平时晚。" },
+          { is_user: false, mes: "<thinking>先描写雨夜氛围，再自然接话。</thinking>\n檐角的雨水顺着伞骨滴落，他把大衣挂在门廊，抬头看了你一眼。" }
+        ],
+        generate: async () => {},
+        chatMetadata: {},
+        powerUserSettings: { personas: { "u.png": "我" } },
+        mainApi: "openai",
+        onlineStatus: "Valid",
+        chatId: "preview-chat-1",
+        getTokenizerModel: () => "claude",
+        getTokenCountAsync: async (t) => [...String(t || "")].length
+      };
+
+      window.SillyTavern = { getContext: () => ctx };
+
+      const s = document.createElement("script");
+      s.type = "module";
+      s.src = "/index.js?" + Date.now();
+      s.onload = () => {
+        setTimeout(() => {
+          document.getElementById("open-mcd")?.addEventListener("click", () => {
+            window.__mcdonalds?.open?.();
+          });
+          // Auto-open the panel on load for immediate preview
+          if (window.__mcdonalds?.open && !document.querySelector("#mcd-root:not([hidden])")) {
+            window.__mcdonalds.open();
+          }
+        }, 120);
+      };
+      document.head.appendChild(s);
+    })();
+  </script>
+</body>
+</html>

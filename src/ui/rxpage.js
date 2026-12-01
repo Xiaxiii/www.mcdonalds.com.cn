@@ -260,14 +260,16 @@ function mountRegexPage(page) {
       const onN = g.rules.filter((r) => r && !r.disabled).length;
       // 2.12.1 预设带柏宝箱的正则分组时，段内按分组列出，每组可折叠
       const subs = g.kind === "preset" ? regexSubgroups(g.d, g.rules) : null;
-      let rows;
+      let rows, visN = idx.length;
       if (subs) {
         const shownSet = new Set(idx);
+        visN = 0;
         rows = subs.map((sg) => {
           const mine = sg.idx.filter((i) => shownSet.has(i));
           if (!mine.length) return "";
           const fk = `${g.d.name}::${sg.id}`;
           const col = !q && !foldGet("rx", fk, !sg.collapsed);
+          visN += 1 + (col ? 0 : mine.length);
           return `<div class="pa-rx-grp${col ? " pa-collapsed" : ""}" data-fk="${esc(fk)}">
             <div class="pa-rx-ghead" data-r="gfold" role="button" tabindex="0" aria-expanded="${!col}"><span class="pa-icon-btn pa-caret" aria-hidden="true">${ICON.caret}</span><span class="pa-rx-gname">${markText(sg.name, q)}</span><span class="pa-count">${onCount(g, sg.idx)}/${sg.idx.length}</span></div>
             <div class="pa-rx-gbody">${mine.map((i) => rowHtml(g, i)).join("")}</div>
@@ -278,7 +280,7 @@ function mountRegexPage(page) {
       const col = !q && !foldGet("rx", g.kind, true);
       html += `<section class="pa-group pa-rx-sec${col ? " pa-collapsed" : ""}" data-kind="${g.kind}">
         <header class="pa-ghead" data-r="fold" role="button" tabindex="0" aria-expanded="${!col}"><span class="pa-icon-btn pa-caret" aria-hidden="true">${ICON.caret}</span><span class="pa-gname">${esc(g.title)}</span>${g.rules.length ? `<span class="pa-count">${onN}/${g.rules.length}</span>` : ""}</header>
-        <div class="pa-gbody" style="--n:${idx.length}">${note}${rows || (g.rules.length ? "" : `<p class="pa-gnote">${esc(g.empty)}</p>`)}</div>
+        <div class="pa-gbody" style="--n:${Math.max(1, visN)}">${note}${rows || (g.rules.length ? "" : `<p class="pa-gnote">${esc(g.empty)}</p>`)}</div>
       </section>`;
     }
     if (q && !shownAny) html = '<p class="pa-empty">没有匹配的正则</p>';

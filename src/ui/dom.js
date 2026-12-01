@@ -291,6 +291,7 @@ function sheet(opt) {
     const place = opt.place === "pop" && opt.anchor ? "pop" : opt.place === "center" ? "center" : (!opt.wide && !opt.cls?.includes("picker") ? "auto" : "");
     const fullM = place !== "pop" && (!!opt.wide || /\bpa-sheet-(tall|edit)\b/.test(opt.cls || ""));
     const wrap = el(`<div class="pa-sheet-mask${place ? ` pa-mask-${place}` : ""}${fullM ? " pa-mask-full-m" : ""}"><div class="pa-sheet ${opt.wide ? "pa-sheet-wide" : ""}${place ? ` pa-sheet-${place}` : ""}${fullM ? " pa-sheet-full-m" : ""}${opt.cls ? ` ${opt.cls}` : ""}" role="dialog" aria-modal="true" tabindex="-1" aria-label="${esc(opt.title)}">
+            ${place !== "pop" ? '<div class="pa-sheet-grab" role="button" tabindex="0" aria-label="上滑或点击展开全屏" aria-expanded="false" title="上滑或点击展开全屏"><i></i></div>' : ""}
             <div class="pa-sheet-head"><b>${esc(opt.title)}</b><button class="pa-icon-btn pa-sheet-x" aria-label="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
             <div class="pa-sheet-body"></div>
             <div class="pa-sheet-actions"></div></div></div>`);
@@ -440,12 +441,125 @@ function sheet(opt) {
       }
     }
 
+    if (opt.sheetClass) wrap.querySelector(".pa-sheet")?.classList.add(...String(opt.sheetClass).split(/\s+/).filter(Boolean));
     if (place === "pop") placePop(wrap, opt.anchor, opt.popWidth);
     opt.onMount?.(wrap);
     // 2.15.0 内容多到要在框里滚的弹窗：桌面端下沿延伸到合适高度，移动端大窗直接铺满当前面板高度
     if (place !== "pop") {
+      const sh = wrap.querySelector(".pa-sheet");
+      const grab = wrap.querySelector(".pa-sheet-grab");
+      const head = wrap.querySelector(".pa-sheet-head");
+      const setExpanded = (on) => {
+        if (!sh || !wrap.isConnected) return;
+        const next = !!on;
+        wrap.classList.toggle("pa-sheet-expanded", next);
+        sh.classList.toggle("pa-sheet-expanded", next);
+        if (grab) {
+          grab.setAttribute("aria-expanded", String(next));
+          grab.setAttribute("aria-label", next ? "下滑或点击恢复半屏" : "上滑或点击展开全屏");
+          grab.title = next ? "下滑或点击恢复半屏" : "上滑或点击展开全屏";
+        }
+        const ta = sh.querySelector(".pa-edit-text");
+        if (ta) requestAnimationFrame(() => ta.dispatchEvent(new Event("input")));
+      };
+      const isExpandable = () => !!sh && (sh.classList.contains("pa-sheet-full-m") || sh.classList.contains("pa-sheet-wide"));
+      let justDragged = false;
+      if (grab) {
+        grab.addEventListener("click", () => {
+          if (justDragged || !isExpandable()) return;
+          setExpanded(!sh.classList.contains("pa-sheet-expanded"));
+        });
+        grab.addEventListener("keydown", (e) => {
+          if ((e.key === "Enter" || e.key === " ") && isExpandable()) {
+            e.preventDefault();
+            setExpanded(!sh.classList.contains("pa-sheet-expanded"));
+          }
+        });
+      }
+      // 2.24.4 二次上滑抽屉手势：拖动顶条/标题栏实时跟手，上滑展开全屏，下滑回半屏或关闭
+      const onHandleDown = (e) => {
+        if (!isExpandable() || e.button > 0) return;
+        if (e.target.closest?.("button, a, input, select")) return;
+        const isMobile = (rootEl?.clientWidth || window.innerWidth || 800) < 760;
+        if (!isMobile) return;
+        const expanded0 = sh.classList.contains("pa-sheet-expanded");
+        const baseTop = parseFloat(wrap.style.getPropertyValue("--pa-sheet-top")) || Math.round((rootEl?.clientHeight || window.innerHeight || 700) * 0.16);
+        const minTop = parseFloat(getComputedStyle(rootEl || document.documentElement).getPropertyValue("--pa-sat")) || 0;
+        const startTop = expanded0 ? minTop : baseTop;
+        const y0 = e.clientY, t0 = performance.now(), pid = e.pointerId;
+        let active = false, lastDy = 0;
+        const move = (ev) => {
+          if (ev.pointerId !== pid) return;
+          const dy = ev.clientY - y0;
+          if (!active && Math.abs(dy) < 6) return;
+          if (!active) {
+            active = true;
+            wrap.classList.add("pa-sheet-dragging");
+            sh.classList.add("pa-sheet-dragging");
+            try { e.currentTarget.setPointerCapture(pid); } catch {}
+          }
+          lastDy = dy;
+          const nextTop = startTop + dy;
+          if (nextTop <= baseTop) {
+            sh.style.transform = "";
+            wrap.style.paddingTop = `${Math.max(minTop, Math.round(nextTop))}px`;
+          } else {
+            wrap.style.paddingTop = `${baseTop}px`;
+            sh.style.transform = `translate3d(0, ${Math.round(nextTop - baseTop)}px, 0)`;
+          }
+        };
+        const end = (ev) => {
+          if (ev.pointerId !== pid) return;
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", end);
+          window.removeEventListener("pointercancel", end);
+          if (!active) return;
+          justDragged = true;
+          setTimeout(() => { justDragged = false; }, 160);
+          wrap.classList.remove("pa-sheet-dragging");
+          sh.classList.remove("pa-sheet-dragging");
+          wrap.style.paddingTop = "";
+          sh.style.transform = "";
+          const dt = Math.max(16, performance.now() - t0);
+          const vy = lastDy / dt;
+          if (!expanded0) {
+            if (lastDy < -36 || vy < -0.35) setExpanded(true);
+            else if (lastDy > 96 || (lastDy > 48 && vy > 0.45)) dismiss();
+          } else {
+            if (lastDy > 48 || vy > 0.35) setExpanded(false);
+          }
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", end);
+        window.addEventListener("pointercancel", end);
+      };
+      grab?.addEventListener("pointerdown", onHandleDown);
+      head?.addEventListener("pointerdown", onHandleDown);
+      // 2.24.4 内容区直接二次上滑：在半屏状态向上滑动内容，自动丝滑拉升至全屏
+      let bodySwipe = null;
+      body.addEventListener("pointerdown", (e) => {
+        if (!isExpandable() || sh.classList.contains("pa-sheet-expanded")) return;
+        if ((rootEl?.clientWidth || window.innerWidth || 800) >= 760) return;
+        bodySwipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      }, { passive: true });
+      body.addEventListener("pointermove", (e) => {
+        if (!bodySwipe || e.pointerId !== bodySwipe.id) return;
+        const dx = e.clientX - bodySwipe.x, dy = e.clientY - bodySwipe.y;
+        if (dy < -36 && Math.abs(dy) > Math.abs(dx) * 1.35) {
+          bodySwipe = null;
+          setExpanded(true);
+        }
+      }, { passive: true });
+      const clrSwipe = () => { bodySwipe = null; };
+      body.addEventListener("pointerup", clrSwipe, { passive: true });
+      body.addEventListener("pointercancel", clrSwipe, { passive: true });
+      body.addEventListener("wheel", (e) => {
+        if (e.deltaY > 18 && isExpandable() && !sh.classList.contains("pa-sheet-expanded") && (rootEl?.clientWidth || window.innerWidth || 800) < 760) {
+          setExpanded(true);
+        }
+      }, { passive: true });
       const grow = (late) => {
-        const sh = wrap.querySelector(".pa-sheet"), bd = sh?.querySelector(".pa-sheet-body");
+        const bd = sh?.querySelector(".pa-sheet-body");
         if (!sh || !bd || !wrap.isConnected || wrap.classList.contains("pa-mask-grow")) return;
         if (bd.scrollHeight <= bd.clientHeight + 4) return;
         const h0 = sh.offsetHeight;
@@ -915,9 +1029,8 @@ function menuIcon(label) {
   const key = { "＋": "plus", "+": "plus", "↑": "arrowUp", "↓": "arrowDown" }[m[1]];
   return { text: t.slice(m[0].length), icon: `<span class="pa-mi" aria-hidden="true">${ICON[key]}</span>` };
 }
-// wide：说明文字较长的菜单（如缝合页「工具」）加宽，其余菜单保持贴合内容的宽度
-async function pickBox(title, items, { hint = "", anchor = recentAnchor(), wide = false } = {}) {
-  const body = el(`<div>${hint ? `<p class="pa-hint">${esc(hint)}</p>` : ""}<div class="pa-pick${wide ? " pa-pick-wide" : ""}"></div></div>`);
+async function pickBox(title, items, { hint = "", anchor = recentAnchor(), cls = "" } = {}) {
+  const body = el(`<div>${hint ? `<p class="pa-hint">${esc(hint)}</p>` : ""}<div class="pa-pick"></div></div>`);
   const list = body.querySelector(".pa-pick");
   let resolveFn;
   const pop = !!anchor && !hint && items.length <= 9;
@@ -930,7 +1043,7 @@ async function pickBox(title, items, { hint = "", anchor = recentAnchor(), wide 
     const hmode = it.holdDelete ? (it.holdDelete === "hard" ? "hard" : "soft") : "";
     return `<button class="pa-pick-item${it.danger ? " pa-pick-danger" : ""}${L.icon ? " pa-has-mi" : ""}${hmode ? ` pa-hdel${hmode === "hard" ? " pa-hdel-hard" : ""}` : ""}" data-v="${i}"${hmode ? ` data-hdel="${hmode}"${it.holdLabel ? ` data-hdel-label="${esc(it.holdLabel)}"` : ""}` : ""}><span class="pa-pick-label">${esc(L.text)}</span>${it.sub ? `<small>${esc(it.sub)}</small>` : ""}${L.icon}</button>`;
   }).join("") || '<p class="pa-hint">无可选项</p>';
-  const p = sheet({ title, body, place: pop ? "pop" : "center", anchor, actions: pop ? [] : [{ label: "取消", value: null }], onMount: (w) => {
+  const p = sheet({ title, body, place: pop ? "pop" : "center", anchor, sheetClass: cls, actions: pop ? [] : [{ label: "取消", value: null }], onMount: (w) => {
     list.addEventListener("click", (e) => {
       const b = e.target.closest("[data-v]");
       if (!b) return;
@@ -1021,26 +1134,7 @@ function tip(inner, label = "说明", { caret = false } = {}) {
   const face = caret ? `${esc(label)}<span class="pa-tip-caret" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg></span>` : `${INFO_ICON}${esc(label)}`;
   return `<button type="button" class="pa-tip${caret ? " pa-tip-more" : ""}${label ? "" : " pa-tip-ico"}" data-tip aria-expanded="false"${label ? "" : ' aria-label="说明"'}>${face}</button><div class="pa-tip-body" hidden>${inner}</div>`;
 }
-// 2.12.19 <details class="pa-breathe">：点标题时内容呼吸展开、收起（内容包在 .pa-details-body 里）
-if (typeof document !== "undefined") document.addEventListener("click", (e) => {
-  const sum = e.target.closest?.("details.pa-breathe > summary");
-  if (!sum || reducedMotion()) return;
-  const d = sum.parentElement;
-  const body = d.querySelector(":scope > .pa-details-body");
-  if (!body) return;
-  e.preventDefault();
-  // 2.12.22 收起动画期间挂 .pa-closing，箭头和内容一起转回去，不等动画放完才跳
-  if (d.open && !d._closing) {
-    d._closing = true;
-    d.classList.add("pa-closing");
-    accOut(body).then((done) => { if (!done) return; d._closing = false; d.classList.remove("pa-closing"); d.open = false; body._accAnim?.cancel(); body.style.overflow = ""; });
-  } else {
-    d._closing = false;
-    d.classList.remove("pa-closing");
-    d.open = true;
-    accIn(body);
-  }
-});
+// 2.24.3 所有 <details>（含 .pa-breathe）统一交由 initDelMorph 的单一 WAAPI 引擎展开/收起，避免双监听重复触发与重播帧
 if (typeof document !== "undefined") document.addEventListener("click", (e) => {
   const b = e.target.closest?.(".pa-tip[data-tip]");
   const body = b?.nextElementSibling;
@@ -1057,20 +1151,25 @@ const EASE_ACC = "cubic-bezier(0.2, 0, 0, 1)";
 function accIn(node, ms = 220) {
   node && (node._accTok = {});
   if (!node?.isConnected || reducedMotion() || typeof node.animate !== "function") return Promise.resolve();
+  const interrupting = !!node._accAnim;
+  const fromH = interrupting ? node.offsetHeight : 1;
+  const fromO = interrupting ? (parseFloat(getComputedStyle(node).opacity) || 0.35) : 0.35;
   node._accAnim?.cancel();
   const h = node.scrollHeight;
   if (!h) return Promise.resolve();
   node.style.overflow = "hidden";
-  const a = node.animate([{ height: "1px", opacity: 0.35 }, { height: h + "px", opacity: 1 }], { duration: ms, easing: EASE_ACC });
+  const a = node.animate([{ height: fromH + "px", opacity: fromO }, { height: h + "px", opacity: 1 }], { duration: ms, easing: EASE_ACC });
   node._accAnim = a;
   return a.finished.catch(() => {}).then(() => { if (node._accAnim === a) { node._accAnim = null; node.style.overflow = ""; } });
 }
 function accOut(node, ms = 220) {
   if (!node?.isConnected || reducedMotion() || typeof node.animate !== "function") return Promise.resolve(true);
   const tok = node._accTok = {};
+  const fromH = node.offsetHeight;
+  const fromO = parseFloat(getComputedStyle(node).opacity) || 1;
   node._accAnim?.cancel();
   node.style.overflow = "hidden";
-  const a = node.animate([{ height: node.offsetHeight + "px", opacity: 1 }, { height: "0px", opacity: 0 }], { duration: ms, easing: EASE_ACC, fill: "forwards" });
+  const a = node.animate([{ height: fromH + "px", opacity: fromO }, { height: "0px", opacity: 0 }], { duration: ms, easing: EASE_ACC, fill: "forwards" });
   node._accAnim = a;
   return a.finished.catch(() => {}).then(() => node._accTok === tok);
 }
@@ -1175,8 +1274,15 @@ function foldMotion(sec, opening, apply, find) {
       return;
     }
     const b = bodyOf(sec), h = b?.offsetHeight || 0;
+    const style0 = sec._paOpenStyle !== void 0 ? sec._paOpenStyle : b?.getAttribute("style");
+    if (sec._paOpenAnim) {
+      sec._paOpenAnim.cancel();
+      sec._paOpenAnim = null;
+      sec._paOpenCaret?.cancel();
+      sec._paOpenCaret = null;
+      sec._paOpenStyle = void 0;
+    }
     if (!h) return apply();
-    const style0 = b.getAttribute("style");
     b.style.overflow = "clip";
     const ms = Math.min(260, 160 + h / 8);
     const f = { back: false, done: false, ms };
@@ -1206,9 +1312,18 @@ function foldMotion(sec, opening, apply, find) {
   const ms = Math.min(300, 180 + h / 8);
   const style0 = b.getAttribute("style");
   b.style.overflow = "clip";
-  caretOf(s2)?.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(90deg)" }], { duration: ms, easing: EASE_OUT });
+  const ca = caretOf(s2)?.animate([{ transform: "rotate(0deg)" }, { transform: "rotate(90deg)" }], { duration: ms, easing: EASE_OUT });
   const a = b.animate([{ height: "0px", opacity: 0 }, { height: h + "px", opacity: 1 }], { duration: ms, easing: EASE_OUT });
-  a.onfinish = a.oncancel = () => restoreStyle(b, style0);
+  s2._paOpenAnim = a;
+  s2._paOpenCaret = ca;
+  s2._paOpenStyle = style0;
+  a.onfinish = a.oncancel = () => {
+    if (s2._paOpenAnim !== a) return;
+    s2._paOpenAnim = null;
+    s2._paOpenCaret = null;
+    s2._paOpenStyle = void 0;
+    restoreStyle(b, style0);
+  };
 }
 // 动画结束后把 style 原样放回（只删属性会改写 style 的文字）
 function restoreStyle(n, s) {
@@ -1473,7 +1588,22 @@ function enhanceTrashBtn(btn) {
 function initDelMorph(root) {
   if (!root || root._delMorph) return;
   root._delMorph = true;
-  // 2.15.2 原生 <details> 在 iOS Safari 上不支持 ::details-content 高度过渡：统一用 WAAPI 丝滑展开收起（体检/清理页按规范保持零动画）
+  // 2.24.3 全站 <details> 单一 WAAPI 展开/收起引擎（彻底杜绝与 CSS ::details-content 双重动画及收起尾帧回弹）
+  const detailsCssH = (node) => {
+    const r = node.getBoundingClientRect().height;
+    const cs = getComputedStyle(node);
+    if (cs.boxSizing === "border-box") return r;
+    return Math.max(0, r - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0) - (parseFloat(cs.borderTopWidth) || 0) - (parseFloat(cs.borderBottomWidth) || 0));
+  };
+  const detailsClosedH = (det, sum) => {
+    const cs = getComputedStyle(det);
+    const scs = getComputedStyle(sum);
+    const sumH = sum.getBoundingClientRect().height + (parseFloat(scs.marginTop) || 0) + (parseFloat(scs.marginBottom) || 0);
+    if (cs.boxSizing === "border-box") {
+      return Math.max(0, sumH + (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0));
+    }
+    return Math.max(0, sumH);
+  };
   root.addEventListener("click", (ev) => {
     const sum = ev.target.closest?.("summary");
     if (!sum || ev.target.closest?.("button, a, input, select, label")) return;
@@ -1482,32 +1612,60 @@ function initDelMorph(root) {
     if (det.closest?.(".mdl-page")) return;
     if (reduceMotion() || typeof det.animate !== "function") return;
     ev.preventDefault();
-    det._paAnim?.cancel?.();
-    const isClosing = det.open;
-    const startH = det.offsetHeight;
+    const isClosing = det.open && !det._paClosing;
+    const startH = detailsCssH(det);
+    if (det._paAnim) {
+      const old = det._paAnim;
+      det._paAnim = null;
+      old.cancel();
+    }
     if (isClosing) {
-      const endH = sum.offsetHeight + (det.offsetHeight - det.clientHeight);
+      const endH = detailsClosedH(det, sum);
+      det._paClosing = true;
+      det.classList.add("pa-closing");
+      if (startH - endH < 1) {
+        det.open = false;
+        det._paClosing = false;
+        det.classList.remove("pa-closing");
+        det.style.overflow = "";
+        return;
+      }
       det.style.overflow = "hidden";
       const anim = det.animate(
-        [{ height: `${startH}px` }, { height: `${Math.max(sum.offsetHeight, endH)}px` }],
-        { duration: 210, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+        [{ height: `${startH}px` }, { height: `${endH}px` }],
+        { duration: 210, easing: "cubic-bezier(0.22, 1, 0.36, 1)", fill: "forwards" }
       );
       det._paAnim = anim;
       const done = () => {
         if (det._paAnim !== anim) return;
         det._paAnim = null;
         det.open = false;
+        det._paClosing = false;
+        det.classList.remove("pa-closing");
         det.style.overflow = "";
+        anim.cancel();
       };
       anim.onfinish = done;
-      anim.oncancel = () => { if (det._paAnim === anim) { det._paAnim = null; det.style.overflow = ""; } };
+      anim.oncancel = () => {
+        if (det._paAnim !== anim) return;
+        det._paAnim = null;
+        det._paClosing = false;
+        det.classList.remove("pa-closing");
+        det.style.overflow = "";
+      };
     } else {
+      det._paClosing = false;
+      det.classList.remove("pa-closing");
       det.open = true;
-      const endH = det.offsetHeight;
+      const endH = detailsCssH(det);
+      if (endH - startH < 1) {
+        det.style.overflow = "";
+        return;
+      }
       det.style.overflow = "hidden";
       const anim = det.animate(
         [{ height: `${startH}px` }, { height: `${endH}px` }],
-        { duration: 230, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
+        { duration: 220, easing: "cubic-bezier(0.22, 1, 0.36, 1)" }
       );
       det._paAnim = anim;
       const done = () => {
@@ -1516,7 +1674,11 @@ function initDelMorph(root) {
         det.style.overflow = "";
       };
       anim.onfinish = done;
-      anim.oncancel = () => { if (det._paAnim === anim) { det._paAnim = null; det.style.overflow = ""; } };
+      anim.oncancel = () => {
+        if (det._paAnim !== anim) return;
+        det._paAnim = null;
+        det.style.overflow = "";
+      };
     }
   });
   // 2.20.0 全局拦截原生 <select class="pa-select">，改为毛玻璃等宽下拉菜单，彻底告别系统灰方框

@@ -50,8 +50,14 @@ function syncViewport() {
     r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(\.0*)?\b|user-scalable\s*=\s*(no|0)\b/i.test(vp));
   }
   if (!r) return;
-  const h = Math.round(window.innerHeight || document.documentElement.clientHeight || 0);
-  if (h > 0) r.style.setProperty("--pa-vh", h + "px");
+  const vv = window.visualViewport;
+  const rawH = vv?.height && vv.height > 120 ? vv.height : window.innerHeight || document.documentElement.clientHeight || 0;
+  const h = Math.round(rawH);
+  const w = Math.round(vv?.width || window.innerWidth || document.documentElement.clientWidth || 0);
+  if (h > 0 && r._paLastVh !== h) {
+    r._paLastVh = h;
+    r.style.setProperty("--pa-vh", h + "px");
+  }
   let probe = document.getElementById("mcd-safe-probe");
   if (!probe) {
     probe = document.createElement("div");
@@ -61,19 +67,20 @@ function syncViewport() {
   }
   const cs = getComputedStyle(probe);
   const t = parseFloat(cs.paddingTop) || 0, b = parseFloat(cs.paddingBottom) || 0;
-  const land = window.innerWidth > window.innerHeight;
+  const land = w > h;
   const sw = window.screen?.width || 0, sh0 = window.screen?.height || 0;
   const sh = land ? Math.min(sw, sh0) : Math.max(sw, sh0);
   const gap = sh && h ? Math.max(0, sh - h) : 0;
-  r.style.setProperty("--pa-sat", (t && gap >= t - 2 ? 0 : t) + "px");
-  // 底部只在「顶部也报了安全区、且网页高度连同底部一起少了」时才去掉；
-  // 普通 Safari（顶部是浏览器栏，不报顶部安全区）收起工具栏后要保留底部横条的位置
-  r.style.setProperty("--pa-sab", (b && t > 0 && gap >= t + b - 2 ? 0 : b) + "px");
+  const sat = t && gap >= t - 2 ? 0 : t;
+  const sab = b && t > 0 && gap >= t + b - 2 ? 0 : b;
+  if (r._paLastSat !== sat) { r._paLastSat = sat; r.style.setProperty("--pa-sat", sat + "px"); }
+  if (r._paLastSab !== sab) { r._paLastSab = sab; r.style.setProperty("--pa-sab", sab + "px"); }
   // 外层被别的样式改了定位基准（transform 等）时，面板顶部会偏移：补回来
   if (!r.hidden) {
-    r.style.top = "0px";
-    const off = r.getBoundingClientRect().top;
-    if (Math.abs(off) > 1) r.style.top = -off + "px";
+    const vvOff = vv?.offsetTop && Math.abs(vv.offsetTop) > 1 ? Math.round(vv.offsetTop) : 0;
+    r.style.top = vvOff ? vvOff + "px" : "0px";
+    const off = r.getBoundingClientRect().top - vvOff;
+    if (Math.abs(off) > 1) r.style.top = Math.round(vvOff - off) + "px";
   }
 }
 function buildRoot() {
@@ -108,14 +115,25 @@ function buildRoot() {
   document.body.append(rootEl2);
   setRoot(rootEl2);
   syncViewport();
+  let vpRaf = 0;
   const onVp = () => {
-    syncViewport();
-    if (current === "suture" && !settings().sutureLayout) { pages.suture?.relayout?.(); paintSutureLayoutBtn(true); }
+    if (vpRaf) return;
+    vpRaf = requestAnimationFrame(() => {
+      vpRaf = 0;
+      syncViewport();
+      placeTabsInk(false);
+      if (current === "suture" && !settings().sutureLayout) { pages.suture?.relayout?.(); paintSutureLayoutBtn(true); }
+    });
   };
-  window.addEventListener("resize", onVp);
-  window.addEventListener("orientationchange", onVp);
-  window.visualViewport?.addEventListener("resize", onVp);
-  cleanups.push(() => { window.removeEventListener("resize", onVp); window.removeEventListener("orientationchange", onVp); window.visualViewport?.removeEventListener("resize", onVp); });
+  window.addEventListener("resize", onVp, { passive: true });
+  window.addEventListener("orientationchange", onVp, { passive: true });
+  window.visualViewport?.addEventListener("resize", onVp, { passive: true });
+  cleanups.push(() => {
+    cancelAnimationFrame(vpRaf);
+    window.removeEventListener("resize", onVp);
+    window.removeEventListener("orientationchange", onVp);
+    window.visualViewport?.removeEventListener("resize", onVp);
+  });
   const app = {
     showOrganize(ids) {
       show("organize");
@@ -246,11 +264,11 @@ function buildRoot() {
     }
   });
   cleanups.push(onDraftChange(updateSavebar));
-  // 2.12.16 当前页的多选删除栏、清理页的勾选操作栏出现时，手机上收起底部导航（见样式 .pa-acting）
+  // 2.12.16 当前页的多选删除栏、清理页的勾选操作栏、站点批量胶囊、新建分组胶囊出现时，手机上收起底部导航（见样式 .pa-acting）
   if (typeof MutationObserver === "function") {
-    const syncActing = () => rootEl2?.classList.toggle("pa-acting", !!rootEl2.querySelector(".pa-page:not([hidden]) :is(.pa-delbar, .pa-clean-act):not([hidden])"));
+    const syncActing = () => rootEl2?.classList.toggle("pa-acting", !!rootEl2.querySelector(".pa-page:not([hidden]) :is(.pa-delbar, .pa-clean-act, .pa-sites-pill, .pa-ngbar):not([hidden])"));
     const actObs = new MutationObserver(syncActing);
-    actObs.observe(rootEl2.querySelector(".pa-main"), { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+    actObs.observe(rootEl2.querySelector(".pa-main"), { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
     cleanups.push(() => actObs.disconnect());
   }
 }
@@ -335,11 +353,14 @@ function resolvePage(key, sub) {
   return SECTION_OF[key] ? key : "organize";
 }
 // 2.15.0 换页时旧页面不直接消失：仍带 hidden（代码里找当前页不受影响），用类名强制显示、叠在新页面上淡出，淡完再收起
-function leavePage(el, dx) {
+// 2.24.4 补偿顶部二级页签显隐造成的 .pa-main 纵向位移（如 预设 ⇄ 缝合），旧页原地水平淡出不闪跳
+function leavePage(el, dx, dy = 0) {
   if (!el || reduceMotion() || !el.animate) return;
   el.getAnimations?.().forEach((x) => x.id === "pa-leave" && x.cancel());
   el.classList.add("pa-page-leaving");
-  const a = el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: `translateX(${Math.round(-0.6 * dx)}px)` }], { id: "pa-leave", duration: 130, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" });
+  const from = dy ? `translate3d(0, ${dy}px, 0)` : "translate3d(0, 0, 0)";
+  const to = `translate3d(${Math.round(-0.55 * dx)}px, ${dy}px, 0)`;
+  const a = el.animate([{ opacity: 1, transform: from }, { opacity: 0, transform: to }], { id: "pa-leave", duration: 120, easing: "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" });
   const done = () => { el.classList.remove("pa-page-leaving"); a.cancel(); };
   a.onfinish = done;
   a.oncancel = () => el.classList.remove("pa-page-leaving");
@@ -364,6 +385,8 @@ function show(key, sub) {
     else b.removeAttribute("aria-current");
   });
   const inkAnimate = rootEl2.dataset.paShown === "1";
+  const mainEl = rootEl2.querySelector(".pa-main");
+  const mainTopBefore = inkAnimate && mainEl ? mainEl.getBoundingClientRect().top : null;
   const subnav = rootEl2.querySelector(".pa-subnav");
   const subs = SUBNAV[sec];
   subnav.hidden = !subs;
@@ -407,6 +430,10 @@ function show(key, sub) {
   const nextPage = rootEl2.querySelector(`.pa-page[data-page="${pk}"]`);
   const pageWasHidden = !!nextPage?.hidden;
   const prevPage = prevKey ? rootEl2.querySelector(`.pa-page[data-page="${PAGE_EL[prevKey] || prevKey}"]`) : null;
+  if (nextPage) {
+    nextPage.getAnimations?.().forEach((x) => x.id === "pa-leave" && x.cancel());
+    nextPage.classList.remove("pa-page-leaving");
+  }
   rootEl2.querySelectorAll(".pa-page").forEach((p) => {
     p.hidden = p.dataset.page !== pk;
   });
@@ -420,6 +447,7 @@ function show(key, sub) {
   }
   // 2.15.0 彻底消灭硬切：先同步备好新页面内容，再启动同栏目滑入 + 旧页面淡出，避免首帧被 DOM 重建吃掉动画
   if (nextPage && rootEl2.dataset.paShown === "1" && prevKey && prevKey !== k) {
+    const mainDy = mainTopBefore != null && mainEl ? Math.round(mainTopBefore - mainEl.getBoundingClientRect().top) : 0;
     let dx = 12;
     if (prevSec === sec && subs) {
       const subOrder = subs.map((x) => x[0]);
@@ -434,12 +462,11 @@ function show(key, sub) {
     } else {
       enter(nextPage, "pa-subenter", 220);
     }
-    if (prevPage && prevPage !== nextPage) leavePage(prevPage, dx);
+    if (prevPage && prevPage !== nextPage) leavePage(prevPage, dx, mainDy);
   }
   updateSavebar();
 }
-// 2.12.27 底部导航（手机、平板）的选中块：一块底色在栏目之间滑动。前沿先到、后沿跟上，
-// 移动途中块被拉长、略微压扁，到位后收回原样（参考 gooey nav 的手感，不回弹）
+// 2.25.1 移动端底部五栏（灵动展开）：支持左右滑选切换栏目，避免无效重排
 function bindTabsDrag(nav) {
   if (!nav || nav._dragBound) return;
   nav._dragBound = true;
@@ -453,65 +480,29 @@ function bindTabsDrag(nav) {
   });
   nav.addEventListener("pointermove", (e) => {
     if (!ds) return;
-    if (!ds.moved && Math.abs(e.clientX - ds.x) > 10) {
+    if (!ds.moved && Math.abs(e.clientX - ds.x) > 12) {
       ds.moved = true;
-      nav.classList.add("pa-ink-drag");
       try { nav.setPointerCapture(e.pointerId); } catch {}
-    }
-    if (!ds.moved) return;
-    const ink = nav.querySelector(".pa-tabs-ink");
-    const pad = 4, inner = Math.max(1, ds.rect.width - pad * 2), bw = inner / ds.btns.length;
-    const x = Math.max(0, Math.min(inner - bw, e.clientX - ds.rect.left - pad - bw / 2));
-    if (ink) {
-      ink.style.width = bw + "px";
-      ink.style.transform = `translate3d(${x}px, 0, 0) scaleX(1.12) scaleY(0.89)`;
     }
   });
   const endDrag = (e) => {
     if (!ds) return;
     const { moved, rect, btns } = ds;
     ds = null;
-    nav.classList.remove("pa-ink-drag");
     if (!moved) return;
-    const pad = 4, inner = Math.max(1, rect.width - pad * 2);
-    const rel = Math.max(0, Math.min(0.999, (e.clientX - rect.left - pad) / inner));
+    const inner = Math.max(1, rect.width);
+    const rel = Math.max(0, Math.min(0.999, (e.clientX - rect.left) / inner));
     const idx = Math.floor(rel * btns.length);
     const target = btns[idx]?.dataset.nav;
-    if (target) showPage(target);
-    else placeTabsInk(false);
+    if (target) show(target);
   };
   nav.addEventListener("pointerup", endDrag);
   nav.addEventListener("pointercancel", endDrag);
 }
-function placeTabsInk(animate = true) {
+function placeTabsInk() {
   const nav = rootEl2?.querySelector(".pa-tabs");
-  const ink = nav?.querySelector(".pa-tabs-ink");
-  const on = nav?.querySelector('[data-nav][aria-current="page"]');
-  if (!ink || !on || !on.offsetWidth || !nav.offsetWidth) return;
+  if (!nav) return;
   bindTabsDrag(nav);
-  const x = on.offsetLeft - 4, w = on.offsetWidth, h = on.offsetHeight;
-  const prevX = Number(nav.dataset.inkX);
-  const move = animate && !reducedMotion() && nav.classList.contains("pa-ink-on") && Number.isFinite(prevX) && Math.abs(prevX - x) > 1;
-  nav.dataset.inkX = String(x);
-  ink.style.width = w + "px";
-  ink.style.height = h + "px";
-  clearTimeout(nav._jellyT);
-  if (move) {
-    const mid = (prevX + x) / 2;
-    const sx = Math.min(1.36, 1 + Math.abs(x - prevX) / Math.max(1, w * 4));
-    ink.style.transition = "transform 120ms cubic-bezier(0.2, 0, 0.2, 1)";
-    ink.style.transform = `translate3d(${mid}px, 0, 0) scaleX(${sx.toFixed(3)}) scaleY(0.87)`;
-    nav._jellyT = setTimeout(() => {
-      ink.style.transition = "transform 340ms cubic-bezier(0.22, 1.15, 0.36, 1)";
-      ink.style.transform = `translate3d(${x}px, 0, 0) scaleX(1) scaleY(1)`;
-    }, 105);
-  } else {
-    ink.style.transition = "none";
-    ink.style.transform = `translate3d(${x}px, 0, 0) scaleX(1) scaleY(1)`;
-    void ink.offsetWidth;
-    ink.style.transition = "";
-    nav.classList.add("pa-ink-on");
-  }
 }
 // 2.12.19 二级页签底部 2px 墨线：挂载首帧直接落位，之后换页签时滑过去（transform + width）
 function placeSubnavInk(sn, animate = true) {

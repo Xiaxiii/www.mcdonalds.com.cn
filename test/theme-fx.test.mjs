@@ -20,3 +20,61 @@ test("theme transition is locked exclusively to 静谧呼吸 (dawn, 600ms)", () 
   assert.equal(src.includes("data-fx-id"), false, "Should not render multi-effect selector buttons");
   assert.equal(src.includes("data-fx-compare"), false, "Should not render compare button");
 });
+
+test("panel and settings font sizes are locked against host --mainFontSize and iOS text scaling", () => {
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
+  assert.equal(css.includes("var(--mainFontSize"), false, "Must not inherit SillyTavern --mainFontSize");
+  assert.match(css, /#mcd-root#mcd-root\s*\{[^}]*--pa-base:\s*15px\s*!important;/s);
+  assert.match(css, /@media\s*\(max-width:\s*599px\)\s*\{\s*#mcd-root#mcd-root\s*\{\s*--pa-base:\s*14px\s*!important;/s);
+  assert.match(css, /#mcd-settings#mcd-settings\s*\{[^}]*font-size:\s*14px\s*!important;/s);
+  assert.match(css, /-webkit-text-size-adjust:\s*100%\s*!important;/);
+  assert.match(css, /text-size-adjust:\s*100%\s*!important;/);
+});
+
+test("reorder grip uses sleek thin-stroke chevron instead of 6-dot grid", () => {
+  const apiView = fs.readFileSync(path.join(process.cwd(), "src/ui/apiview.js"), "utf8");
+  const m = apiView.match(/(?:const|var)\s+ICON_GRIP = '([^']+)'/);
+  assert.ok(m, "Expected ICON_GRIP definition in src/ui/apiview.js");
+  assert.equal(m[1].includes("<circle"), false, "Should not use chunky 6-dot circle grip");
+  assert.equal(m[1].includes("<path"), true, "Should use thin-stroke chevron path");
+});
+
+test("bottom nav is finalized to Style 01 (灵动展开) with no leftover comparison UI and valid drag switch", () => {
+  const themeSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/theme.js"), "utf8");
+  const moreSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/more.js"), "utf8");
+  const appSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/app.js"), "utf8");
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
+  assert.equal(themeSrc.includes("navStyleCards"), false, "Temporary nav comparison cards should be removed");
+  assert.equal(moreSrc.includes("pa-navstyle"), false, "Temporary nav style settings section should be removed");
+  assert.equal(css.includes("pa-ns-grid"), false, "Temporary nav comparison gallery CSS should be removed");
+  assert.equal(appSrc.includes("showPage("), false, "bindTabsDrag must not call undefined showPage()");
+  assert.match(appSrc, /if\s*\(target\)\s*show\(target\);/, "bindTabsDrag must switch tabs via show(target)");
+  assert.match(css, /#mcd-root#mcd-root\s+\.pa-tabs\s+button\[aria-current="page"\]\s*\{[^}]*flex:\s*1\.75\s+1\s+0\s*!important;/s);
+});
+
+test("model family header font size sits at 13px between 11.5px and 14-15px items", () => {
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
+  assert.match(css, /\.pa-pop-rare\s+\.pa-ksec\s*\{[^}]*font-size:\s*13px;/s);
+});
+
+test("edit sheet uses unified document scroll while preserving full-screen expand", () => {
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
+  const org = fs.readFileSync(path.join(process.cwd(), "src/ui/organize.js"), "utf8");
+  assert.match(css, /\.pa-sheet\.pa-sheet-edit\s*>\s*\.pa-sheet-body\s*\{[^}]*display:\s*block\s*!important;[^}]*overflow-y:\s*auto\s*!important;/s);
+  assert.match(css, /\.pa-sheet\.pa-sheet-edit\s+\.pa-edit-text\s*\{[^}]*overflow-y:\s*hidden\s*!important;/s);
+  assert.ok(org.includes("pa-sheet-expanded"), "Must keep two-stage full-screen expand behavior");
+});
+
+test("adding API keys suppresses password-manager autofill and avoids unsolicited auto-focus/popups", () => {
+  const apiView = fs.readFileSync(path.join(process.cwd(), "src/ui/apiview.js"), "utf8");
+  const auxView = fs.readFileSync(path.join(process.cwd(), "src/ui/auxview.js"), "utf8");
+  assert.ok(apiView.includes('autocomplete="new-password" data-1p-ignore'), "apiview key input must suppress password manager popups");
+  assert.ok(auxView.includes('autocomplete="new-password" data-1p-ignore'), "auxview key input must suppress password manager popups");
+  const keyAddBlock = apiView.slice(apiView.indexOf('f("keyadd")'), apiView.indexOf('f("keyadd")') + 260);
+  assert.equal(keyAddBlock.includes(".focus()"), false, "keyadd click should not auto-focus password input");
+});
+
+test("mobile bottom nav and sheets disable backdrop-filter readbacks to eliminate WebView jank", () => {
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
+  assert.match(css, /#mcd-root#mcd-root\s+\.pa-tabs,[\s\S]*?#mcd-root#mcd-root\s+\.pa-sheet-mask,[\s\S]*?backdrop-filter:\s*none\s*!important;/);
+});
