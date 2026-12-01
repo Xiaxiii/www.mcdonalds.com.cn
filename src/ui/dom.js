@@ -84,14 +84,74 @@ function trashClear() {
   trashSave([]);
 }
 var esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c2) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c2]);
+function toastHost() {
+  if (!rootEl) return null;
+  let host = rootEl.querySelector(":scope > .pa-toast-host");
+  if (!host) {
+    host = document.createElement("div");
+    host.className = "pa-toast-host";
+    host.setAttribute("aria-live", "polite");
+    host.setAttribute("aria-atomic", "true");
+    rootEl.append(host);
+  }
+  return host;
+}
+function toastIcon(type) {
+  if (type === "success") return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg>';
+  if (type === "error") return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>';
+  if (type === "warning") return '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8v5"/><circle cx="12" cy="16.5" r=".9" fill="currentColor" stroke="none"/></svg>';
+  return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><circle cx="12" cy="8.2" r=".8" fill="currentColor" stroke="none"/></svg>';
+}
 function toast(msg, type = "info") {
+  const plain = String(msg ?? "").replace(/<[^>]*>/g, "").trim();
+  const kind = ["success", "error", "warning", "info"].includes(type) ? type : "info";
+  if (rootEl && !rootEl.hidden) {
+    const host = toastHost();
+    if (host) {
+      const len = plain.length;
+      const timeOut = kind === "error"
+        ? Math.min(6500, Math.max(4600, 1800 + len * 95))
+        : kind === "warning"
+          ? Math.min(4600, Math.max(3000, 1400 + len * 80))
+          : Math.min(3400, Math.max(2100, 1100 + len * 65));
+      const dup = [...host.querySelectorAll(".pa-toast")].find((n) => n.dataset.msg === plain && n.dataset.kind === kind);
+      const dismiss = (node) => {
+        if (!node || node.dataset.closing) return;
+        node.dataset.closing = "1";
+        clearTimeout(node._paTimer);
+        node.classList.add("is-leaving");
+        setTimeout(() => node.remove(), 180);
+      };
+      if (dup) {
+        clearTimeout(dup._paTimer);
+        dup.classList.remove("is-leaving");
+        delete dup.dataset.closing;
+        dup._paTimer = setTimeout(() => dismiss(dup), timeOut);
+        return;
+      }
+      const existing = [...host.querySelectorAll(".pa-toast:not([data-closing])")];
+      while (existing.length >= 2) dismiss(existing.shift());
+      const node = document.createElement("div");
+      node.className = `pa-toast pa-toast-${kind}`;
+      node.setAttribute("role", kind === "error" ? "alert" : "status");
+      node.dataset.msg = plain;
+      node.dataset.kind = kind;
+      node.innerHTML = `<span class="pa-toast-ico" aria-hidden="true">${toastIcon(kind)}</span><span class="pa-toast-msg">${esc(plain)}</span>`;
+      const close = () => dismiss(node);
+      node.addEventListener("click", close);
+      node.addEventListener("pointerup", close);
+      host.append(node);
+      node._paTimer = setTimeout(() => dismiss(node), timeOut);
+      return;
+    }
+  }
   const t = globalThis.toastr;
-  if (!t?.[type]) return console.log("[麦当劳]", msg);
+  if (!t?.[kind]) return console.log("[麦当劳]", msg);
   // 2.8.0 点按即关闭，与酒馆其他提示一致
   // 2.11.17 停留时间按字数算（约每秒 8 字）：至少 3 秒、报错至少 6 秒，至多 8 秒
-  const len = String(msg).replace(/<[^>]*>/g, "").length;
-  const timeOut = Math.min(8e3, Math.max(type === "error" ? 6e3 : 3e3, 1200 + len * 125));
-  const $t = t[type](msg, "", { timeOut, preventDuplicates: true, tapToDismiss: true, closeOnHover: false });
+  const len = plain.length;
+  const timeOut = Math.min(8e3, Math.max(kind === "error" ? 6e3 : 3e3, 1200 + len * 125));
+  const $t = t[kind](msg, "", { timeOut, preventDuplicates: true, tapToDismiss: true, closeOnHover: false });
   tapToClose(t, $t);
 }
 // 2.8.8 酒馆的提示默认「悬停时暂停」：iOS 上第一下点按只算悬停，提示既不关闭、也不再倒计时。

@@ -298,10 +298,17 @@ function mountSchemes(page, { after } = {}) {
     const match = all().find((x) => schemeState(x, d).on);
     const bind = bindingNow();
     const bound = bind ? all().find((x) => x.id === bind.id) : null;
-    const kv = [["预设", cur || "未选择"], ["人设", persona || "未设置"], ["连接", conn ? connLabel(conn) : "非聊天补全接口"]];
+    const connHtml = conn
+      ? `<span class="pa-now-conn"><span class="pa-now-site">${esc(connLabel(conn, { model: false }))}</span>${conn.model ? `<small class="pa-now-model">${esc(conn.model)}</small>` : ""}</span>`
+      : esc("非聊天补全接口");
+    const kv = [
+      ["预设", esc(cur || "未选择")],
+      ["人设", esc(persona || "未设置")],
+      ["连接", connHtml]
+    ];
     page.querySelector(".pa-scheme-now").innerHTML = `<div class="pa-card pa-nowcard">
         <div class="pa-nowhead"><b>当前状态</b>${match ? `<span class="pa-badge pa-badge-ok">与「${esc(match.name)}」一致</span>` : all().length ? '<span class="pa-badge">没有一致的方案</span>' : ""}</div>
-        <dl class="pa-kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+        <dl class="pa-kv">${kv.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>
         ${bound ? `<p class="pa-hint">${bind.scope === "chat" ? "本聊天" : "本角色的聊天"}进入时自动套用「${esc(bound.name)}」${bind.scope === "chat" ? "，聊天绑定优先于角色绑定" : ""}。</p>` : ""}</div>`;
   }
   function row(s, d) {

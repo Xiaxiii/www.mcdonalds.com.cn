@@ -104,3 +104,17 @@ test("mobile keyboard, repair sheet, live header, jank bar, and schemes spacing 
   assert.match(css, /#mcd-root#mcd-root\s+\.pa-nowcard\s*\{[^}]*padding:\s*15px\s+16px;/s);
 });
 
+test("2.15.8 guards: in-panel toast, worldbook flash prevention, snug scope pill, and two-line scheme connection", () => {
+  const domSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/dom.js"), "utf8");
+  const booksSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/books.js"), "utf8");
+  const schemesSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/schemes.js"), "utf8");
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
+  assert.ok(domSrc.includes("pa-toast-host") && domSrc.includes("pa-toast-"), "toast() must render in-panel pill toast when #mcd-root is visible");
+  assert.ok(booksSrc.includes("suppressWorldSync") && booksSrc.includes("patchRowMeta"), "books.js must coalesce renders and patch meta in place");
+  assert.ok(booksSrc.includes("applyMovedAndRender"), "books.js must perform single-pass render on move");
+  assert.match(css, /#mcd-root#mcd-root\s+\.pa-bk-sec\[data-sec="other"\]\s+\.pa-bk-row,\s*#mcd-root#mcd-root\s+\.pa-wbe-row\s*\{[^}]*content-visibility:\s*visible;/s);
+  assert.match(css, /#mcd-root#mcd-root:is\(\.pa-has-bg,\s*\.pa-glass\)\s+\.pa-bk-detail\s*\{[^}]*background:\s*transparent;/s);
+  assert.match(css, /#mcd-root#mcd-root\s+\.pa-bk-scoperow\s+\.pa-seg\s+button\s*\{[^}]*min-height:\s*26px\s*!important;/s);
+  assert.ok(schemesSrc.includes("pa-now-conn") && schemesSrc.includes("pa-now-site") && schemesSrc.includes("pa-now-model"), "schemes current state must split site name and small model name onto two lines");
+  assert.match(css, /#mcd-root#mcd-root\s+\.pa-scheme-now\s*\{[^}]*margin-bottom:\s*26px;/s);
+});

@@ -326,6 +326,34 @@ function mountBooks(page) {
     }
   }
   const chatNow = () => { try { return String(ctx().getCurrentChatId?.() || ctx().chatId || ""); } catch { return ""; } };
+  let lastListHtml = "";
+  let suppressWorldSync = false;
+  function patchRowMeta(targetNames = null) {
+    if (!draftViewVisible(page) || !mods.wi) return;
+    const ci = char();
+    const L = computeLayout(ci);
+    snapshot(ci);
+    const only = targetNames ? new Set(targetNames) : null;
+    list.querySelectorAll(".pa-bk-row").forEach((r) => {
+      const n = r.dataset.book;
+      if (only && !only.has(n)) return;
+      const metaHtml = rowMeta(ci, r.dataset.sec, n);
+      const box = r.querySelector(".pa-namebox");
+      if (!box) return;
+      let m = box.querySelector(".pa-meta");
+      if (metaHtml) {
+        if (!m) {
+          m = document.createElement("small");
+          m.className = "pa-meta";
+          box.append(m);
+        }
+        if (m.innerHTML !== metaHtml) m.innerHTML = metaHtml;
+      } else if (m) {
+        m.remove();
+      }
+    });
+    paintTkBar(ci, L);
+  }
   function render() {
     if (st.key && st.keyChat !== chatNow()) {
       st.key = null;
@@ -336,10 +364,12 @@ function mountBooks(page) {
     const names = listWorldbooks();
     const top = list.scrollTop;
     if (!mods.wi) {
+      lastListHtml = "";
       list.innerHTML = '<p class="pa-empty">读不到酒馆的世界书模块，酒馆版本可能过旧。</p>';
       return;
     }
     if (!names.length) {
+      lastListHtml = "";
       list.innerHTML = '<div class="pa-empty">还没有世界书。<div class="pa-empty-acts"><button class="pa-btn pa-btn-s" data-b="newbook">＋ 新建世界书</button><label class="pa-btn pa-btn-s pa-file" role="button" tabindex="0">导入世界书<input type="file" accept=".json,application/json,text/plain" data-b="importbook" hidden></label></div></div>';
       closeBook();
       return;
@@ -356,8 +386,11 @@ function mountBooks(page) {
     html += section(ci, "chat", "本聊天", L.chat);
     html += section(ci, "other", "其他世界书", L.other);
     if (st.query.trim() && !html.includes("pa-bk-row")) html += '<p class="pa-empty">没有匹配的世界书</p>';
-    list.innerHTML = html;
-    list.scrollTop = top;
+    if (html !== lastListHtml) {
+      lastListHtml = html;
+      list.innerHTML = html;
+      list.scrollTop = top;
+    }
     paintBookDelBar();
     paintTkBar(ci, L);
     loadCounts([...L.char, ...L.all, ...L.chat]);
@@ -433,7 +466,7 @@ function mountBooks(page) {
     } finally {
       counting = false;
     }
-    if (draftViewVisible(page)) render();
+    if (draftViewVisible(page)) patchRowMeta(need);
   }
   // 闪一下：列表随后重画（条目数读回来时）也接着闪完，不从头再闪
   function flashRow(n) {
@@ -454,17 +487,23 @@ function mountBooks(page) {
     const L = computeLayout(ci);
     return Object.keys(L).find((k) => L[k].includes(n)) || null;
   }
-  // 行换到了别的段：那一段收着时展开，行闪一下，提示去了哪里
-  function noteMoved(ci, n, from) {
+  // 行换到了别的段：单次重画前先展开目标段并打上闪动标记，避免连续重画造成屏闪
+  function applyMovedAndRender(ci, n, from) {
     const to = secOf(ci, n);
-    if (!to || to === from) return;
-    if (!foldGet("books", to, true)) foldSet("books", to, true);
+    const moved = !!to && to !== from;
+    if (moved) {
+      if (!foldGet("books", to, true)) foldSet("books", to, true);
+      st.flash = { n, at: Date.now() };
+    }
     render();
-    flashRow(n);
-    toast(to === "char" ? `「${n}」已挂到「${ci.name}」名下` : to === "all" ? `「${n}」已开给所有角色` : `「${n}」已移到「${SEC_NAME[to]}」`, "success");
+    if (st.open === n) paintScope();
+    if (moved) {
+      toast(to === "char" ? `「${n}」已挂到「${ci.name}」名下` : to === "all" ? `「${n}」已开给所有角色` : `「${n}」已移到「${SEC_NAME[to]}」`, "success");
+    }
   }
   async function toggle(sec, n, on) {
     const ci = char();
+    suppressWorldSync = true;
     try {
       if (sec === "all") setGlobalBook(n, on);
       else if (sec === "chat") await setChatBook(on ? n : null);
@@ -475,10 +514,10 @@ function mountBooks(page) {
       } else setBookScope(ci, n, on ? "char" : "none");
     } catch (e) {
       toast(e.message, "error");
+    } finally {
+      suppressWorldSync = false;
     }
-    render();
-    if (st.open === n) paintScope();
-    noteMoved(ci, n, sec);
+    applyMovedAndRender(ci, n, sec);
   }
   list.addEventListener("change", (e) => {
     const f = e.target.closest("[data-b=importbook]")?.files?.[0];
@@ -680,7 +719,7 @@ function mountBooks(page) {
         <button class="pa-icon-btn pa-bk-more" data-e="bookmenu" aria-label="世界书操作" title="世界书操作">${ICON.more}</button>
       </div>
       <div class="pa-bk-q" hidden><div class="pa-findrow pa-qrow pa-morph-q"><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-morph-in" data-e="q" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="搜索条目名称、关键词或正文" aria-label="搜索条目"><button type="button" class="pa-morph-clr" data-e="searchclear" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-e="searchclose">取消</button></div></div>
-      <div class="pa-scroll pa-bk-entries"><div class="pa-bk-scope"></div><div class="pa-bk-rows" role="list" aria-label="条目"><p class="pa-empty">正在读取…</p></div></div>
+      <div class="pa-scroll pa-bk-entries"><div class="pa-bk-scope"></div><div class="pa-bk-rows" role="list" aria-label="条目"></div></div>
       <div class="pa-selbar pa-delbar pa-bk-edelbar" hidden>
         <b class="pa-selcount"></b>
         <button class="pa-link" data-ed="all">全选</button>
@@ -693,17 +732,24 @@ function mountBooks(page) {
     onSearchInput(q, () => { st.equery = q.value; paintEntries(); });
     scrollHint(detail.querySelector(".pa-bk-entries"), detail);
     paintScope();
-    if (focus && !wide()) detail.querySelector("[data-e=back]")?.focus({ preventScroll: true });
+    if (focus && !wide() && !matchMedia("(pointer: coarse)").matches) detail.querySelector("[data-e=back]")?.focus({ preventScroll: true });
     await loadEntries(n);
   }
   async function loadEntries(n) {
+    let pendingTimer = setTimeout(() => {
+      if (st.open !== n || st.entries) return;
+      const box = detail.querySelector(".pa-bk-rows");
+      if (box && !box.childElementCount) box.innerHTML = '<p class="pa-empty">正在读取…</p>';
+    }, 140);
     try {
       const data = await mods.wi.loadWorldInfo(n);
+      clearTimeout(pendingTimer);
       if (st.open !== n) return;
       if (!data?.entries) throw new Error(`读不到世界书「${n}」`);
       st.entries = wiSorted(data);
       st.counts.set(n, bookCounts(st.entries));
     } catch (e) {
+      clearTimeout(pendingTimer);
       if (st.open !== n) return;
       st.entries = null;
       const box = detail.querySelector(".pa-bk-rows");
@@ -1092,10 +1138,10 @@ function mountBooks(page) {
       const from = secOf(ci, st.open);
       const curScope = bookScope(ci, st.open);
       const nextScope = curScope === a.dataset.scope ? "none" : a.dataset.scope;
+      suppressWorldSync = true;
       try { setBookScope(ci, st.open, nextScope); } catch (err) { toast(err.message, "error"); }
-      paintScope();
-      render();
-      noteMoved(ci, st.open, from);
+      finally { suppressWorldSync = false; }
+      applyMovedAndRender(ci, st.open, from);
       return;
     }
     const act = a?.dataset.e;
@@ -1206,10 +1252,10 @@ function mountBooks(page) {
     render();
     if (st.open) paintEntries();
   };
-  // 数字陆续数出来时：书的列表很短，照常重画；打开的书只改数字和顶部一句，不重画条目（几百条时不卡）
+  // 数字陆续数出来时：列表和详情都只原地改数字，不再整页重画列表（避免 iOS 屏闪）
   tkSubscribe(() => {
     if (!draftViewVisible(page)) return;
-    render();
+    patchRowMeta();
     if (!st.open || !st.entries) return;
     const byUid = new Map(st.entries.map((e) => [String(e.uid), e]));
     detail.querySelectorAll(".pa-wbe-row > .pa-tk").forEach((x) => {
@@ -1243,6 +1289,7 @@ function mountBooks(page) {
       render();
     },
     onWorldSettings() {
+      if (suppressWorldSync) return;
       render();
       if (st.open) paintScope();
     }

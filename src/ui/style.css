@@ -10690,25 +10690,28 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   line-height: 1.45;
 }
 
-/* p5. 「更多 → 方案」：恢复舒适留白与垂直呼吸节奏 */
+/* p5 / 2.15.8 「更多 → 方案」：拉开当前状态卡与下方方案栏间距 + 连接分两行（站点名 + 换行小字模型名） */
 #mcd-root#mcd-root [data-page="schemes"] .pa-plan {
-  padding: 14px calc(14px + env(safe-area-inset-right)) 24px calc(14px + env(safe-area-inset-left));
+  padding: 14px calc(14px + env(safe-area-inset-right)) 28px calc(14px + env(safe-area-inset-left));
 }
 @media (min-width: 1000px) {
   #mcd-root#mcd-root [data-page="schemes"] .pa-plan {
     padding-left: 20px;
   }
 }
+#mcd-root#mcd-root .pa-scheme-now {
+  margin-bottom: 26px;
+}
 #mcd-root#mcd-root .pa-nowcard {
   padding: 15px 16px;
-  margin-bottom: 14px;
+  margin-bottom: 0;
   border-radius: 14px;
 }
 #mcd-root#mcd-root .pa-nowcard .pa-nowhead {
   margin-bottom: 2px;
 }
 #mcd-root#mcd-root .pa-nowcard .pa-kv {
-  gap: 8px 14px;
+  gap: 9px 14px;
   margin-top: 12px;
   align-items: baseline;
   line-height: 1.5;
@@ -10717,9 +10720,27 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root#mcd-root .pa-nowcard .pa-kv dd {
   line-height: 1.5;
 }
+#mcd-root#mcd-root .pa-nowcard .pa-now-conn {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+#mcd-root#mcd-root .pa-nowcard .pa-now-site {
+  color: var(--pa-text);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+#mcd-root#mcd-root .pa-nowcard .pa-now-model {
+  display: block;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--pa-dim);
+  overflow-wrap: anywhere;
+}
 #mcd-root#mcd-root .pa-scheme-bar {
   gap: 8px 10px;
-  margin: 0 0 12px;
+  margin: 0 0 14px;
 }
 #mcd-root#mcd-root .pa-plan-schemes .pa-sgroup {
   margin-bottom: 12px;
@@ -10733,11 +10754,136 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   gap: 10px;
 }
 #mcd-root#mcd-root .pa-plan-opts {
-  margin-top: 16px;
+  margin-top: 22px;
 }
 #mcd-root#mcd-root .pa-plan-opts .pa-sghead {
   min-height: 48px;
   padding: 8px 14px;
+}
+
+/* ==================== 2.15.8 四项实机反馈修复 ==================== */
+
+/* 1. p1 面板内专属悬浮轻提示：浮在底部导航上方，彻底替代酒馆顶部方框 toastr 遮挡页头 */
+#mcd-root#mcd-root > .pa-toast-host {
+  position: fixed;
+  left: 50%;
+  bottom: calc(82px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 120;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: min(360px, calc(100% - 28px));
+  pointer-events: none;
+}
+@media (min-width: 1000px) {
+  #mcd-root#mcd-root > .pa-toast-host {
+    bottom: 24px;
+  }
+}
+#mcd-root#mcd-root .pa-toast {
+  pointer-events: auto;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 9px 14px 9px 11px;
+  border-radius: 16px;
+  background: rgba(34, 27, 30, 0.92);
+  color: #faf6f4;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 26px -8px rgba(18, 12, 14, 0.34);
+  font-size: 13px;
+  line-height: 1.4;
+  animation: pa-pill-toast-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+#mcd-root#mcd-root.pa-dark .pa-toast {
+  background: rgba(44, 46, 54, 0.95);
+  color: #f5f3f7;
+  border-color: rgba(255, 255, 255, 0.16);
+}
+#mcd-root#mcd-root .pa-toast.is-leaving {
+  opacity: 0;
+  transform: translateY(6px) scale(0.97);
+  transition: opacity 160ms ease-out, transform 160ms ease-out;
+}
+#mcd-root#mcd-root .pa-toast-ico {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+#mcd-root#mcd-root .pa-toast-ico svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#mcd-root#mcd-root .pa-toast-success .pa-toast-ico {
+  background: rgba(68, 186, 124, 0.24);
+  color: #6ee7a8;
+}
+#mcd-root#mcd-root .pa-toast-warning .pa-toast-ico {
+  background: rgba(242, 184, 75, 0.24);
+  color: #fcd378;
+}
+#mcd-root#mcd-root .pa-toast-error .pa-toast-ico {
+  background: rgba(235, 92, 92, 0.28);
+  color: #fca5a5;
+}
+#mcd-root#mcd-root .pa-toast-msg {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+@keyframes pa-pill-toast-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #mcd-root#mcd-root .pa-toast { animation: none !important; transition: none !important; }
+}
+
+/* 2. p2 世界书选择/开关零屏闪：移除 iOS Safari 触发白帧的 content-visibility 与不透明详情盖层 */
+#mcd-root#mcd-root .pa-bk-sec[data-sec="other"] .pa-bk-row,
+#mcd-root#mcd-root .pa-wbe-row {
+  content-visibility: visible;
+  contain-intrinsic-size: auto;
+}
+#mcd-root#mcd-root:is(.pa-has-bg, .pa-glass) .pa-bk-detail {
+  background: transparent;
+}
+
+/* 3. p4 世界书详情页「用在 [角色 | 全局]」瘦身贴合 */
+#mcd-root#mcd-root .pa-bk-scoperow {
+  gap: 8px;
+}
+#mcd-root#mcd-root .pa-bk-scoperow .pa-seg {
+  padding: 2px;
+  gap: 2px;
+  border-radius: 9px;
+}
+#mcd-root#mcd-root .pa-bk-scoperow .pa-seg button {
+  min-height: 26px !important;
+  height: 26px;
+  padding: 0 10px !important;
+  line-height: 26px;
+  border-radius: 7px;
+  font-size: 12px !important;
+}
+#mcd-root#mcd-root .pa-bk-scoperow .pa-seg .pa-seg-ink {
+  border-radius: 7px;
 }
 
 
