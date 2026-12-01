@@ -106,6 +106,7 @@ function mountSuture(page, app) {
                 <button class="pa-icon-btn pa-src-menu" data-st="srcmenu" aria-label="更多操作" title="更多操作">${ICON.more}</button>
             </div>
             <div class="pa-findrow pa-qrow pa-morph-q" data-qside="src" hidden><div class="pa-morph-box"><svg class="pa-morph-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-find pa-morph-in" type="search" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="搜索来源条目" aria-label="搜索来源条目"><button type="button" class="pa-morph-clr" data-qclr="src" aria-label="清空搜索" hidden>×</button></div><button type="button" class="pa-btn pa-btn-s pa-qx pa-morph-cancel" data-qx="src">取消</button></div>
+            <div class="pa-src-stat" data-st="srcstat" hidden><span class="pa-src-cnt" data-src-cnt></span><button type="button" class="pa-src-tkbtn" data-st="srctk" aria-pressed="false" hidden><i class="pa-tkdot" aria-hidden="true"></i><span data-src-tk></span></button></div>
             <div class="pa-scroll pa-src-list"></div>
         </div>
         <div class="pa-splitter" role="separator" tabindex="0" aria-label="拖动调整两栏大小" title="拖动调整大小"><span></span></div>
@@ -133,10 +134,19 @@ function mountSuture(page, app) {
         <button type="button" class="pa-btn pa-btn-s pa-sq" data-st="ngcancel" aria-label="取消新建">✕</button>
     </div>`;
   const srcPick = page.querySelector(".pa-src-pick");
+  const srcStat = page.querySelector('[data-st="srcstat"]');
+  const srcCnt = page.querySelector("[data-src-cnt]");
+  const srcTkBtn = page.querySelector('[data-st="srctk"]');
+  const srcTkText = page.querySelector("[data-src-tk]");
   const srcList = page.querySelector(".pa-src-list");
   const dstList = page.querySelector(".pa-dst-list");
   const bar = page.querySelector(".pa-sbar");
   const swbar = page.querySelector(".pa-swbar");
+  srcTkBtn?.addEventListener("click", () => {
+    settings().tkEach = !tkEach();
+    saveSettings();
+    renderSrc();
+  });
   function paintLayout() {
     const sw = layout() === "switch";
     sutureEl.classList.toggle("pa-sw", sw);
@@ -360,15 +370,101 @@ function mountSuture(page, app) {
     for (const x of keys.slice(0, Math.max(0, keys.length - 40))) delete store[x];
     saveSettings();
   }
+  // 2.15.7 来源栏条目数与 token 统计（预设 / 文件预设 / 世界书）
+  function paintSrcTkBtn(sum, title) {
+    if (!srcTkBtn || !srcTkText) return;
+    if (sum === null || !tkS.fn) {
+      srcTkBtn.hidden = true;
+      return;
+    }
+    srcTkBtn.hidden = false;
+    const busy = sum === void 0, stalled = busy && tkStalled();
+    const label = !busy ? `共 ${tkFmt(sum)} tk` : stalled ? "tk 数不出来" : "统计 tk 中";
+    let tip = title;
+    if (stalled) tip = "酒馆的分词器 10 秒没有回应，可换个模型或刷新页面后再看";
+    else if (busy) tip = tkPending() ? `正在数 token，还剩 ${tkPending()} 条` : "正在读取，稍后显示 token 数";
+    if (busy && !stalled) {
+      clearTimeout(tkS.watchT);
+      tkS.watchT = setTimeout(tkNotify, TK_STALL_MS + 200);
+    }
+    const on = tkEach();
+    if (srcTkText.textContent !== label) srcTkText.textContent = label;
+    srcTkBtn.setAttribute("aria-pressed", String(on));
+    srcTkBtn.setAttribute("aria-busy", String(busy));
+    srcTkBtn.classList.toggle("pa-tk-busy", busy && !stalled);
+    srcTkBtn.setAttribute("aria-label", `${label}，每条显示 token 数`);
+    srcTkBtn.title = `${tip}。点按${on ? "收起" : "显示"}每条的 token 数`;
+  }
+  function paintSrcTk() {
+    if (!srcStat) return;
+    const kind = srcList.dataset.kind;
+    if (kind === "draft" && srcList._draft) {
+      const d = srcList._draft;
+      const nonMarkers = d.order.filter((o) => !d.isMarker(o.identifier));
+      const enabledN = nonMarkers.filter((o) => d.isActive(o.identifier)).length;
+      srcStat.hidden = false;
+      srcCnt.textContent = `共 ${nonMarkers.length} 条 · 已开 ${enabledN} 条`;
+      if (tkSync()) {
+        paintSrcTkBtn(tkPresetTotal(d), "来源中生效条目的 token 合计，不含系统位置");
+        if (srcList.classList.contains("pa-tk-on")) {
+          d.withReadIndex(() => {
+            const en = new Map(d.order.map((x) => [x.identifier, x.enabled !== false]));
+            srcList.querySelectorAll(".pa-row[data-id] > .pa-tk").forEach((x) => {
+              const id = x.parentElement.dataset.id;
+              if (d.isMarker(id) || !String(d.prompt(id)?.content || "").trim()) return;
+              const t = tkFmt(tkOfEntry(d, id));
+              if (x.textContent !== t) x.textContent = t;
+            });
+            const heads = srcList.querySelectorAll(".pa-ghead > .pa-gtk");
+            const blocks = heads.length ? new Map(d.blocks().filter((k) => k.groupId).map((k) => [`${k.groupId}\u0001${k.ids.at(-1) || ""}`, k])) : null;
+            heads.forEach((x) => {
+              const head = x.parentElement, b = blocks.get(`${head.dataset.gid}\u0001${head.dataset.last}`);
+              if (!b) return;
+              const t = tkFmt(tkSumOf(d, b.ids, (i) => en.get(i)));
+              if (x.textContent !== t) x.textContent = t;
+            });
+          });
+        }
+      } else {
+        paintSrcTkBtn(null, "");
+      }
+      return;
+    }
+    if (kind === "world" && Array.isArray(srcList._items)) {
+      const items = srcList._items;
+      const enabledItems = items.filter((it) => it.enabled);
+      srcStat.hidden = false;
+      srcCnt.textContent = `共 ${items.length} 条 · 已开 ${enabledItems.length} 条`;
+      if (tkSync()) {
+        paintSrcTkBtn(tkSumTexts(enabledItems.map((it) => it.content)), "已开启条目的 token 合计");
+        if (srcList.classList.contains("pa-tk-on")) {
+          const byId = new Map(items.map((it) => [it.id, it]));
+          srcList.querySelectorAll(".pa-row[data-wid] > .pa-tk").forEach((x) => {
+            const it = byId.get(x.parentElement.dataset.wid);
+            if (!it || !String(it.content || "").trim()) return;
+            const t = tkFmt(tkGet(it.content));
+            if (x.textContent !== t) x.textContent = t;
+          });
+        }
+      } else {
+        paintSrcTkBtn(null, "");
+      }
+      return;
+    }
+    srcStat.hidden = true;
+  }
   // 世界书条目列表（酒馆里的世界书和世界书文件共用）。
   // 2.11.34 列表块按 --n 预估高度（content-visibility），世界书这里以前没写，重画时高度先按一行算，点选条目后列表跳回顶部
   function renderWorldRows(items, from) {
     srcList.dataset.kind = "world";
     srcList._items = items;
     srcList._from = from;
+    const tk = tkSync() && tkEach();
+    srcList.classList.toggle("pa-tk-on", tk);
     const wq = qOf("src").toLowerCase();
     const shown = wq ? items.filter((it) => String(it.name).toLowerCase().includes(wq) || String(it.content || "").toLowerCase().includes(wq)) : items;
-    srcList.innerHTML = qBar("src") + (wq ? `<div class="pa-qsum">匹配 <b>${shown.length}</b> 条（名称或正文）</div>` : "") + `<div class="pa-loose" style="--n:${shown.length}">${shown.map((it) => `<div class="pa-row${st.picked.has(it.id) ? " pa-sel" : ""}${it.enabled ? "" : " pa-off"}" data-wid="${esc(it.id)}" tabindex="0"><span class="pa-check"></span><span class="pa-name">${markText(it.name, wq)}</span><button class="pa-icon-btn pa-peek" data-act="peek" aria-label="查看或编辑" title="查看或编辑">${ICON.eye}</button></div>`).join("") || `<p class="pa-empty">${wq ? "没有匹配的条目" : "没有条目"}</p>`}</div>`;
+    srcList.innerHTML = qBar("src") + (wq ? `<div class="pa-qsum">匹配 <b>${shown.length}</b> 条（名称或正文）</div>` : "") + `<div class="pa-loose" style="--n:${shown.length}">${shown.map((it) => `<div class="pa-row${st.picked.has(it.id) ? " pa-sel" : ""}${it.enabled ? "" : " pa-off"}" data-wid="${esc(it.id)}" tabindex="0"><span class="pa-check"></span><span class="pa-name">${markText(it.name, wq)}</span>${tk ? `<small class="pa-tk">${String(it.content || "").trim() ? tkFmt(tkGet(it.content)) : ""}</small>` : ""}<button class="pa-icon-btn pa-peek" data-act="peek" aria-label="查看或编辑" title="查看或编辑">${ICON.eye}</button></div>`).join("") || `<p class="pa-empty">${wq ? "没有匹配的条目" : "没有条目"}</p>`}</div>`;
+    paintSrcTk();
   }
   // 2.11.34 重画同一个来源（点选条目、展开分组）时保住列表的滚动位置；换了来源从头显示
   let srcShown = "";
@@ -380,17 +476,22 @@ function mountSuture(page, app) {
     if (srcList.scrollTop !== top) srcList.scrollTop = top;
   }
   async function renderSrcBody() {
-    if (regexSource()) return renderRegexSrc();
+    if (regexSource()) {
+      if (srcStat) srcStat.hidden = true;
+      return renderRegexSrc();
+    }
     const keyOf = (id) => `${st.srcType}:${st.srcType === "preset" ? st.srcPreset : st.srcType === "file" ? st.fileDraft?.name : ""}:${id}`;
     if (st.srcType === "preset" || st.srcType === "file" && st.fileKind !== "world") {
       let d;
       try {
         d = st.srcType === "preset" ? st.srcPreset ? getDraft(st.srcPreset) : null : st.fileDraft;
       } catch (e) {
+        if (srcStat) srcStat.hidden = true;
         srcList.innerHTML = `<p class="pa-empty">${esc(e.message)}</p>`;
         return;
       }
       if (!d) {
+        if (srcStat) srcStat.hidden = true;
         srcList.innerHTML = `<p class="pa-empty">${st.srcType === "file" ? "请选择文件" : "没有预设"}</p>`;
         return;
       }
@@ -398,14 +499,18 @@ function mountSuture(page, app) {
       st.srcFoldKey = `src:${ck}`;
       st.srcCollapsed = collapsedFrom(d, openSetFor(st.srcFoldKey));
       const sel = new Set(d.order.map((o) => o.identifier).filter((id) => st.picked.has(keyOf(id))));
-      srcList.innerHTML = qBar("src") + renderList(d, { mode: "source", selected: sel, collapsed: st.srcCollapsed, query: qOf("src"), searchBody: st.srcBody });
+      const tk = tkSync() && tkEach();
+      srcList.classList.toggle("pa-tk-on", tk);
+      srcList.innerHTML = qBar("src") + renderList(d, { mode: "source", selected: sel, collapsed: st.srcCollapsed, query: qOf("src"), searchBody: st.srcBody, tk });
       srcList.dataset.kind = "draft";
       srcList._draft = d;
       srcList._keyOf = keyOf;
+      paintSrcTk();
     } else if (st.srcType === "file" && st.fileKind === "world") {
       renderWorldRows(st.fileWorld.items, `世界书文件 ${st.fileWorld.name}`);
     } else if (st.srcType === "world") {
       if (!st.srcWorld) {
+        if (srcStat) srcStat.hidden = true;
         srcList.innerHTML = '<p class="pa-empty">没有世界书</p>';
         return;
       }
@@ -413,6 +518,7 @@ function mountSuture(page, app) {
       const wname = st.srcWorld;
       let items = st.worldCache.get(wname);
       if (!items) {
+        if (srcStat) srcStat.hidden = true;
         srcList.innerHTML = '<p class="pa-empty">读取中…</p>';
         try {
           items = await readWorldbook(wname);
@@ -425,6 +531,7 @@ function mountSuture(page, app) {
       }
       renderWorldRows(items, `世界书 ${wname}`);
     } else {
+      if (srcStat) srcStat.hidden = true;
       srcList.dataset.kind = "paste";
       const pasted = [...st.picked.entries()].filter(([k]) => k.startsWith("paste:"));
       srcList.innerHTML = `<div class="pa-form pa-paste">
@@ -1555,11 +1662,37 @@ function mountSuture(page, app) {
     });
     bindSutureEnableTools(body, items);
     body.addEventListener("pa-enable-change", () => paintHookBar());
-    grpSel?.addEventListener("change", () => {
-      grpName.hidden = grpSel.value !== "new";
-      if (!grpName.hidden) softFocus(grpName);
+    const grpSeg = body.querySelector(".pa-grp-seg");
+    const applyGrp = (val) => {
+      if (!grpSel || !val) return;
+      grpSel.value = val;
+      grpSeg?.querySelectorAll("[data-grp-opt]").forEach((b) => {
+        const on = b.dataset.grpOpt === val;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-checked", String(on));
+      });
+      if (grpName) {
+        grpName.hidden = val !== "new";
+        if (!grpName.hidden) softFocus(grpName);
+      }
       paintSum();
+    };
+    grpSeg?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-grp-opt]");
+      if (!btn) return;
+      applyGrp(btn.dataset.grpOpt);
     });
+    grpSeg?.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      const btns = [...grpSeg.querySelectorAll("[data-grp-opt]")];
+      const idx = btns.findIndex((b) => b.classList.contains("on"));
+      if (idx < 0 || !btns.length) return;
+      e.preventDefault();
+      const next = btns[(idx + (e.key === "ArrowRight" ? 1 : btns.length - 1)) % btns.length];
+      applyGrp(next.dataset.grpOpt);
+      next.focus();
+    });
+    grpSel?.addEventListener("change", () => applyGrp(grpSel.value));
     grpName?.addEventListener("input", paintSum);
     body.querySelector("[data-g=from]").addEventListener("change", (e) => {
       settings().nameWithSource = e.target.checked;
@@ -1958,6 +2091,7 @@ function mountSuture(page, app) {
   const off = onDraftChange((name, kind) => {
     if (kind !== "status" && name === focusPreset() && draftViewVisible(page) && st.dstType === "preset") renderDst();
   });
+  const offTk = tkSubscribe(() => { if (draftViewVisible(page)) paintSrcTk(); });
   return {
     toggleLayout() {
       settings().sutureLayout = layout() === "switch" ? "split" : "switch";
@@ -1970,6 +2104,7 @@ function mountSuture(page, app) {
     dstName: () => st.dstType === "world" ? st.dstWorld : null,
     // 没手动选过布局时，屏宽跨过 760px 跟着换
     relayout: paintLayout,
+    tkRepaint: () => renderSrc(),
     // 关面板时清空搜索词，下次打开列表不再按旧词筛
     clearQuery() {
       for (const k of Object.keys(sutureQueryMem)) delete sutureQueryMem[k];
@@ -1983,7 +2118,10 @@ function mountSuture(page, app) {
       renderSrc();
       renderDst();
     },
-    destroy: off
+    destroy() {
+      off();
+      offTk();
+    }
   };
 }
 

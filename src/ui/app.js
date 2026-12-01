@@ -82,6 +82,30 @@ function syncViewport() {
     const off = r.getBoundingClientRect().top - vvOff;
     if (Math.abs(off) > 1) r.style.top = Math.round(vvOff - off) + "px";
   }
+  updateKbState(r, w, h);
+}
+function isEditableNode(el) {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el.isContentEditable) return true;
+  if (el.tagName === "TEXTAREA") return !el.readOnly && !el.disabled;
+  if (el.tagName !== "INPUT" || el.readOnly || el.disabled) return false;
+  const t = (el.type || "text").toLowerCase();
+  return !["checkbox", "radio", "button", "submit", "reset", "file", "range", "color", "hidden"].includes(t);
+}
+function updateKbState(r = rootEl2, w0, h0) {
+  if (!r) return;
+  const vv = window.visualViewport;
+  const w = w0 || Math.round(vv?.width || window.innerWidth || document.documentElement.clientWidth || 0);
+  const h = h0 || Math.round(vv?.height && vv.height > 120 ? vv.height : window.innerHeight || document.documentElement.clientHeight || 0);
+  const active = document.activeElement;
+  const focused = !r.hidden && !!active && r.contains(active) && isEditableNode(active);
+  if (r._paBaseW !== w) { r._paBaseW = w; r._paBaseVh = h; }
+  else if (!focused && h > (r._paBaseVh || 0)) r._paBaseVh = h;
+  const baseH = Math.max(window.innerHeight || 0, r._paBaseVh || 0);
+  const shrunk = baseH > 0 && h > 0 && baseH - h >= 100;
+  const coarse = !!window.matchMedia?.("(pointer: coarse)").matches;
+  const open = w <= 999 && focused && (shrunk || coarse);
+  r.classList.toggle("pa-kb-open", open);
 }
 function buildRoot() {
   document.getElementById("mcd-root")?.remove();
@@ -125,11 +149,19 @@ function buildRoot() {
       if (current === "suture" && !settings().sutureLayout) { pages.suture?.relayout?.(); paintSutureLayoutBtn(true); }
     });
   };
+  let kbOutT = 0;
+  const onFocusIn = () => { clearTimeout(kbOutT); updateKbState(rootEl2); };
+  const onFocusOut = () => { clearTimeout(kbOutT); kbOutT = setTimeout(() => updateKbState(rootEl2), 50); };
+  rootEl2.addEventListener("focusin", onFocusIn, true);
+  rootEl2.addEventListener("focusout", onFocusOut, true);
   window.addEventListener("resize", onVp, { passive: true });
   window.addEventListener("orientationchange", onVp, { passive: true });
   window.visualViewport?.addEventListener("resize", onVp, { passive: true });
   cleanups.push(() => {
     cancelAnimationFrame(vpRaf);
+    clearTimeout(kbOutT);
+    rootEl2?.removeEventListener("focusin", onFocusIn, true);
+    rootEl2?.removeEventListener("focusout", onFocusOut, true);
     window.removeEventListener("resize", onVp);
     window.removeEventListener("orientationchange", onVp);
     window.visualViewport?.removeEventListener("resize", onVp);

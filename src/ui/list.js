@@ -45,7 +45,7 @@ function renderIndexedList(draft, o) {
   const showSwitch = o.mode === "organize" && !place;
   const showHandle = showSwitch;
   // 2.12.6 每条的 token 数：小字在眼睛左边一列。2.12.8 分组头：开着几条（5/7）紧跟组名，token 合计在右边，和条目的数字同一列
-  const showTk = !!o.tk && showSwitch;
+  const showTk = !!o.tk && (showSwitch || o.mode === "source");
   const m = o.marker || null;
   const mark = `<div class="pa-insert-mark">${esc(o.markLabel || "插入位置")}</div>`;
   // 搜索：先看看得见的（条目名、标签、分组名）；只在正文里出现的另算，默认不列出，
@@ -137,7 +137,7 @@ function renderIndexedList(draft, o) {
     html += `<section class="pa-group${hasAt ? " pa-has-at" : ""}${afterHere ? " pa-after-at" : ""}${isCol ? " pa-collapsed" : ""}${b.empty ? " pa-gempty-box" : ""}${draft.groupOff(b.groupId) ? " pa-goff" : ""}${allSel && !b.empty ? " pa-gsel" : ""}" data-gid="${esc(b.groupId)}">
             <header class="pa-ghead" data-gid="${esc(b.groupId)}" data-first="${esc(first)}" data-last="${esc(last)}" tabindex="0">
                 ${caret ? `<button class="pa-icon-btn pa-caret${isCol ? "" : " open"}" data-act="collapse" aria-label="展开或折叠" aria-expanded="${!isCol}">${ICON.caret}</button>` : `<button class="pa-icon-btn pa-group-select" data-act="gselect" aria-label="选择整组" aria-pressed="${!!allSel && !b.empty}"><span class="pa-check"></span></button>`}
-                <span class="pa-gname"${place ? "" : ' data-act="collapse" role="button" tabindex="0"'}>${markText(g?.name || "分组", q)}${b.parts > 1 ? `<em class="pa-split">第 ${b.part}/${b.parts} 段</em>` : ""}</span>${hasAt && isCol ? '<span class="pa-at-chip">位置在组内</span>' : ""}<span class="pa-gsp"></span>${showTk ? `<small class="pa-tk pa-gtk">${tkFmt(tkSumOf(draft, b.ids, (i) => enabledMap.get(i)))}</small>` : ""}
+                <span class="pa-gname"${place ? "" : ' data-act="collapse" role="button" tabindex="0"'}>${markText(g?.name || "分组", q)}${b.parts > 1 ? `<em class="pa-split">第 ${b.part}/${b.parts} 段</em>` : ""}</span>${hasAt && isCol ? '<span class="pa-at-chip">位置在组内</span>' : ""}<span class="pa-gsp"></span>${showTk ? `<small class="pa-tk pa-gtk">${tkFmt(tkSumOf(draft, b.ids, (i) => enabledMap.get(i)))}</small>` : ""}${o.mode === "source" ? `<span class="pa-gcount" title="已开 ${onCount} 条，共 ${b.ids.length} 条">${onCount}/${b.ids.length}</span>` : ""}
                 ${showSwitch ? `${triHtml(triState, onCount, b.ids.length, g?.name || "分组")}
                 <button class="pa-icon-btn" data-act="gmenu" aria-label="分组操作">${ICON.more}</button>
                 <span class="pa-handle" data-act="gdrag" role="button" tabindex="0" aria-label="拖动分组">${ICON.grip}</span>` : ""}

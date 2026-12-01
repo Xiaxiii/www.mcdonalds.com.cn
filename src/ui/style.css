@@ -9337,6 +9337,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   grid-template-columns: repeat(40, minmax(0, 1fr));
   gap: 4px;
   width: 100%;
+  padding-top: 8px;
 }
 
 #mcd-root#mcd-root .mdl-bar {
@@ -9373,17 +9374,35 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 }
 
 #mcd-root#mcd-root button.mdl-bar {
+  position: relative;
   cursor: pointer;
 }
 
 #mcd-root#mcd-root button.mdl-bar.is-sel {
-  outline: 2px solid var(--mdl-ink);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--mdl-ink) !important;
+  transform: scaleY(1.06);
+  transform-origin: center bottom;
+  z-index: 2;
+}
+
+#mcd-root#mcd-root button.mdl-bar.is-sel::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -7px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--mdl-ink);
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 #mcd-root#mcd-root button.mdl-bar:focus-visible {
-  outline: 2px solid var(--mdl-accent);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 1.5px var(--mdl-accent) !important;
+  z-index: 2;
 }
 
 #mcd-root#mcd-root .mdl-strip-static .mdl-bar {
@@ -9398,6 +9417,13 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   gap: 4px;
   width: 100%;
   margin-top: 8px;
+}
+
+@media (max-width: 520px) {
+  #mcd-root#mcd-root .mdl-strip,
+  #mcd-root#mcd-root .mdl-lane {
+    gap: 2.5px;
+  }
 }
 
 #mcd-root#mcd-root .mdl-lane-cell {
@@ -10488,6 +10514,232 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     animation: none !important;
   }
 }
+
+/* =====================================================================
+   2.15.7 实机体验精修：缝合来源条目数与 token、键盘避让、弹窗字号、连接头部与方案间距
+   ===================================================================== */
+
+/* A. 缝合「从」栏：条目数与 token 统计栏 + 分组条数 */
+#mcd-root#mcd-root .pa-src-stat {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px calc(12px + env(safe-area-inset-right)) 6px calc(12px + env(safe-area-inset-left));
+  border-bottom: 1px solid var(--pa-line);
+  font-size: var(--pa-fs-s);
+  color: var(--pa-dim);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+#mcd-root#mcd-root .pa-src-stat[hidden] {
+  display: none !important;
+}
+#mcd-root#mcd-root .pa-src-cnt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#mcd-root#mcd-root .pa-src-tkbtn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--pa-card);
+  color: var(--pa-dim);
+  font-size: var(--pa-fs-s);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+}
+#mcd-root#mcd-root .pa-src-tkbtn[hidden] {
+  display: none !important;
+}
+#mcd-root#mcd-root .pa-src-tkbtn[aria-pressed="true"] {
+  color: var(--pa-em);
+}
+#mcd-root#mcd-root .pa-src-tkbtn[aria-pressed="true"] .pa-tkdot {
+  background: var(--pa-ok);
+  box-shadow: none;
+}
+#mcd-root#mcd-root .pa-src-tkbtn.pa-tk-busy .pa-tkdot {
+  animation: pa-breathe 1.2s ease-in-out infinite;
+}
+#mcd-root#mcd-root .pa-ghead > .pa-gcount {
+  flex: none;
+  font-size: var(--pa-fs-s);
+  color: var(--pa-dim);
+  font-variant-numeric: tabular-nums;
+  margin-right: 4px;
+  white-space: nowrap;
+}
+
+/* p1. 移动端软键盘弹出时：隐藏底部导航、贴底安放缝合动作条并防止列表溢到动作条后方 */
+#mcd-root#mcd-root .pa-suture,
+#mcd-root#mcd-root .pa-pane {
+  min-height: 0;
+  overflow: hidden;
+}
+@media (max-width: 999px) {
+  #mcd-root#mcd-root.pa-kb-open .pa-tabs {
+    display: none !important;
+  }
+  #mcd-root#mcd-root.pa-kb-open .pa-scroll,
+  #mcd-root#mcd-root.pa-kb-open [data-page="health"] > .pa-scroll.mdl-page,
+  #mcd-root#mcd-root.pa-kb-open [data-page="clean"] > .pa-scroll.mdl-page {
+    padding-bottom: 12px !important;
+  }
+  #mcd-root#mcd-root.pa-kb-open .pa-stitchbar {
+    margin: 0 8px 6px !important;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  #mcd-root#mcd-root.pa-kb-open .pa-pagefoot {
+    padding-bottom: 12px !important;
+  }
+}
+
+/* p2. 「修复变量问题」弹窗：居中轻卡片 + 正常字号层次 */
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair {
+  width: min(calc(100% - 28px), 460px);
+  max-width: 460px;
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair > .pa-sheet-head b {
+  font-size: 15px !important;
+  line-height: 1.35;
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair > .pa-sheet-body {
+  padding: 12px 14px 14px;
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair .pa-h {
+  margin: 12px 0 6px;
+  font-size: 13.5px !important;
+  font-weight: 700;
+  line-height: 1.4;
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair .pa-h:first-child {
+  margin-top: 0;
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair .pa-card {
+  padding: 9px 11px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair .pa-card b {
+  display: block;
+  font-size: 13.5px !important;
+  line-height: 1.4;
+  font-weight: 700;
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair .pa-card p {
+  margin: 4px 0 0;
+  font-size: 12.5px !important;
+  line-height: 1.5;
+  color: var(--pa-em);
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair .pa-notes {
+  font-size: 12.5px !important;
+  line-height: 1.5;
+}
+#mcd-root#mcd-root .pa-sheet.pa-sheet-repair .pa-hint {
+  margin: 8px 0 0;
+  font-size: 12px !important;
+  line-height: 1.5;
+}
+
+/* p3. 「连接 → 主 API」当前连接头部：状态点 + 站点名 + 操作按钮锁在首行，长测试结果独立换行展示 */
+#mcd-root#mcd-root .pa-live header {
+  flex-wrap: wrap;
+  row-gap: 4px;
+  column-gap: 8px;
+}
+#mcd-root#mcd-root .pa-live header .pa-dot {
+  order: -2;
+}
+#mcd-root#mcd-root .pa-live header .pa-live-name {
+  order: -1;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+#mcd-root#mcd-root .pa-live header .pa-chip-btn {
+  order: 0;
+}
+#mcd-root#mcd-root .pa-live header .pa-live-ic {
+  order: 1;
+  margin-left: auto;
+  flex: none;
+}
+#mcd-root#mcd-root .pa-live header .pa-live-resslot {
+  order: 10;
+  flex: 1 0 100%;
+  max-width: 100%;
+  margin-top: 2px;
+}
+#mcd-root#mcd-root .pa-live header .pa-live-resslot > .pa-live-res {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+/* p5. 「更多 → 方案」：恢复舒适留白与垂直呼吸节奏 */
+#mcd-root#mcd-root [data-page="schemes"] .pa-plan {
+  padding: 14px calc(14px + env(safe-area-inset-right)) 24px calc(14px + env(safe-area-inset-left));
+}
+@media (min-width: 1000px) {
+  #mcd-root#mcd-root [data-page="schemes"] .pa-plan {
+    padding-left: 20px;
+  }
+}
+#mcd-root#mcd-root .pa-nowcard {
+  padding: 15px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+}
+#mcd-root#mcd-root .pa-nowcard .pa-nowhead {
+  margin-bottom: 2px;
+}
+#mcd-root#mcd-root .pa-nowcard .pa-kv {
+  gap: 8px 14px;
+  margin-top: 12px;
+  align-items: baseline;
+  line-height: 1.5;
+}
+#mcd-root#mcd-root .pa-nowcard .pa-kv dt,
+#mcd-root#mcd-root .pa-nowcard .pa-kv dd {
+  line-height: 1.5;
+}
+#mcd-root#mcd-root .pa-scheme-bar {
+  gap: 8px 10px;
+  margin: 0 0 12px;
+}
+#mcd-root#mcd-root .pa-plan-schemes .pa-sgroup {
+  margin-bottom: 12px;
+}
+#mcd-root#mcd-root .pa-plan-schemes .pa-sghead {
+  min-height: 46px;
+  padding: 8px 14px;
+}
+#mcd-root#mcd-root .pa-plan-schemes .pa-srow {
+  padding: 13px 12px 13px 14px;
+  gap: 10px;
+}
+#mcd-root#mcd-root .pa-plan-opts {
+  margin-top: 16px;
+}
+#mcd-root#mcd-root .pa-plan-opts .pa-sghead {
+  min-height: 48px;
+  padding: 8px 14px;
+}
+
 
 
 

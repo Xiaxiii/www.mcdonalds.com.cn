@@ -78,3 +78,29 @@ test("mobile bottom nav and sheets disable backdrop-filter readbacks to eliminat
   const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
   assert.match(css, /#mcd-root#mcd-root\s+\.pa-tabs,[\s\S]*?#mcd-root#mcd-root\s+\.pa-sheet-mask,[\s\S]*?backdrop-filter:\s*none\s*!important;/);
 });
+
+test("suture source pane shows entry count and token stats, and preview group selector is wired", () => {
+  const listSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/list.js"), "utf8");
+  const sutureSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/suture.js"), "utf8");
+  assert.match(listSrc, /const showTk = !!o\.tk && \(showSwitch \|\| o\.mode === "source"\)/);
+  assert.ok(listSrc.includes("pa-gcount"), "Source group headers should show entry count");
+  assert.ok(sutureSrc.includes('data-st="srcstat"'), "Suture source pane must render stats strip");
+  assert.ok(sutureSrc.includes('data-st="srctk"'), "Suture source pane must render token toggle pill");
+  assert.match(sutureSrc, /grpSeg\?\.addEventListener\("click"/, "Suture preview group selector must handle click");
+  assert.match(sutureSrc, /btn\.dataset\.grpOpt/, "Suture preview group selector must read data-grp-opt");
+});
+
+test("mobile keyboard, repair sheet, live header, jank bar, and schemes spacing regressions are guarded", () => {
+  const appSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/app.js"), "utf8");
+  const cotSrc = fs.readFileSync(path.join(process.cwd(), "src/ui/cotview.js"), "utf8");
+  const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
+  assert.ok(appSrc.includes("pa-kb-open"), "app.js must toggle pa-kb-open when mobile keyboard opens");
+  assert.match(css, /#mcd-root#mcd-root\.pa-kb-open\s+\.pa-tabs\s*\{[^}]*display:\s*none\s*!important;/s);
+  assert.match(cotSrc, /title:\s*"修复变量问题"[^}]*cls:\s*"pa-sheet-repair"/);
+  assert.doesNotMatch(cotSrc, /title:\s*"修复变量问题"[^}]*wide:\s*true/);
+  assert.match(css, /#mcd-root#mcd-root\s+\.pa-live\s+header\s+\.pa-live-resslot\s*\{[^}]*order:\s*10;[^}]*flex:\s*1\s+0\s+100%;/s);
+  assert.doesNotMatch(css, /button\.mdl-bar\.is-sel\s*\{[^}]*outline-offset:\s*2px/s);
+  assert.match(css, /button\.mdl-bar\.is-sel\s*\{[^}]*box-shadow:\s*0\s+0\s+0\s+1\.5px\s+var\(--mdl-ink\)/s);
+  assert.match(css, /#mcd-root#mcd-root\s+\.pa-nowcard\s*\{[^}]*padding:\s*15px\s+16px;/s);
+});
+
