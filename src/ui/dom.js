@@ -596,10 +596,20 @@ function sheet(opt) {
       grab?.addEventListener("pointerdown", onHandleDown);
       head?.addEventListener("pointerdown", onHandleDown);
       // 2.24.4 内容区直接二次上滑：在半屏状态向上滑动内容，自动丝滑拉升至全屏
+      // 2.15.10 只在内容已经滚到底（或本来就不用滚）时才算二次上滑：内容还能往下滚时上滑、滚滚轮是在看下面的内容，不展开
+      const canScrollOn = (t) => {
+        for (let n = t instanceof Element ? t : t?.parentElement; n; n = n.parentElement) {
+          if (n.scrollHeight > n.clientHeight + 2 && (n === body || /auto|scroll/.test(getComputedStyle(n).overflowY)) && n.scrollTop + n.clientHeight < n.scrollHeight - 2) return true;
+          if (n === body) return false;
+        }
+        return false;
+      };
       let bodySwipe = null;
       body.addEventListener("pointerdown", (e) => {
+        bodySwipe = null;
         if (!isExpandable() || sh.classList.contains("pa-sheet-expanded")) return;
         if ((rootEl?.clientWidth || window.innerWidth || 800) >= 760) return;
+        if (e.target.closest?.("input, textarea, select") || canScrollOn(e.target)) return;
         bodySwipe = { id: e.pointerId, x: e.clientX, y: e.clientY };
       }, { passive: true });
       body.addEventListener("pointermove", (e) => {
@@ -613,10 +623,14 @@ function sheet(opt) {
       const clrSwipe = () => { bodySwipe = null; };
       body.addEventListener("pointerup", clrSwipe, { passive: true });
       body.addEventListener("pointercancel", clrSwipe, { passive: true });
+      // 滚到底以后停一下再往下滚才展开，免得一口气滚到底时惯性把弹窗拉成全屏
+      let wheelAt = 0;
       body.addEventListener("wheel", (e) => {
-        if (e.deltaY > 18 && isExpandable() && !sh.classList.contains("pa-sheet-expanded") && (rootEl?.clientWidth || window.innerWidth || 800) < 760) {
-          setExpanded(true);
-        }
+        if (!isExpandable() || sh.classList.contains("pa-sheet-expanded") || (rootEl?.clientWidth || window.innerWidth || 800) >= 760) return;
+        const now = performance.now();
+        const idle = now - wheelAt > 300;
+        wheelAt = now;
+        if (e.deltaY > 18 && idle && !canScrollOn(e.target)) setExpanded(true);
       }, { passive: true });
       const grow = (late) => {
         const bd = sh?.querySelector(".pa-sheet-body");
@@ -760,7 +774,7 @@ function placeRare(wrap, box, anchor) {
   // 模型框有底色或描边时，底板一开始就是框的样子；透明的框（RareUI 原版）则底板淡入
   const solid = !/rgba\(0, 0, 0, 0\)|transparent/.test(pill.bg) || parseFloat(acs.borderTopWidth) > 0;
   const full = `inset(0px 0px 0px 0px round ${PR}px)`;
-  // 2.15.2 光学中上居中布局：最高不遮挡页头/子页签（minTop），视觉重心落在内容区中上部，避免贴在中下段造成视线疲劳
+  // 面板上沿最高到页头、子页签下面（minTop），下沿不压底部导航（maxBottom）
   const mainEl = rootEl?.querySelector(".pa-main");
   const mainTop = mainEl ? Math.round(mainEl.getBoundingClientRect().top - host.top) : edge;
   const minTop = Math.max(edge, mainTop + 6);
@@ -786,18 +800,28 @@ function placeRare(wrap, box, anchor) {
     const r = row.getBoundingClientRect(), lr = list?.getBoundingClientRect();
     return r.height > 0 && (!lr || r.top >= lr.top - 1 && r.bottom <= lr.bottom + 1);
   };
+  if (cur && list && list.scrollHeight > list.clientHeight) {
+    const lr = list.getBoundingClientRect(), cr = cur.getBoundingClientRect();
+    list.scrollTop = Math.max(0, list.scrollTop + cr.top - lr.top - Math.round((list.clientHeight - cr.height) / 3));
+  }
   let h = box.offsetHeight;
   const left = Math.round(Math.min(Math.max(a.left - host.left, edge), host.width - edge - w));
-  // 视觉重心偏中上：在可用内容区高度里约 18%–24% 起始，同时不超过 maxBottom - h，也不越过 minTop
-  const opticalTop = Math.round(minTop + Math.max(0, (availSpan - Math.min(h, capH)) * 0.22));
-  const top = Math.max(minTop, Math.min(opticalTop, maxBottom - Math.min(h, capH)));
+  // 2.15.10 面板贴着模型框张开：当前模型那一行压在模型框上（没有当前模型时，面板上沿对齐模型框上沿），
+  // 放不下时整体上下挪，仍不越过页头和底部导航。原先固定摆在内容区中上部，模型框在弹窗下半截时面板离它很远，
+  // 盖住上面的选项，而模型框本身在面板打开时是隐藏的，看上去就是一个空框
+  const b0 = box.getBoundingClientRect();
+  const rowMid = cur && shown(cur) ? cur.getBoundingClientRect().top - b0.top + cur.offsetHeight / 2 : null;
+  const aMid = a.top - host.top + a.height / 2;
+  const want = rowMid != null ? aMid - rowMid : a.top - host.top;
+  const top = Math.round(Math.max(minTop, Math.min(want, maxBottom - Math.min(h, capH))));
   const availH = Math.max(220, Math.min(maxBottom - top, capH));
   box.style.left = left + "px";
   box.style.top = top + "px";
   box.style.maxHeight = availH + "px";
-  if (cur && list && list.scrollHeight > list.clientHeight) {
-    const lr = list.getBoundingClientRect(), cr = cur.getBoundingClientRect();
-    list.scrollTop = Math.max(0, list.scrollTop + cr.top - lr.top - Math.round((list.clientHeight - cr.height) / 3));
+  // 被页头或底部挡住、当前行没落在模型框上：列表还能滚就滚一点补上
+  if (rowMid != null && list && list.scrollHeight > list.clientHeight) {
+    const miss = Math.round(cur.getBoundingClientRect().top + cur.offsetHeight / 2 - host.top - aMid);
+    if (Math.abs(miss) > 2) list.scrollTop += miss;
   }
   h = box.offsetHeight;
   // 底板：阴影和描边在它身上，不被面板的 clip-path 裁掉
@@ -1782,12 +1806,39 @@ function initDelMorph(root) {
     }
   });
   // 2.20.0 全局拦截原生 <select class="pa-select">，改为毛玻璃等宽下拉菜单，彻底告别系统灰方框
-  let selOpenLock = false;
+  // 2.15.10 手指抬起、且没有滑动才打开。原先一按下就打开：从框上开始滑动页面也会弹出菜单；
+  // 安卓上抬手后的那次点击会落到刚铺上的遮罩上，被当成点了菜单外面，菜单一闪就关
+  let selOpenLock = false, selTap = null, selEatUntil = 0;
   root.addEventListener("pointerdown", (ev) => {
     const sel = ev.target.closest?.("select.pa-select");
-    if (!sel || sel.disabled || sel.multiple || selOpenLock) return;
+    if (!sel || sel.disabled || sel.multiple || selOpenLock || ev.button > 0) return;
+    // 不弹系统自带的下拉
     ev.preventDefault();
     ev.stopPropagation();
+    selTap = { sel, id: ev.pointerId, x: ev.clientX, y: ev.clientY };
+  }, true);
+  window.addEventListener("pointermove", (ev) => {
+    if (selTap && ev.pointerId === selTap.id && Math.hypot(ev.clientX - selTap.x, ev.clientY - selTap.y) > 10) selTap = null;
+  }, true);
+  window.addEventListener("pointercancel", (ev) => { if (selTap && ev.pointerId === selTap.id) selTap = null; }, true);
+  window.addEventListener("pointerup", (ev) => {
+    const t = selTap;
+    if (!t || ev.pointerId !== t.id) return;
+    selTap = null;
+    if (!t.sel.isConnected || t.sel.disabled || selOpenLock) return;
+    selEatUntil = Date.now() + 700;
+    openSelect(t.sel);
+  }, true);
+  // 打开后紧跟着的那次点击（落在遮罩或选择框上）不算点了菜单外面
+  document.addEventListener("click", (ev) => {
+    if (!selEatUntil || Date.now() > selEatUntil) return;
+    const t = ev.target;
+    if (!(t instanceof Element) || !(t.matches(".pa-sheet-mask") || t.closest("select.pa-select"))) return;
+    selEatUntil = 0;
+    ev.preventDefault();
+    ev.stopPropagation();
+  }, true);
+  const openSelect = (sel) => {
     selOpenLock = true;
     const opts = [...sel.options].filter((o) => !o.hidden).map((o) => ({
       label: o.textContent.trim(),
@@ -1817,7 +1868,7 @@ function initDelMorph(root) {
         });
       }
     }).finally(() => { selOpenLock = false; });
-  }, true);
+  };
   const confirmOf = (btn) => {
     // 2.15.0 下拉框（预设选择）里的垃圾桶：选中状态在下拉框自己的删除栏里
     if (btn.matches('[data-np="delmany"]')) return btn.closest(".pa-npick")?.querySelector('[data-np="confirm"]') || null;
