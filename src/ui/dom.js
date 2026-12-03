@@ -1143,6 +1143,46 @@ function scrollHint(box, host = box?.parentElement) {
   box.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => paint()); }, { passive: true });
   return (hold = 900) => requestAnimationFrame(() => paint(hold));
 }
+// 2.15.9 正文框随内容增高，整个窗口一起滚，框里不单独滚。打开时量一次不够：网络字体（中文字体按字分片下载）晚到，
+// 或框变宽变窄（转屏、出现滚动条、展开全屏）后字会重新折行，框比内容矮，末尾几行被裁掉又滚不到。这些时候都重量一次
+function autoGrow(ta, minH = () => 0) {
+  if (!ta) return () => {};
+  const fit = () => {
+    if (!ta.isConnected) return;
+    const box = ta.closest(".pa-sheet-body, .pa-editpane-body");
+    const top = box?.scrollTop;
+    // 量的时候先不撑满剩余高度、不出滚动条（滚动条占宽会多折一行），量完再放开
+    ta.style.flexGrow = "0";
+    ta.style.setProperty("overflow-y", "hidden", "important");
+    ta.style.height = "0px";
+    const edge = ta.offsetHeight - ta.clientHeight;
+    ta.style.height = Math.max(minH(), ta.scrollHeight + edge) + "px";
+    ta.style.removeProperty("overflow-y");
+    ta.style.flexGrow = "";
+    if (box && top != null) box.scrollTop = top;
+  };
+  const later = () => requestAnimationFrame(fit);
+  const fonts = document.fonts;
+  const onFonts = () => { if (ta.isConnected) later(); else fonts?.removeEventListener?.("loadingdone", onFonts); };
+  ta.addEventListener("input", fit);
+  requestAnimationFrame(() => requestAnimationFrame(() => { fit(); fonts?.ready?.then(later).catch?.(() => {}); }));
+  setTimeout(fit, 350);
+  fonts?.addEventListener?.("loadingdone", onFonts);
+  if (typeof ResizeObserver === "function") {
+    let lastW = -1;
+    const ro = new ResizeObserver((es) => {
+      if (!ta.isConnected) {
+        ro.disconnect();
+        fonts?.removeEventListener?.("loadingdone", onFonts);
+        return;
+      }
+      const w = Math.round(es[0].contentRect.width);
+      if (w && w !== lastW) { lastW = w; later(); }
+    });
+    ro.observe(ta);
+  }
+  return fit;
+}
 function debounce(fn, ms) {
   let t;
   return (...a) => {

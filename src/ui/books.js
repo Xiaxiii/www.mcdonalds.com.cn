@@ -87,20 +87,8 @@ function wbEntryForm(e, hint = "", searchQuery = "") {
     body.querySelector('[data-eh="jump"]')?.addEventListener("click", () => jumpTo(curIdx));
     snipEl?.addEventListener("click", () => jumpTo(curIdx));
   }
-  const fit = () => {
-    if (!ta.isConnected) return;
-    const box = ta.closest(".pa-sheet-body, .pa-editpane-body");
-    const top = box?.scrollTop;
-    // 2.12.16 量内容高度时先不撑满（样式里正文框会撑满剩下的高度），量完再放开
-    ta.style.flexGrow = "0";
-    ta.style.height = "auto";
-    ta.style.height = ta.scrollHeight + 2 + "px";
-    ta.style.flexGrow = "";
-    if (box && top != null) box.scrollTop = top;
-  };
-  ta.addEventListener("input", fit);
-  requestAnimationFrame(() => requestAnimationFrame(fit));
-  setTimeout(fit, 350);
+  // 2.15.9 字体晚到、框宽变了也重量（见 autoGrow）：以前只在打开时量，网络字体到了以后正文末尾被裁掉、滚不到
+  const fit = autoGrow(ta);
   body.querySelector("[data-w=constant]").addEventListener("change", (ev) => {
     body.querySelector("[data-show=keys]").hidden = ev.target.value === "1";
     body.querySelector(".pa-wb-trig").classList.toggle("pa-kw-none", ev.target.value === "1");

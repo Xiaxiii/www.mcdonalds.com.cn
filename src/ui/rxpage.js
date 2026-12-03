@@ -57,17 +57,8 @@ function regexEditForm(rule) {
       <label class="pa-inline-check"><input type="checkbox" data-x="edit" ${rule.runOnEdit ? "checked" : ""}><span>编辑消息时也运行</span></label>
     </div>`);
   const q = (k) => body.querySelector(`[data-x=${k}]`);
-  const grow = (ta) => {
-    const box = ta.closest(".pa-sheet-body, .pa-editpane-body");
-    const top = box?.scrollTop;
-    ta.style.height = "auto";
-    ta.style.height = ta.scrollHeight + 2 + "px";
-    if (box && top != null) box.scrollTop = top;
-  };
-  body.querySelectorAll(".pa-rx-ta").forEach((ta) => {
-    ta.addEventListener("input", () => grow(ta));
-    requestAnimationFrame(() => requestAnimationFrame(() => grow(ta)));
-  });
+  // 2.15.9 框宽变了、字体晚到也重量（见 autoGrow），长正则不再被裁掉末尾几行
+  body.querySelectorAll(".pa-rx-ta").forEach((ta) => autoGrow(ta));
   const paintScope = () => { q("scope").textContent = rxScopeNote(q("md").checked, q("pr").checked); };
   q("md").addEventListener("change", paintScope);
   q("pr").addEventListener("change", paintScope);

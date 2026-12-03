@@ -34,7 +34,7 @@ function entryForm(p, { marker = false, promptOnly = false, hint = "", searchQue
             <label class="pa-field" data-show="depth" ${depthPos ? "" : "hidden"}><span>同深度时的顺序</span><input class="pa-input" type="number" data-f="order" value="${esc(p.injection_order ?? 100)}"></label>
           </div>`}
           <div class="pa-edit-bar"><p class="pa-hint">写法：${esc(info)}</p><button type="button" class="pa-icon-btn pa-expand" data-f="expand" aria-label="展开正文" title="展开正文">${ICON.expand}</button></div>
-          <textarea class="pa-input pa-text pa-edit-text" data-f="content" spellcheck="false">${esc(p.content || "")}</textarea>`}
+          <textarea class="pa-input pa-text pa-edit-text" data-f="content" spellcheck="false" aria-label="正文">${esc(p.content || "")}</textarea>`}
       </div>`);
   // 2.8.5 正文框随内容增高，整个窗口一起滚动，不在框里单独滚
   const ta = body.querySelector(".pa-edit-text");
@@ -90,27 +90,8 @@ function entryForm(p, { marker = false, promptOnly = false, hint = "", searchQue
     body.querySelector('[data-eh="jump"]')?.addEventListener("click", () => jumpTo(curIdx));
     snipEl?.addEventListener("click", () => jumpTo(curIdx));
   }
-  if (ta) {
-    const fit = () => {
-      if (!ta.isConnected) return;
-      const box = ta.closest(".pa-sheet-body, .pa-editpane-body");
-      const top = box?.scrollTop;
-      // 2.25.0 始终按完整正文高度展开，让整个编辑框（名称/角色/位置/正文）一起顺滑上滑阅读
-      ta.style.flexGrow = "0";
-      ta.style.height = "0px";
-      const minH = ta.closest(".pa-sheet-expanded") ? 340 : 220;
-      ta.style.height = Math.max(minH, ta.scrollHeight + 4) + "px";
-      ta.style.flexGrow = "";
-      if (box && top != null) box.scrollTop = top;
-    };
-    ta.addEventListener("input", fit);
-    requestAnimationFrame(() => requestAnimationFrame(fit));
-    // 2.9.1 字体载入、弹窗升起的动画结束后再量一次：量早了高度偏小，末尾几行露不出来
-    setTimeout(fit, 350);
-    try { document.fonts?.ready?.then(fit); } catch {}
-    let lastW = 0;
-    new ResizeObserver((es) => { const w = Math.round(es[0].contentRect.width); if (w !== lastW) { lastW = w; requestAnimationFrame(fit); } }).observe(body);
-  }
+  // 始终按完整正文高度展开，让整个编辑框（名称/角色/位置/正文）一起上滑阅读；字体晚到、框宽变了都重量（见 autoGrow）
+  autoGrow(ta, () => ta.closest(".pa-sheet-expanded") ? 340 : 220);
   // 展开：正文占满弹窗（或编辑栏），其他设置先收起；再点一次恢复。触屏上不顺手聚焦，免得一展开就弹键盘
   body.querySelector("[data-f=expand]")?.addEventListener("click", (e) => {
     const sh = body.closest(".pa-sheet, .pa-editpane");

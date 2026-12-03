@@ -2928,7 +2928,7 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 #mcd-root .pa-sheet-wbentry .pa-wbset { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 #mcd-root .pa-sheet-wbentry .pa-sheet-actions .pa-btn-danger-soft { margin-right: auto; }
 /* 2.12.4 编辑正则：查找、替换、修剪用等宽字，随内容增高；作用于、改哪里两组勾选横排 */
-#mcd-root .pa-rx-form .pa-rx-ta { resize: none; overflow: hidden; min-height: 38px; font-family: var(--pa-mono); font-size: var(--pa-fs-m); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+#mcd-root .pa-rx-form .pa-rx-ta { resize: none; overflow-x: hidden; overflow-y: auto; min-height: 38px; font-family: var(--pa-mono); font-size: var(--pa-fs-m); line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 #mcd-root .pa-rx-form > .pa-rx-help, #mcd-root .pa-rx-form > .pa-field-err { margin: -6px 2px 0; line-height: 1.5; }
 #mcd-root .pa-rx-set { margin: 0; padding: 0; border: 0; min-width: 0; display: grid; gap: 6px; }
 #mcd-root .pa-rx-set > legend { padding: 0; margin-bottom: 4px; color: var(--pa-dim); font-size: var(--pa-fs-s); }
@@ -5070,13 +5070,18 @@ html.mcd-open #toast-container > .toast { animation: pa-toast-in 360ms cubic-bez
   gap: 8px;
   align-items: end;
 }
+/* 2.15.9 改用 flex：插入位置不是「按深度」时深度、角色两格隐藏，网格的空列仍占两道间距，下拉框右边比上面的框短一截 */
 #mcd-root .pa-wb-row-pos {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  display: flex;
   gap: 8px;
-  align-items: end;
+  align-items: flex-end;
+}
+#mcd-root .pa-wb-row-pos > :first-child {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 #mcd-root .pa-wb-row-pos > [data-show="depth"] {
+  flex: 0 0 72px;
   width: 72px;
 }
 #mcd-root .pa-wb-row-pos > [data-show="depth"][hidden] {
@@ -8254,10 +8259,11 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     min-height: 100%;
     gap: 10px;
   }
+  /* 2.15.9 高度由 autoGrow 按内容撑开，平时没有可滚的；万一量矮了，框里还能滚到末尾，不会裁掉 */
   #mcd-root#mcd-root .pa-sheet.pa-sheet-edit .pa-edit-text {
     flex: 0 0 auto !important;
     min-height: 220px;
-    overflow-y: hidden !important;
+    overflow-y: auto !important;
     resize: none;
   }
   #mcd-root#mcd-root .pa-sheet.pa-sheet-full-m > .pa-sheet-actions {
@@ -10246,7 +10252,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root#mcd-root .pa-sheet.pa-sheet-edit .pa-edit-text {
   flex: 0 0 auto !important;
   min-height: 220px;
-  overflow-y: hidden !important;
+  overflow-y: auto !important;
   resize: none;
 }
 #mcd-root#mcd-root .pa-main,
@@ -10886,10 +10892,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   border-radius: 7px;
 }
 
-
-
-
-
-
-
-
+/* 2.15.9 「展开正文」：正文框撑满弹窗剩下的高度。2.15.6 改成随内容增高后，展开只收起了其他设置，框还是原来那么高、下面一大片空白 */
+#mcd-root#mcd-root .pa-sheet.pa-sheet-edit.pa-sheet-max > .pa-sheet-body > .pa-form { min-height: 100%; }
+#mcd-root#mcd-root .pa-sheet.pa-sheet-edit.pa-sheet-max .pa-edit-text { flex: 1 0 auto !important; }
