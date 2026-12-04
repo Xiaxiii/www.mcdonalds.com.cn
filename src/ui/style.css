@@ -10900,3 +10900,19 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 /* 2.15.9 「展开正文」：正文框撑满弹窗剩下的高度。2.15.6 改成随内容增高后，展开只收起了其他设置，框还是原来那么高、下面一大片空白 */
 #mcd-root#mcd-root .pa-sheet.pa-sheet-edit.pa-sheet-max > .pa-sheet-body > .pa-form { min-height: 100%; }
 #mcd-root#mcd-root .pa-sheet.pa-sheet-edit.pa-sheet-max .pa-edit-text { flex: 1 0 auto !important; }
+
+
+/* 2.15.13 编辑方案顶部「和现在不一样」：只列不同的几项，右上角一个按钮覆盖 */
+#mcd-root .pa-scheme-edit .pa-sync { display: grid; gap: 2px; margin: 0 0 4px; padding: 10px 12px 8px; border: 1px solid var(--pa-line); border-radius: 12px; background: var(--pa-card-2, var(--pa-card)); }
+#mcd-root .pa-scheme-edit .pa-sync-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; margin-bottom: 2px; }
+#mcd-root .pa-scheme-edit .pa-sync-head b { font-size: var(--pa-fs-m); font-weight: 600; }
+#mcd-root .pa-scheme-edit .pa-sync-go { flex: none; }
+#mcd-root .pa-scheme-edit .pa-sync-row { display: grid; grid-template-columns: 20px 4.5em minmax(0, 1fr); align-items: center; gap: 0 8px; min-height: 36px; margin: 0; font-size: var(--pa-fs-s); cursor: pointer; }
+#mcd-root .pa-scheme-edit .pa-sync-fixed { cursor: default; }
+#mcd-root .pa-scheme-edit .pa-sync-fixed .pa-sync-k { grid-column: 2; }
+#mcd-root .pa-scheme-edit .pa-sync-row input { margin: 0; }
+#mcd-root .pa-scheme-edit .pa-sync-k { color: var(--pa-text); }
+#mcd-root .pa-scheme-edit .pa-sync-v { min-width: 0; color: var(--pa-dim); overflow-wrap: anywhere; }
+#mcd-root .pa-scheme-edit .pa-sync-from { display: block; text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--pa-dim) 60%, transparent); }
+#mcd-root .pa-scheme-edit .pa-sync-to { display: block; color: var(--pa-text); }
+#mcd-root .pa-scheme-edit .pa-sync-row:has(.pa-sync-from) { padding: 4px 0; }

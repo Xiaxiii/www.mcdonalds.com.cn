@@ -469,7 +469,25 @@ function mountSchemes(page, { after } = {}) {
     const chat = hasChat();
     const ckNow = chat ? currentCharKey() : null;
     const bindNow = chat && chatMeta()[META_KEY] === s.id ? "chat" : ckNow && settings().schemeCharBind?.[ckNow] === s.id ? "char" : "none";
-    const body = el(`<div class="pa-form pa-scheme-edit">
+    // 2.15.13 顶部「和现在不一样」：只列出方案和酒馆现在不同的几项，点「用现在的覆盖」一次更新并保存（以前藏在表单最底下的勾选框）。
+    // 条目开关总是跟着更新；人设、API 只在方案记了、又和现在不同时列出，默认勾上，可去掉（没记的在下面的下拉框里选）
+    const now = d ? schemeStates(d, s) : null;
+    // 和行上的「开关一致」同一个算法：只比方案记了的条目和分组
+    const flips = now ? Object.entries(s.states || {}).filter(([k, on]) => k in now.states && now.states[k] !== on).length
+      + Object.entries(s.groupStates || {}).filter(([k, on]) => k in now.groupStates && now.groupStates[k] !== on).length : 0;
+    const nowPersona = currentPersona();
+    const nowPersonaName = nowPersona ? listPersonas().find((p) => p.avatar === nowPersona)?.name || nowPersona : "";
+    const nowConn = liveConn();
+    const personaDiff = !!s.persona && !!nowPersona && nowPersona !== s.persona;
+    const apiDiff = !!cur && !!nowConn && connLabel(nowConn) !== connLabel(cur);
+    const syncRow = (key, label, from, to, on) => `<label class="pa-sync-row"><input type="checkbox" data-sync="${key}"${on ? " checked" : ""}><span class="pa-sync-k">${label}</span><span class="pa-sync-v"><span class="pa-sync-from">${esc(from)}</span><span class="pa-sync-to">→ ${esc(to)}</span></span></label>`;
+    const syncHtml = d && (flips || personaDiff || apiDiff) ? `<section class="pa-sync" aria-label="和现在不一样">
+        <div class="pa-sync-head"><b>和现在不一样</b><button type="button" class="pa-btn pa-btn-s pa-sync-go" data-f="sync">用现在的覆盖</button></div>
+        ${flips ? `<div class="pa-sync-row pa-sync-fixed"><span class="pa-sync-k">条目开关</span><span class="pa-sync-v">${flips} 处不同</span></div>` : ""}
+        ${personaDiff ? syncRow("persona", "人设", s.personaName || s.persona, nowPersonaName, true) : ""}
+        ${apiDiff ? syncRow("api", "API", connLabel(cur), connLabel(nowConn), true) : ""}
+      </section>` : "";
+    const body = el(`<div class="pa-form pa-scheme-edit">${syncHtml}
         <label class="pa-field"><span>名称</span><input class="pa-input" data-f="name" value="${esc(s.name)}" autocomplete="off"></label>
         <label class="pa-field"><span>归属角色</span><select class="pa-select" data-f="char"><option value="">未分角色</option>${chars.map((x) => `<option value="${esc(x.avatar)}"${x.avatar === ck0 ? " selected" : ""}>${esc(x.name)}</option>`).join("")}${ck0 && !chars.some((x) => x.avatar === ck0) ? `<option value="${esc(ck0)}" selected>${esc(charNameOf(ck0))}</option>` : ""}</select></label>
         <div class="pa-pp-slot"></div><div class="pa-cp-slot"></div>
@@ -479,12 +497,22 @@ function mountSchemes(page, { after } = {}) {
           <div class="pa-groups-pick">${gs.map((g) => `<label class="pa-inline-check"><input type="checkbox" data-g="${esc(g.id)}" ${s.scope !== "all" && s.scope.includes(g.id) ? "checked" : ""}> ${esc(g.name)}</label>`).join("")}</div>
           <label class="pa-inline-check"><input type="radio" name="pa-scope3" value="all" ${s.scope === "all" ? "checked" : ""}> 全部条目</label>
         </fieldset>
-        <label class="pa-inline-check"><input type="checkbox" data-f="refresh"> 用「${esc(s.preset)}」现在的条目开关刷新方案</label>
         ${d ? "" : `<p class="pa-warn">读不到预设「${esc(s.preset)}」，范围和开关不能改。</p>`}
       </div>`);
     body.querySelector(".pa-pp-slot").replaceWith(pp.el);
     body.querySelector(".pa-cp-slot").replaceWith(cp.el);
-    if (!d) body.querySelectorAll(".pa-scope-set input, [data-f=refresh]").forEach((x) => { x.disabled = true; });
+    if (!d) body.querySelectorAll(".pa-scope-set input").forEach((x) => { x.disabled = true; });
+    // 什么都不会变（条目开关一样、人设和 API 都没勾）时按钮不能点
+    const syncBtn = body.querySelector("[data-f=sync]");
+    const syncPaint = () => { if (syncBtn) syncBtn.disabled = !flips && !body.querySelector("[data-sync]:checked"); };
+    body.addEventListener("change", (e) => { if (e.target.matches("[data-sync]")) syncPaint(); });
+    syncPaint();
+    // 「用现在的覆盖」走「保存」同一条路：表单里别的改动一起存下，校验也照常
+    syncBtn?.addEventListener("click", () => {
+      syncBtn.dataset.go = "1";
+      syncBtn.closest(".pa-sheet")?.querySelector(".pa-sheet-actions .pa-btn-primary")?.click();
+      setTimeout(() => { delete syncBtn.dataset.go; }, 0);
+    });
     const readScope = (w) => w.querySelector("input[name=pa-scope3]:checked")?.value === "all" ? "all" : [...w.querySelectorAll("[data-g]:checked")].map((x) => x.dataset.g);
     const r = await sheet({
       title: "编辑方案", body, noFocus: true, guardDirty: true,
@@ -501,7 +529,7 @@ function mountSchemes(page, { after } = {}) {
           char: w.querySelector("[data-f=char]").value,
           bind: w.querySelector("[data-f=bind]")?.value || null,
           scope: readScope(w),
-          refresh: w.querySelector("[data-f=refresh]").checked,
+          sync: w.querySelector("[data-f=sync]")?.dataset.go ? { persona: !!w.querySelector("[data-sync=persona]")?.checked, api: !!w.querySelector("[data-sync=api]")?.checked } : null,
           conn: cp.read(),
           ...pp.read()
         }) }
@@ -521,15 +549,17 @@ function mountSchemes(page, { after } = {}) {
     s.siteId = r.conn?.siteId || null;
     if (d) {
       const scopeChanged = JSON.stringify(r.scope) !== JSON.stringify(s.scope);
-      if (scopeChanged || r.refresh) {
+      if (scopeChanged || r.sync) {
         s.scope = r.scope;
         Object.assign(s, schemeStates(d, s));
         s.at = Date.now();
       }
     }
+    if (r.sync?.persona && nowPersona) { s.persona = nowPersona; s.personaName = nowPersonaName; }
+    if (r.sync?.api && nowConn) { s.conn = nowConn; s.siteId = nowConn.siteId || null; }
     if (r.bind && r.bind !== bindNow) await setBind(s, r.bind);
     saveSettings();
-    toast("方案已保存", "success");
+    toast(r.sync ? `已用现在的状态覆盖「${s.name}」` : "方案已保存", "success");
     render();
   }
   async function removeSchemes(ids) {
