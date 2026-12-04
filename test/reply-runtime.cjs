@@ -131,4 +131,22 @@ test('reminds the model to start with the parsed thinking tag (2.11.9)', () => {
   f.context.powerUserSettings.reasoning.suffix = '</think>';
   f.generate(); assert.equal(f.prompt(), '', '前后缀不是一对标签时不判断');
 });
+test('required tags are saved per character card (2.15.12)', () => {
+  const f = fixture();
+  const cfg = () => f.replyGuardConfig('A', f.context).requiredTags;
+  f.state.replyGuard.A = { bodyTag: 'content', requiredTags: ['old_status'] };
+  assert.deepEqual(cfg(), ['old_status'], '没打开角色卡：用预设里的');
+  Object.assign(f.context, { characters: [{ avatar: 'shen.png' }, { avatar: 'lin.png' }], characterId: '0' });
+  assert.deepEqual(cfg(), ['old_status'], '卡没存过：沿用预设里的');
+  f.state.replyCardTags = { 'shen.png': ['lxs_status'] };
+  assert.deepEqual(cfg(), ['lxs_status'], '卡存过：用卡自己的');
+  f.context.characterId = '1';
+  assert.deepEqual(cfg(), ['old_status'], '换到没存过的卡：沿用预设里的');
+  f.state.replyCardTags['lin.png'] = [];
+  assert.deepEqual(cfg(), [], '卡存了空的：不检查必需标签');
+  Object.assign(f.context, { groupId: 'g1', groups: [{ id: 'g1', members: ['shen.png', 'lin.png', 'yu.png'] }] });
+  assert.deepEqual(cfg(), ['lxs_status', 'old_status'], '群聊没存过：合并成员卡的，没存过的成员沿用预设里的');
+  f.state.replyCardTags['group:g1'] = ['g_status'];
+  assert.deepEqual(cfg(), ['g_status'], '群聊存过：用群聊自己的');
+});
 console.log(`${passed} reply-format runtime tests passed`);

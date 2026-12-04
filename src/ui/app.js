@@ -1275,7 +1275,7 @@ function bindEvents() {
   on(et2.CHAT_CHANGED, () => {
     onChatChanged();
     // 2.12.0 换了聊天（可能换了角色）：世界书、正则页跟着正在聊天的角色
-    if (rootEl2 && !rootEl2.hidden && (current === "books" || current === "rx")) pages[current]?.onChat?.();
+    if (rootEl2 && !rootEl2.hidden && (current === "books" || current === "rx" || current === "reply")) pages[current]?.onChat?.();
   });
   on(et2.WORLDINFO_SETTINGS_UPDATED, () => { if (rootEl2 && !rootEl2.hidden && current === "books") pages.books?.onWorldSettings?.(); });
   bindCharBooks(on, et2);

@@ -23,6 +23,8 @@ function nativeReasoningNote(message) {
 // 正文格式检查表单：只在「回复」页显示
 function replyForm(name, { onSaved } = {}) {
   const saved = replyGuardConfig(name);
+  // 必需标签存到打开表单时正在聊的角色卡（群聊）上；没打开聊天时存到预设
+  const cardKey = replyCardKey();
   const stTag = stReasoningTag();
   const thinkingDefault = saved.thinkingTag ?? (stTag && !/^think(ing)?$/i.test(stTag.tag) ? stTag.tag : "");
   const fresh = !saved.bodyTag;
@@ -55,11 +57,11 @@ function replyForm(name, { onSaved } = {}) {
     <div data-r="lastremind"></div>
   </section>
   <section class="pa-rcol pa-rcol-rules">
-    <div class="pa-rt-head"><h3 class="pa-h">匹配标签</h3><small class="pa-dim" data-r="stamp">按预设自动保存</small></div>
+    <div class="pa-rt-head"><h3 class="pa-h">匹配标签</h3><small class="pa-dim" data-r="stamp">${cardKey ? "按预设自动保存，必需标签按角色卡" : "按预设自动保存"}</small></div>
     <div class="pa-card pa-rtable pa-rtags">
     <div class="pa-rt-row pa-rt-in"><span class="pa-rt-lbl"><label for="pa-r-body"><b>正文标签</b></label>${fresh && guess?.bodyTag ? whyBtn("body") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-body" data-r="body" value="${esc(bodyDefault)}" placeholder="content" maxlength="40" aria-describedby="pa-err-body"><small class="pa-field-err" id="pa-err-body" data-err="body" hidden></small>${fresh && guess ? guess.bodyTag ? whyNote("body", `已按预设填入 &lt;${esc(guess.bodyTag)}&gt;（条目中出现 ${guess.count} 处），有误可改。`) : '<p class="pa-warn pa-rt-inline-note">预设开启的条目中没有正文标签。预设不要求标签包裹正文时，不要开启提醒。</p>' : ""}</div>
     <div class="pa-rt-row pa-rt-in"><span class="pa-rt-lbl"><label for="pa-r-thinking"><b>自定义思考标签</b></label>${!saved.thinkingTag && thinkingDefault ? whyBtn("thinking") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-thinking" data-r="thinking" value="${esc(thinkingDefault)}" placeholder="think、thinking" maxlength="40" aria-describedby="pa-err-thinking"><small class="pa-field-err" id="pa-err-thinking" data-err="thinking" hidden></small>${!saved.thinkingTag && thinkingDefault ? whyNote("thinking", `已按酒馆推理前缀填入 &lt;${esc(thinkingDefault)}&gt;。`) : ""}</div>
-    <div class="pa-rt-row pa-rt-in pa-rtag-req"><span class="pa-rt-lbl"><label for="pa-r-required"><b>必需标签</b></label>${guess?.suggest.length ? whyBtn("required") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-required" data-r="required" value="${esc((saved.requiredTags || []).join("、"))}" placeholder="可选，卡里的原标签名" aria-describedby="pa-err-required"><small class="pa-field-err" id="pa-err-required" data-err="required" hidden></small><small class="pa-hint" data-r="unused" hidden></small>${guess?.suggest.length ? whyNote("required", `显示正则依赖 ${guess.suggest.map((t) => `&lt;${esc(t)}&gt;`).join("、")} 美化。如需检查是否掉落，可填入这里。`) : ""}</div>
+    <div class="pa-rt-row pa-rt-in pa-rtag-req"><span class="pa-rt-lbl"><label for="pa-r-required"><b>必需标签</b></label>${guess?.suggest.length ? whyBtn("required") : ""}</span><input class="pa-input pa-rt-v" id="pa-r-required" data-r="required" value="${esc((saved.requiredTags || []).join("、"))}" placeholder="${cardKey?.startsWith("group:") ? "可选，群聊用到的原标签名" : cardKey ? "可选，这张卡的原标签名" : "可选，卡里的原标签名"}" aria-describedby="pa-err-required"><small class="pa-field-err" id="pa-err-required" data-err="required" hidden></small><small class="pa-hint" data-r="unused" hidden></small>${guess?.suggest.length ? whyNote("required", `显示正则依赖 ${guess.suggest.map((t) => `&lt;${esc(t)}&gt;`).join("、")} 美化。如需检查是否掉落，可填入这里。`) : ""}</div>
     </div>
     <div class="pa-rt-head"><h3 class="pa-h">发现格式问题时</h3></div>
     <div class="pa-card pa-rtable pa-rautoset">
@@ -83,7 +85,7 @@ function replyForm(name, { onSaved } = {}) {
       <li>代码块和注释中的标签示例不计。可见回复没有正文标签时，在本地查看思考区的标签位置，不展示、不发送。</li>
       <li>一键修正只改名、补齐或移动标签，正文前露出的思考原样移进思考区，不增删文字。提醒不保证模型遵守。</li>
       <li>酒馆只解析开头就是推理前缀（如 &lt;think&gt;）的回复。前缀前面多一句话，整段思考就留在正文里；修正把这句话和前缀标签里的内容一起移进思考区，提醒要求回复以前缀开头。酒馆未开自动解析或思考区已有内容时不检查。</li>
-      <li>必需标签只对用到它的对话生效：当前预设开着的条目、角色卡或当前对话生效的世界书里写着这个标签时，才检查、提醒、修正。几张卡的状态栏标签可以一起填，每张卡只按自己的标签检查。</li>
+      <li>必需标签按角色卡保存，换卡后显示和检查的都是那张卡的；卡还没填过时沿用这个预设以前填的。群聊记在群聊上，没填过时合并各成员卡的。必需标签只对用到它的对话生效：当前预设开着的条目、角色卡或当前对话生效的世界书里写着这个标签时，才检查、提醒、修正。</li>
       <li>必需标签整个没出现、回复里却多了预设和角色卡都没用到的块（如把 &lt;status&gt; 写成 &lt;状态&gt;）时，当作写错了名字：提醒只写正确的标签名，不写出错误的名字；只多一个这样的块时，修正会把它改名；自动修正只在块里的子标签和预设里写的对得上时才改。</li>
       <li>必需标签外面多套了一层预设、角色卡、世界书和正则都没用到的标签（如 &lt;状态&gt;&lt;status&gt;…&lt;/status&gt;&lt;/状态&gt;），且外层里没有别的文字时，提醒直接输出必需标签，修正去掉外层标签。</li>
       <li>正文被吞进思考区时，紧挨着的状态栏、小剧场等完整标签块一起搬出来；正文前的块照前几条回复判断。</li>
@@ -209,7 +211,7 @@ function replyForm(name, { onSaved } = {}) {
     if (!["body", "required", "thinking", "enabled", "autofix", "semantic", "outside", "bysample"].includes(key)) return;
     let value;
     try { value = read(); } catch (err) { if (err.field) fieldError(err.field, err.message); return; }
-    saveReplyConfig(name, value);
+    saveReplyConfig(name, value, cardKey);
     onSaved?.();
     stamp.textContent = "已保存";
     clearTimeout(stampTimer);
@@ -426,8 +428,16 @@ function replyForm(name, { onSaved } = {}) {
   const initialRaw = raw();
   return { body, read, showError, refreshTarget: () => { paintTarget(); paintLast(); }, dirty: () => raw() !== initialRaw, abort: () => reviewCancel?.abort() };
 }
-function saveReplyConfig(name, value) {
+function saveReplyConfig(name, value, cardKey = null) {
   const prev = settings().replyGuard?.[name] || {};
+  if (cardKey) {
+    // 2.15.12 必需标签记到角色卡上；预设里原来填的留着，给还没填过的卡沿用。这张卡没存过、也没改必需标签时不替它存一份
+    const store = settings().replyCardTags || {};
+    const shown = replyGuardConfig(name).requiredTags || [];
+    const next = value.requiredTags || [];
+    if (Object.hasOwn(store, cardKey) || next.join("\n") !== shown.join("\n")) settings().replyCardTags = { ...store, [cardKey]: next };
+    value = { ...value, requiredTags: prev.requiredTags || [] };
+  }
   settings().replyGuard = { ...settings().replyGuard, [name]: value };
   saveSettings();
   clearReplyGuard();
@@ -443,7 +453,8 @@ function mountReply(page, { go } = {}) {
   const box = page.querySelector(".pa-replybox");
   const picker = presetPicker(page.querySelector(".pa-picker-slot"), (n) => setFocusPreset(n), { use: true });
   let form = null, shown = null, savedSig = "", envSig = "";
-  const sigOf = (name) => JSON.stringify(replyGuardConfig(name) || {});
+  // 换了角色卡（必需标签跟着卡）也要重建表单
+  const sigOf = (name) => JSON.stringify([replyCardKey(), replyGuardConfig(name) || {}]);
   // 表单默认值依赖的外部状态：酒馆推理前缀/后缀、预设条目（草稿修订号）
   const envOf = (name) => {
     const r = ctx().powerUserSettings?.reasoning || {};
@@ -505,5 +516,5 @@ function mountReply(page, { go } = {}) {
     render(entering);
     const an = box.querySelector('[data-r="auxname"]');
     if (an) an.textContent = auxLabel(auxTarget("review"));
-  }, destroy: () => { off(); form?.abort(); } };
+  }, onChat: () => render(), destroy: () => { off(); form?.abort(); } };
 }

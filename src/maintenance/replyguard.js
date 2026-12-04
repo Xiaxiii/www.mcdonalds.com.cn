@@ -1,8 +1,27 @@
 // 只检查当前回复原文；格式提醒通过酒馆的临时提示接口加入，不改聊天或预设正文。
 var REPLY_GUARD_KEY = "mcdonalds:reply-format";
-function replyGuardConfig(name = currentPresetName()) {
+function replyGuardConfig(name = currentPresetName(), c = ctx()) {
   const saved = settings().replyGuard;
-  return saved && Object.hasOwn(saved, name) ? saved[name] : {};
+  const base = saved && Object.hasOwn(saved, name) ? saved[name] : {};
+  const card = replyCardTags(c, base.requiredTags || []);
+  return card ? { ...base, requiredTags: card } : base;
+}
+// 2.15.12 必需标签按角色卡保存：settings().replyCardTags 的键是角色卡头像文件名，群聊是「group:群聊 id」。
+// 这张卡没存过时沿用预设里的必需标签；群聊没存过时合并各成员卡存的（没存过的成员沿用预设里的）
+function replyCardKey(c = ctx()) {
+  if (c?.groupId) return "group:" + c.groupId;
+  return c?.characters?.[Number(c.characterId)]?.avatar || null;
+}
+function replyCardTags(c = ctx(), legacy = []) {
+  const store = settings().replyCardTags || {};
+  const key = replyCardKey(c);
+  if (!key) return null;
+  if (Object.hasOwn(store, key)) return [...store[key]];
+  if (!c.groupId) return null;
+  const members = c.groups?.find((g) => g.id === c.groupId)?.members || [];
+  if (!members.some((m) => Object.hasOwn(store, m))) return null;
+  const all = members.flatMap((m) => Object.hasOwn(store, m) ? store[m] : legacy);
+  return all.filter((t, i) => all.findIndex((x) => x.toLowerCase() === t.toLowerCase()) === i);
 }
 // 酒馆「推理内容格式化」的前缀，如 <ECoT>：预设用它包思考，检查时当作思考标签
 function stReasoningTag(c = ctx()) {
