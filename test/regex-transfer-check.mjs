@@ -158,6 +158,11 @@ try {
     assert.ok((await d.locator('[data-rx-group-preview]').innerText()).includes(sourceName));
     assert.match(await d.getByText('分组保存在目标预设中', { exact: false }).textContent(), /柏宝箱.*原生.*平铺/);
     assert.match(await d.locator('[data-rx-activation]').innerText(), /尚未允许.*酒馆「正则」面板/);
+    // 2.15.13 弹窗里的卡片不做实时模糊：几十张卡各自模糊时手机显存不够，弹窗画不全
+    equal(await d.evaluate(sheet => [sheet, ...sheet.querySelectorAll('*')].filter(node => {
+      const cs = getComputedStyle(node);
+      return (cs.backdropFilter || cs.webkitBackdropFilter || 'none') !== 'none';
+    }).map(node => node.className)), [], '缝合正则弹窗里没有 backdrop-filter');
     if (width === 390) {
       await page.evaluate(name => {
         const settings = window.SillyTavern.getContext().extensionSettings;
