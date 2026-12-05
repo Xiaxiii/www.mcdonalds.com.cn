@@ -3,6 +3,7 @@
 // 正则：导到全局（重复的跳过），或导进当前预设（打开缝合正则窗口）。用法：在仓库根目录 bash test/run-browser.sh
 import { chromium } from "playwright";
 import assert from "node:assert";
+import { forwardPanelToasts } from "./choose.mjs";
 const S = new URL("./shots/", import.meta.url).pathname;
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
@@ -17,6 +18,7 @@ await page.route("**/api/presets/save", async (r) => {
 });
 await page.goto("http://127.0.0.1:8765/test/site/index.html");
 await page.waitForFunction(() => window.__mcdonalds?.open, null, { timeout: 15000 });
+await forwardPanelToasts(page);
 // 提示记下来（测试页没有 toastr）
 await page.evaluate(() => { window.__toasts = []; window.toastr = Object.fromEntries(["success", "info", "warning", "error"].map((k) => [k, (m) => { window.__toasts.push(`${k}:${m}`); return { on() {} }; }])); });
 // 和酒馆一样：预设名称表是同一个对象，存新预设时往里加名字（测试页默认每次按名字数组重新生成）

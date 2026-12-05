@@ -2,6 +2,7 @@
 import { chromium } from "playwright";
 import assert from "node:assert";
 import { fileURLToPath } from "node:url";
+import { holdPress } from "./choose.mjs";
 const S = fileURLToPath(new URL("./shots/", import.meta.url));
 const exe = process.env.PW_CHROME || undefined;
 const browser = await chromium.launch({ executablePath: exe });
@@ -302,10 +303,11 @@ assert.strictEqual(await page.evaluate(() => window.__mock.live.extensions.regex
 // 删除全局正则
 await page.click('.pa-rx-row[data-kind="global"] .pa-name');
 await page.waitForSelector(".pa-sheet-rxedit");
+// 2.15.1 起删除是长按按钮，按满直接删，不弹确认框；轻点不删
 await page.click(".pa-sheet-rxedit .pa-btn-danger-soft");
-await page.waitForSelector(".pa-sheet-center");
-await page.click(".pa-sheet-center .pa-btn-danger");
-await page.waitForTimeout(300);
+await page.waitForTimeout(200);
+assert.strictEqual(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.regex.length), 1, "轻点删除不删");
+await holdPress(page, page.locator(".pa-sheet-rxedit .pa-btn-danger-soft"));
 assert.strictEqual(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.regex.length), 0, "删除全局正则");
 // 关面板时重新载入一次聊天（显示美化的正则改过）
 await page.click('[data-g="close"]');

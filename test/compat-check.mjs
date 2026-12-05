@@ -88,7 +88,8 @@ const quick = (page) => page.$eval("#mcd-settings .pa-set-quick", (x) => x.textC
   await page.screenshot({ path: S + "k-1-compat.png", fullPage: true });
   // 体检导出的报告里带上这次检查结果
   await page.evaluate(() => window.__mcdonalds.open("more", "health"));
-  await page.waitForSelector(".pa-health-body .pa-kv", { state: "attached" });
+  // 2.15.1 体检页改版：「启动时加载的数据」显示出大小，说明检查完成、可以导出
+  await page.waitForFunction(() => /\d/.test(document.querySelector('[data-page=health] [data-mh="val-data"]')?.textContent || ""));
   const rd = page.waitForEvent("download");
   await page.click('[data-h="export"]');
   const rep = JSON.parse(await (await import("node:fs")).promises.readFile(await (await rd).path(), "utf8"));

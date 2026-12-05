@@ -1,7 +1,7 @@
 // 1.8.0 新功能的端到端检查：新建、复制、编辑角色和位置，已选清单，设置框改名，站点模型，缝进世界书后撤销。
 // 用法同 clean-check.mjs
 import { chromium } from "playwright";
-import { choose, chooseSrcType, chooseDstType, expandAll, organizeTool } from "./choose.mjs";
+import { choose, chooseSrcType, chooseDstType, expandAll, organizeTool, holdPress } from "./choose.mjs";
 import assert from "node:assert";
 const exe = process.env.PW_CHROME || undefined;
 const browser = await chromium.launch({ executablePath: exe });
@@ -86,8 +86,10 @@ await page.click('[data-st="go"]'); await page.waitForTimeout(500);
 await page.click(".pa-sheet-actions .pa-btn-primary"); await page.waitForTimeout(800);
 assert.equal(await wbCount(), n0 + 1);
 assert.ok(await page.isVisible('[data-st="wbundo"]'));
+// 2.15.1 起「撤销」是长按按钮，按满直接撤销，不弹确认框；轻点不撤销
 await page.click('[data-st="wbundo"]'); await page.waitForTimeout(200);
-await page.click(".pa-sheet .pa-btn-danger"); await page.waitForTimeout(800);
+assert.equal(await wbCount(), n0 + 1, "轻点撤销不撤销");
+await holdPress(page, page.locator('[data-st="wbundo"]')); await page.waitForTimeout(400);
 assert.equal(await wbCount(), n0, "撤销后条目数恢复");
 ok("缝进世界书后撤销");
 

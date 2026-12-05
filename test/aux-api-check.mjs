@@ -3,7 +3,7 @@
 // 主 API 的反向代理不带过去；使用中的密钥临时换成渠道的，收到回复后换回；换着时酒馆开始生成，先换回来。
 // 用法：在仓库根目录 bash test/run-browser.sh（需要 test/site/zsx.json 和 8765 端口的静态服务）
 import { chromium } from "playwright";
-import { choose } from "./choose.mjs";
+import { choose, holdPress } from "./choose.mjs";
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 const errs = []; page.on("pageerror", (e) => errs.push(e.message));
@@ -229,17 +229,14 @@ await page.waitForTimeout(300);
 await page.evaluate(() => window.__mcdonalds.open("aux"));
 await page.waitForTimeout(300);
 await chRow(sf.id).locator('[data-a="edit"]').click();
-await page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "删除" }).click();
-await page.waitForTimeout(300);
-// 2.12.16 确认框叠在渠道编辑窗上面：先点「取消」，编辑窗还在
+// 2.15.1 起删除改为长按按钮，按满直接删，不弹确认框；轻点不删，渠道编辑窗还在
 const lastSheet = () => page.locator(".pa-sheet-mask:not(.pa-out)").last();
-await lastSheet().locator(".pa-sheet-actions .pa-btn", { hasText: "取消" }).click();
+const delBtn = () => lastSheet().locator(".pa-sheet-actions .pa-btn", { hasText: "删除" });
+await delBtn().click();
 await page.waitForTimeout(300);
-check(await page.locator(".pa-sheet-mask:not(.pa-out)").count() === 1 && (await lastSheet().locator(".pa-sheet-head").innerText()).includes("编辑"), "删除确认框点取消：渠道编辑窗还在");
-await lastSheet().locator(".pa-sheet-actions .pa-btn", { hasText: "删除" }).click();
+check(await page.locator(".pa-sheet-mask:not(.pa-out)").count() === 1 && (await lastSheet().locator(".pa-sheet-head").innerText()).includes("编辑") && (await aux()).channels.length === 2, "轻点删除不删：渠道编辑窗还在");
+await holdPress(page, delBtn());
 await page.waitForTimeout(300);
-await lastSheet().locator(".pa-sheet-actions .pa-btn", { hasText: "删除" }).click();
-await page.waitForTimeout(500);
 const del = await aux();
 check(del.channels.length === 1 && !del.use.review && !(await page.evaluate((id) => window.__secrets().some((x) => x.id === id), sf.secretId)), "删除渠道：用途改回跟随主 API，密钥从密钥库删掉");
 // 2.11.23 的设置（aux[用途] = { siteId, model }）换成渠道

@@ -32,6 +32,9 @@ try {
   await page.locator('.pa-plan-sites .pa-site-mhead .pa-srow-main').click();
   const keyNames = () => page.locator('.pa-sheet .pa-key-name').evaluateAll((xs) => xs.map((x) => x.value).join(''));
   await page.locator('.pa-sheet .pa-keyrow').first().waitFor();
+  // 弹窗进场时整窗在移动：等动画播完再量把手位置，否则手指落在别的地方
+  const settled = (p) => p.locator('.pa-sheet').evaluate((s) => Promise.all([s, s.parentElement].flatMap((n) => n.getAnimations()).map((a) => a.finished)));
+  await settled(page);
   // 2.14.0 弹窗居中、变矮：先把要拖的那行滚到弹窗中间，免得被底栏盖住或贴着边缘自动滚动
   await page.locator('.pa-sheet .pa-key-grip').nth(2).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   const top = (await page.locator('.pa-sheet .pa-keyrow').first().boundingBox()).y;
@@ -69,6 +72,7 @@ try {
   });
   await mp.locator('.pa-plan-sites .pa-site-mhead .pa-srow-main').click();
   await mp.locator('.pa-sheet .pa-keyrow').first().waitFor();
+  await settled(mp);
   await mp.locator('.pa-sheet .pa-key-grip').nth(2).evaluate((e) => e.scrollIntoView({ block: 'center' }));
   const g = await mp.locator('.pa-sheet .pa-key-grip').nth(2).boundingBox();
   const r0 = await mp.locator('.pa-sheet .pa-keyrow').first().boundingBox();

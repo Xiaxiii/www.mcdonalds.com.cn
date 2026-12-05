@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import fixture from './fixtures/ungrouped-sections.cjs';
-import { choose } from './choose.mjs';
+import { choose, forwardPanelToasts } from './choose.mjs';
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const errors = [];
 const title = '未分组识别合成测试';
@@ -11,6 +11,7 @@ async function start(mobile, preset = fixture()) {
   page.on('pageerror', e => errors.push(e.message));
   await page.goto('http://127.0.0.1:8765/test/site/index.html');
   await page.waitForFunction(() => window.__mcdonalds?.open);
+  await forwardPanelToasts(page);
   await page.evaluate(({ title, preset }) => {
     const m = window.__mock; m.names.push(title); m.presets.push(preset);
     m.live.preset_settings_openai = title; Object.assign(m.live, structuredClone(preset));

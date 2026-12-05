@@ -187,7 +187,9 @@ const firstToggle = ".pa-list .pa-loose .pa-row .pa-switch, .pa-list .pa-group .
   await page.fill(".pa-sheet [data-f=url]", "https://try.example/v1");
   await page.fill(".pa-sheet [data-f=key]", "sk-try-123456789");
   await page.click(".pa-sheet [data-f=fetch]"); await page.waitForTimeout(600);
-  await page.keyboard.press("Escape"); await page.waitForTimeout(250); // 关掉模型选择
+  // 2.15.6 起拉取模型后不自动弹出选择框，点模型框打开
+  await page.click(".pa-sheet [data-f=modelbtn]"); await page.locator(".pa-mpick").waitFor();
+  await page.keyboard.press("Escape"); await page.waitForTimeout(450); // 关掉模型选择；2.15.0 收回模型框的动画 360ms
   assert.equal(await page.$$eval(".pa-sheet-mask", (x) => x.length), 1, "Esc 只关了模型选择，站点编辑还在");
   await page.click(".pa-sheet-actions >> text=取消"); await page.waitForTimeout(400);
   assert.equal(await state(), "old*,id1", "取消后刚存的密钥被删掉，仍用原来的");

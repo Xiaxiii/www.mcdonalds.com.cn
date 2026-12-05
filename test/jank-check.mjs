@@ -1,4 +1,5 @@
 // 2.7.8 运行中的卡顿记录：别的代码卡住页面时记为卡顿且不算在本扩展头上；本扩展处理计时；体检页显示结论
+// 2.15.1 体检页改版：卡顿按时间画成 40 根柱，选中一根看这一段的结论；本扩展各项处理在「麦当劳自身耗时」里
 // 用法：在仓库根目录起静态服务（python3 -m http.server 8765）；node test/jank-check.mjs
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
@@ -17,31 +18,29 @@ await page.evaluate(async () => { const c = window.SillyTavern.getContext(); awa
 await page.evaluate(() => window.__mcdonalds.open("organize"));
 await page.evaluate(() => window.__mcdonalds.open("conn"));
 await page.evaluate(() => window.__mcdonalds.open("health"));
-await page.waitForSelector("[data-page=health] .pa-jank");
-const line = await page.locator("[data-page=health] .pa-jank-line").innerText();
-assert.match(line, /^卡顿 \d+ 次 · 最长 .+ · 麦当劳参与 \d+ 次$/, line);
-assert.equal(await page.locator("[data-page=health] .pa-jank-line").evaluate((x) => getComputedStyle(x).whiteSpace), "nowrap");
-assert.equal(await page.locator("[data-page=health] .pa-jank details", { hasText: "卡顿时在运行的脚本" }).evaluate((x) => x.open).catch(() => false), false, "卡顿时在运行的脚本默认折叠");
-await page.click("[data-page=health] .pa-jank-top .pa-tip");
-await page.locator("[data-page=health] .pa-jank details", { hasText: "卡顿时在运行的脚本" }).locator("summary").click().catch(() => {});
+const hp = page.locator("[data-page=health]");
+await hp.locator(".mdl-bar.is-sel").waitFor({ state: "attached" });
+// 默认选中最卡的那一段：Fake-Heavy 的 300 毫秒
+const main = await hp.locator('[data-mh="detail-main"]').innerText();
+assert.match(main, /卡顿 \d+ 次，最长 \d+/, main);
+assert.ok(Number(/最长 (\d+)/.exec(main)[1]) >= 250, main);
+assert.ok(await hp.locator(".mdl-bar.is-sel").evaluate((b) => /\bis-l[1-3]\b/.test(b.className)), "选中的柱按卡顿程度上色");
+assert.match(await hp.locator(".mdl-bar.is-sel").getAttribute("aria-label"), /卡顿 \d+ 次/, "柱子的读屏标签写明卡顿次数");
+const headline = await hp.locator('[data-mh="headline"]').innerText();
+assert.doesNotMatch(headline, /未检测到卡顿/, headline);
+console.log("✓ 别的代码造成的卡顿被记录，画在卡顿记录图里：" + main + "；" + headline);
+// 本扩展各项处理耗时
+await hp.locator('[data-mh="det-own"] > summary').click();
 await page.waitForTimeout(400); // 2.14.0 <details> 展开有动效
-const text = await page.locator("[data-page=health] .pa-jank").innerText();
-const loaf = await page.evaluate(() => PerformanceObserver.supportedEntryTypes.includes("long-animation-frame"));
-if (loaf) {
-  assert.match(text, /卡顿帧里耗时最多的是扩展「Fake-Heavy」（共 \d+ 毫秒）。/, text);
-  assert.match(text, /可停用它对比/, text);
-  assert.match(text, /卡顿时在运行的脚本\n扩展「Fake-Heavy」/, text);
-  console.log("✓ 卡顿归到具体扩展：扩展「Fake-Heavy」");
-} else assert.match(text, /都没有在处理，原因在酒馆本身或其他扩展/, text);
-await page.locator("[data-page=health] .pa-jank summary", { hasText: "各项处理耗时" }).click();
-await page.waitForTimeout(400);
-const own = await page.locator("[data-page=health] .pa-jank details", { hasText: "各项处理耗时" }).locator(".pa-kvl").innerText();
+const own = await hp.locator('[data-mh="body-own"]').innerText();
 assert.match(own, /事件：切换聊天/);
 assert.match(own, /显示页面：预设/);
-console.log("✓ 别的代码造成的卡顿被记录，不算在本扩展头上；本扩展各项处理有计时");
-await page.click("[data-page=health] [data-h=jankclear]");
+console.log("✓ 本扩展各项处理有计时");
+// 清空记录：先确认，清空后重新统计
+await hp.locator('[data-h="clear"]').click();
+await page.locator(".pa-sheet-mask:not(.pa-out) .pa-sheet-actions .pa-btn", { hasText: "清空" }).click();
 await page.waitForTimeout(400);
-assert.match(await page.locator("[data-page=health] .pa-jank").innerText(), /没有卡顿|卡顿 \d+ 次/);
+assert.doesNotMatch(await hp.locator('[data-mh="detail-main"]').innerText(), /最长 [3-9]\d\d/, "清空后不再有 300 毫秒那次");
 console.log("✓ 清空记录后重新统计");
 assert.deepEqual(errs, []);
 await browser.close();

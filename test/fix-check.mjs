@@ -2,7 +2,7 @@
 // 本地密钥重新存进密钥库后记下编号（FIX-09）、只清当前账号的草稿（FIX-01）。用法同 clean-check.mjs
 import { chromium } from "playwright";
 import assert from "node:assert";
-import { expandAll } from "./choose.mjs";
+import { expandAll, holdPress } from "./choose.mjs";
 const exe = process.env.PW_CHROME || undefined;
 const browser = await chromium.launch({ executablePath: exe });
 const ok = (m) => console.log("✓", m);
@@ -47,15 +47,16 @@ async function boot(ctx) {
   await page.locator(".pa-list .pa-row .pa-switch").first().click();
   await page.waitForTimeout(600); // 自动保存已发出，还没回来
   assert.ok(log.includes("save-start:" + nameA) && !log.includes("save-end:" + nameA), "保存正在进行");
-  // 用户在酒馆里换到了别的预设，再去清理页删除甲
-  await page.evaluate(() => { window.__mock.live.preset_settings_openai = "乙预设"; window.__mcdonalds.open("clean"); });
-  await page.waitForTimeout(300);
-  await page.click('[data-f="all"]'); await page.waitForTimeout(200);
-  await page.click(`.pa-crow:has-text("${nameA}") input[data-c=pick]`);
-  await page.click('[data-c="del"]'); await page.waitForTimeout(200);
-  // 备份不强制：弹窗里有「下载备份」，不点就直接删
-  assert.ok(await page.$('.pa-sheet button:has-text("下载备份")'));
-  await page.click(".pa-sheet .pa-btn-danger");
+  // 用户在酒馆里换到了别的预设，再删除甲。2.15.0 起删除预设在预设选择浮层里：垃圾桶 → 勾选 → 长按 ✓
+  await page.evaluate(() => { window.__mock.live.preset_settings_openai = "乙预设"; });
+  const top = ".pa-sheet-mask:not(.pa-out)";
+  await page.click("[data-page=organize] .pa-picker-slot .pa-namebtn");
+  await page.waitForSelector(`${top} .pa-sheet-pop`);
+  await page.click(`${top} [data-np=delmany]`); await page.waitForTimeout(350);
+  await page.locator(`${top} .pa-dm-item`, { hasText: nameA }).click(); await page.waitForTimeout(450);
+  // 备份不强制：有「下载」，不点就直接删
+  assert.ok(await page.locator(`${top} [data-np=dl]`).isVisible());
+  await holdPress(page, page.locator(`${top} .pa-rdb-open .pa-rdb-ok`));
   await page.waitForTimeout(3500);
   assert.deepEqual(log.filter((x) => x === "delete" || x.endsWith(nameA)), ["save-start:" + nameA, "save-end:" + nameA, "delete"], "保存结束后才删除");
   await page.waitForTimeout(800);

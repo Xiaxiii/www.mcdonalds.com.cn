@@ -2,6 +2,7 @@
 // 选模型时一并选分组（按模型 / 按分组）、方案记下分组、删到只剩一个时写回站点上。先构建并在仓库根目录运行 8765 静态服务。
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
+import { forwardPanelToasts } from "./choose.mjs";
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const errs = [];
 const ok = (m) => console.log("✓", m);
@@ -17,6 +18,7 @@ try {
   });
   await page.goto("http://127.0.0.1:8765/test/site/index.html");
   await page.waitForFunction(() => window.__mcdonalds?.open);
+  await forwardPanelToasts(page);
   const S = () => page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds);
   const vault = () => page.evaluate(async () => (await import("/test/site/scripts/secrets.js")).secret_state.api_key_custom.map((s) => `${s.value}${s.active ? "*" : ""}`).join(","));
   // 模拟酒馆的连接控件：改控件就改 oai_settings（同 apirule-check）
@@ -73,8 +75,11 @@ try {
 
   // 2) 获取模型列表：每个密钥各拉一次，行尾显示数量；选择框按模型列，标出分组
   await page.click(".pa-sheet [data-f=fetch]");
-  await page.locator(".pa-kpick").waitFor();
+  // 2.15.6 起拉取模型后不自动弹出选择框，点模型框打开
+  await page.waitForFunction(() => document.querySelectorAll(".pa-sheet .pa-key-cnt").length === 2, null, { timeout: 20000 });
   assert.deepEqual(await page.locator(".pa-sheet .pa-key-cnt").allInnerTexts(), ["✓ 2", "✓ 4"]);
+  await page.click(".pa-sheet [data-f=modelbtn]");
+  await page.locator(".pa-kpick").waitFor();
   assert.equal(await page.locator(".pa-kview button.on").innerText(), "按模型", "默认按模型");
   const row = page.locator(".pa-krow", { hasText: "gemini-2.5-pro" });
   assert.deepEqual(await row.locator(".pa-kchip").allTextContents(), ["按次", "按量"]);

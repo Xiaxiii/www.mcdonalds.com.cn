@@ -159,8 +159,10 @@ await page.fill('.pa-sheet [data-f="name"]', "测试站");
 await page.fill('.pa-sheet [data-f="url"]', "https://example.com/v1");
 await page.fill('.pa-sheet [data-f="key"]', "sk-test-123456789");
 await page.click('.pa-sheet [data-f="fetch"]'); await page.waitForTimeout(800);
+// 2.15.6 起拉取模型后不自动弹出选择框，点模型框打开
+await page.click('.pa-sheet [data-f="modelbtn"]'); await page.locator(".pa-mpick-item").first().waitFor();
 const opts = await page.evaluate(() => [...document.querySelectorAll(".pa-mpick-item")].map((o) => o.textContent.trim()));
-check(opts.length === 2 && opts.includes("claude-sonnet"), "获取后弹出模型选择框：" + JSON.stringify(opts));
+check(opts.length === 2 && opts.includes("claude-sonnet"), "点模型框列出获取到的模型：" + JSON.stringify(opts));
 await page.screenshot({ path: "test/shots/p-7-api.png" });
 await page.locator(".pa-mpick-item", { hasText: "claude-sonnet" }).click(); await page.waitForTimeout(300);
 await page.locator(".pa-sheet-actions .pa-btn-primary").last().click(); await page.waitForTimeout(300);

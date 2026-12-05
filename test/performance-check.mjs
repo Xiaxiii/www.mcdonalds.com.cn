@@ -127,6 +127,8 @@ try {
     await page.waitForFunction(() => document.querySelectorAll('[data-page=organize] .pa-list .pa-row').length === 0);
 
     // 页签切换仅绘制可见页；缝合1200→1200仍只为选中4条生成预览。
+    // 2.15.7 起触屏上输入框有焦点（软键盘开着）时收起底部导航：先离开搜索框
+    await page.locator('[data-page=organize] .pa-find').blur();
     await page.click('.pa-tabs [data-nav=check]'); await page.click('[data-tab=cot]');
     await page.waitForSelector('[data-page=cot]:not([hidden])');
     const beforeContent = await page.evaluate(() => ({ renders: window.__perf.renders.length, analyses: window.__perf.analyses }));

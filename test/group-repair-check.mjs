@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import fixture from './fixtures/group-repair.cjs';
-import { choose } from './choose.mjs';
+import { choose, forwardPanelToasts } from './choose.mjs';
 const name = '分散分区测试';
 const original = fixture();
 const originalIds = original.prompt_order[0].order.map(o => o.identifier);
@@ -29,6 +29,7 @@ try {
     page.on('pageerror', e => errors.push(e.message));
     await page.goto('http://127.0.0.1:8765/test/site/index.html');
     await page.waitForFunction(() => window.__mcdonalds?.open);
+    await forwardPanelToasts(page);
     await page.evaluate(({ name, preset }) => {
       const m = window.__mock;
       m.names.push(name); m.presets.push(preset);

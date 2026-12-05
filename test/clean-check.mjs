@@ -1,8 +1,10 @@
-// 清理页（预设归档、恢复、删除）和加载体检的端到端检查
+// 清理页（可清理项、全部预设、旧归档恢复）和加载体检的端到端检查
+// 2.15.1 清理页改版：总览列出「可清理项」，默认全选，清理后进「最近删除」；不再新建归档，旧版留下的归档仍可恢复，套用方案时自动恢复
 // 用法：在仓库根目录起静态服务（python3 -m http.server 8765）；node test/clean-check.mjs
 import { chromium } from "playwright";
-const S = new URL("./shots/", import.meta.url).pathname;
+import { gzipSync } from "node:zlib";
 import assert from "node:assert";
+const S = new URL("./shots/", import.meta.url).pathname;
 const exe = process.env.PW_CHROME || undefined;
 const browser = await chromium.launch({ executablePath: exe });
 const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true, acceptDownloads: true });
@@ -11,12 +13,6 @@ const errs = [];
 page.on("pageerror", (e) => errs.push(e.message));
 // 模拟酒馆服务器：用户文件、预设保存/删除
 const files = new Map(), calls = { del: [], save: [], fdel: [] };
-await page.route("**/api/files/upload", async (r) => {
-  const b = r.request().postDataJSON();
-  files.set(`user/files/${b.name}`, Buffer.from(b.data, "base64"));
-  r.fulfill({ json: { path: `/user/files/${b.name}` } });
-});
-await page.route("**/api/files/verify", (r) => r.fulfill({ json: Object.fromEntries(r.request().postDataJSON().urls.map((u) => [u, files.has(u)])) }));
 await page.route("**/api/files/delete", (r) => { const p = r.request().postDataJSON().path; calls.fdel.push(p); files.delete(p); r.fulfill({ status: 200, body: "" }); });
 await page.route("**/user/files/**", (r) => {
   const k = decodeURIComponent(new URL(r.request().url()).pathname).replace(/^.*?(user\/files\/)/, "$1");
@@ -25,6 +21,10 @@ await page.route("**/user/files/**", (r) => {
 });
 await page.route("**/api/presets/delete", (r) => { calls.del.push(r.request().postDataJSON()); r.fulfill({ status: 200, body: "" }); });
 await page.route("**/api/presets/save", (r) => { const b = r.request().postDataJSON(); calls.save.push(b); r.fulfill({ json: { name: b.name } }); });
+// 旧版留下的两份归档：一份有方案用着
+const archived = (name) => ({ prompts: [{ identifier: "x", name: "归档条目", content: `${name}的内容，足够长，可以算指纹。` }], prompt_order: [] });
+files.set("user/files/pa-preset-1.json.gz", gzipSync(JSON.stringify(archived("旧归档"))));
+files.set("user/files/pa-preset-2.json.gz", gzipSync(JSON.stringify(archived("另一份"))));
 await page.goto("http://127.0.0.1:8765/test/site/index.html");
 await page.waitForFunction(() => window.__mcdonalds?.open, null, { timeout: 15000 });
 
@@ -43,89 +43,81 @@ await page.evaluate(() => {
   const map = Object.fromEntries(m.names.map((n, i) => [n, i]));
   c.getPresetManager = () => ({ ...base, getPresetList: () => ({ presets: m.presets, preset_names: map }) });
   c.getRequestHeaders = () => ({ "Content-Type": "application/json" });
-  c.extensionSettings.mcdonalds = { schemes: [{ id: "s1", name: "旧文风", preset: "【众生相】Claude-Lite-v1.7", scope: "all", states: {}, groupStates: {} }] };
+  c.extensionSettings.mcdonalds = {
+    schemes: [{ id: "s1", name: "旧文风", preset: "【众生相】Claude-Lite-v1.7", scope: "all", states: {}, groupStates: {} },
+      { id: "s2", name: "归档方案", preset: "旧归档预设", scope: "all", states: {}, groupStates: {} }],
+    archive: [{ name: "旧归档预设", path: "user/files/pa-preset-1.json.gz", gz: true, at: Date.now() - 864e5, size: 300 },
+      { name: "另一份归档", path: "user/files/pa-preset-2.json.gz", gz: true, at: Date.now() - 864e5, size: 300 }]
+  };
   window.__mcdonalds.open("more");
 });
 await page.waitForTimeout(300);
 await page.click('[data-m="clean"]');
-await page.waitForSelector(".pa-cpair");
+const rowSel = '[data-mc="clean-list"] .mdl-check-row';
+await page.waitForSelector(rowSel);
 await page.waitForTimeout(300);
-// 「可清理」按相近的两份折叠成组，默认收起
-assert.equal(await page.$$eval(".pa-cpair", (xs) => xs.length), 2);
-assert.equal(await page.$$eval(".pa-cpair[open]", (xs) => xs.length), 0, "默认折叠");
-const heads = await page.$$eval(".pa-cpair > summary", (xs) => xs.map((x) => x.textContent));
-assert.ok(heads.some((h) => h.includes("双人成行 V6.0(1)") && h.includes("↔") && h.includes("完全相同")), "组标题同时列出两份");
-for (const sum of await page.$$(".pa-cpair > summary")) await sum.click();
-await page.waitForTimeout(150);
-const all2 = await page.$$eval(".pa-cpair .pa-crow", (xs) => xs.map((x) => x.querySelector("b").textContent + " | " + [...x.querySelectorAll(".pa-chip, .pa-crow-sub")].map((c) => c.textContent).join(",")));
-console.log(all2.join("\n"));
-assert.equal(all2.length, 4, "两份都列出来：建议保留 + 可清理");
-assert.equal(all2.filter((r) => r.includes("建议保留")).length, 2);
-const rows = all2.filter((r) => !r.includes("建议保留"));
-assert.equal(rows.length, 2, "可清理：旧版本 + 重复的一份");
-// 勾选后重画，展开状态保留
-await page.locator('.pa-cpair .pa-crow', { hasText: "建议保留" }).filter({ hasText: "双人成行" }).locator("input").check();
-await page.waitForTimeout(100);
-assert.equal(await page.$$eval(".pa-cpair[open]", (xs) => xs.length), 2, "勾选后保持展开");
-assert.match(await page.locator(".pa-cpair", { hasText: "双人成行" }).locator("summary").innerText(), /已选 1/);
-await page.locator('.pa-cpair .pa-crow', { hasText: "建议保留" }).filter({ hasText: "双人成行" }).locator("input").uncheck();
-assert.ok(rows.some((r) => r.startsWith("【众生相】Claude-Lite-v1.7") && r.includes("有新版") && r.includes("方案「旧文风」在用")));
-assert.ok(rows.some((r) => r.startsWith("双人成行 V6.0(1)") && r.includes("完全相同")));
+// 可清理项：旧版本、重复的一份；写明原因；首次扫描默认全选
+const rows = await page.$$eval(rowSel, (xs) => xs.map((x) => ({ name: x.querySelector(".mdl-row-name").textContent, why: x.querySelector(".mdl-row-sub").textContent, on: x.querySelector("input").checked })));
+console.log(rows.map((r) => `${r.name} | ${r.why}`).join("\n"));
+assert.deepEqual(rows.map((r) => r.name).sort(), ["【众生相】Claude-Lite-v1.7", "双人成行 V6.0(1)"].sort(), "可清理：旧版本 + 重复的一份");
+assert.match(rows.find((r) => r.name.startsWith("【众生相】")).why, /有新版/);
+assert.match(rows.find((r) => r.name === "双人成行 V6.0(1)").why, /与「双人成行 V6\.0」完全相同/);
+assert.ok(rows.every((r) => r.on), "首次扫描默认全选");
+// 方案用着的预设要写明，免得默认全选时一起清掉（旧版写「方案「旧文风」在用」）。先记下，最后断言
+const schemeWarned = /旧文风/.test(rows.find((r) => r.name.startsWith("【众生相】")).why);
+assert.match(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), /^清理所选 2 项/);
+await page.click('[data-mc-act="toggle-all"]');
+assert.equal(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), "请先勾选清理项");
+await page.click('[data-mc-act="toggle-all"]');
+assert.match(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), /^清理所选 2 项/);
 await page.screenshot({ path: S + "c-1-suggest.png" });
-await page.click('[data-f="all"]');
-await page.waitForTimeout(150);
-assert.equal(await page.$$eval(".pa-crow", (xs) => xs.length), 5);
-assert.ok(await page.$eval(".pa-crow.pa-locked input", (x) => x.disabled), "当前预设不能勾选");
-await page.click('[data-f="suggest"]');
-await page.click('[data-c="all"]');
-await page.waitForTimeout(150);
-assert.ok(!(await page.$eval(".pa-clean-act", (x) => x.hidden)));
-await page.screenshot({ path: S + "c-2-selected.png" });
-// 归档（同时下载 zip）
-await page.click('.pa-clean-act [data-c="arch"]');
-await page.waitForSelector(".pa-sheet [data-zip]");
+// 全部预设：展开后每份一行，当前用的标出来
+await page.click('[data-mc="det-presets"] > summary');
 await page.waitForTimeout(400);
-await page.screenshot({ path: S + "c-3-confirm.png" });
-const dl = page.waitForEvent("download");
-await page.click(".pa-sheet .pa-btn-primary");
-const d = await dl;
-assert.match(d.suggestedFilename(), /^preset-archive-\d+\.zip$/);
-await d.saveAs("/tmp/claude-0/archive-test.zip");
-await page.waitForFunction(() => (window.SillyTavern.getContext().extensionSettings.mcdonalds.archive || []).length === 2, null, { timeout: 10000 });
-await page.waitForTimeout(500);
-assert.equal(calls.del.length, 2, "删了两个预设文件");
-assert.equal(files.size, 2, "服务器上有两个归档文件");
-const st = await page.evaluate(() => ({ arch: window.SillyTavern.getContext().extensionSettings.mcdonalds.archive, names: Object.keys(window.SillyTavern.getContext().getPresetManager().getPresetList().preset_names) }));
-assert.equal(st.arch.length, 2);
-assert.ok(!st.names.includes("双人成行 V6.0(1)"));
-assert.ok(st.arch.every((a) => a.gz && a.path.startsWith("user/files/pa-preset-")));
-await page.click('[data-f="arch"]');
-await page.waitForTimeout(200);
-await page.screenshot({ path: S + "c-4-archived.png" });
-// 套用方案 → 自动从归档恢复
+const all = await page.$$eval('[data-mc="preset-list"] .mdl-preset-row', (xs) => xs.map((x) => x.innerText));
+assert.equal(all.length, await page.evaluate(() => window.__mock.names.length), "全部预设每份一行");
+assert.equal(all.filter((x) => /当前使用/.test(x)).length, 1, "当前预设标「当前使用」");
+// 只清重复的那份（旧版本有方案用着，留着）
+await page.click(`${rowSel}:has-text("【众生相】") input`);
+await page.click('[data-mc-act="clean-sel"]');
+await page.waitForFunction(() => /已清理 1 项/.test(document.querySelector('[data-mc="sub"]')?.textContent || ""), null, { timeout: 10000 });
+assert.deepEqual(calls.del.map((x) => x.name), ["双人成行 V6.0(1)"], "删了重复的那份");
+const names1 = await page.evaluate(() => Object.keys(window.SillyTavern.getContext().getPresetManager().getPresetList().preset_names));
+assert.ok(!names1.includes("双人成行 V6.0(1)") && names1.includes("【众生相】Claude-Lite-v1.7"));
+assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem("mcd_recent_deleted_v1") || "[]").some((x) => x.kind === "preset" && x.name === "双人成行 V6.0(1)")), "清掉的进「最近删除」");
+await page.screenshot({ path: S + "c-2-cleaned.png" });
+console.log("✓ 可清理项写明原因、默认全选；全部预设标出当前；清理进「最近删除」");
+
+// 套用方案 → 自动从旧归档恢复
 await page.click('.pa-tabs [data-nav="more"]'); await page.click('.pa-subnav [data-m="schemes"]');
 await page.waitForTimeout(200);
-const card = page.locator(".pa-srow", { hasText: "旧文风" });
+const card = page.locator(".pa-srow", { hasText: "归档方案" });
 assert.match(await card.innerText(), /已归档/);
 await card.locator('[data-a="apply"]').click();
 await page.waitForTimeout(1200);
 assert.equal(calls.save.length, 1, "套用方案时恢复了归档");
-assert.equal(calls.save[0].name, "【众生相】Claude-Lite-v1.7");
+assert.equal(calls.save[0].name, "旧归档预设");
 assert.ok(Array.isArray(calls.save[0].preset.prompts), "恢复的是完整预设");
-assert.equal(files.size, 1, "恢复后归档文件删除");
-// 在清理页点「恢复」恢复另一份
+assert.ok(!files.has("user/files/pa-preset-1.json.gz"), "恢复后归档文件删除");
+// 在清理页「查看已归档」里恢复另一份
 await page.click('.pa-tabs [data-nav="more"]');
 await page.click('[data-m="clean"]');
-await page.click('[data-f="arch"]');
-await page.waitForTimeout(200);
-assert.equal((await page.$$('[data-c="restore"]')).length, 1);
-await page.click('[data-c="restore"]');
+await page.waitForTimeout(300);
+if (!(await page.$eval('[data-mc="det-presets"]', (x) => x.open))) await page.click('[data-mc="det-presets"] > summary');
+await page.waitForTimeout(400);
+assert.match(await page.$eval('[data-mc-act="view-arch"]', (x) => x.textContent), /查看已归档（1）/);
+await page.click('[data-mc-act="view-arch"]');
+await page.locator('.pa-sheet-mask:not(.pa-out) [data-arch="restore"]').click();
 await page.waitForTimeout(800);
 assert.equal(calls.save.length, 2);
-assert.equal(calls.save[1].name, "双人成行 V6.0(1)");
+assert.equal(calls.save[1].name, "另一份归档");
 assert.equal(files.size, 0);
 const names2 = await page.evaluate(() => Object.keys(window.SillyTavern.getContext().getPresetManager().getPresetList().preset_names));
-assert.ok(names2.includes("双人成行 V6.0(1)") && names2.includes("【众生相】Claude-Lite-v1.7"));
+assert.ok(names2.includes("旧归档预设") && names2.includes("另一份归档"));
+await page.locator(".pa-sheet-mask:not(.pa-out) .pa-sheet-actions .pa-btn", { hasText: "关闭" }).click();
+await page.waitForTimeout(300);
+console.log("✓ 旧版留下的归档：套用方案时自动恢复，也可在「查看已归档」里恢复");
+
 // 加载体检：模拟用户那次打开的请求记录
 await page.evaluate(() => {
   const E = (name, start, dur, size, rs, extra) => ({ name: location.origin + name, startTime: start, duration: dur, requestStart: start + 20, transferSize: size, encodedBodySize: size, decodedBodySize: size * 4, responseStart: rs ?? start + 500, responseEnd: start + dur, initiatorType: "fetch", workerStart: 0, ...extra });
@@ -143,51 +135,49 @@ await page.evaluate(() => {
   globalThis.__mcdTiming.readyAt = 85100;
 });
 await page.click('[data-m="health"]');
-await page.waitForSelector(".pa-tl", { state: "attached" });
-await page.waitForTimeout(300);
-// 说明默认收起，用 textContent 连收起的部分一起检查
-const htxt = await page.$eval(".pa-health-body", (x) => x.textContent);
-assert.match(htxt, /接收速率估计/);
-assert.match(htxt, /不是服务器带宽上限/);
-assert.match(htxt, /聊天可操作\s*未测得/);
-assert.match(htxt, /启动完成前记录到设置保存请求/);
-assert.doesNotMatch(htxt, /排队|实测服务器下载速度/, "不把小请求耗时长判成排队，不把接收速率说成服务器速度");
-assert.match(htxt, /全部角色列表/); assert.match(htxt, /单张角色详情/);
-assert.match(htxt, /走柏宝库接口/);
-assert.match(htxt, /外部网站[\s\S]*未取得/, "跨域拿不到的体积标未取得");
-assert.match(htxt, /内存中的大小是序列化后的统计量，不是网络传输量/);
+const hp = page.locator("[data-page=health]");
+await page.waitForFunction(() => /\d/.test(document.querySelector('[data-page=health] [data-mh="val-data"]')?.textContent || ""));
+assert.equal(await hp.locator('[data-mh="val-startup"]').innerText(), "85.1 秒");
+await hp.locator('[data-mh="det-startup"] > summary').click(); await page.waitForTimeout(400);
+const st = await hp.locator('[data-mh="body-startup"]').innerText();
+assert.match(st, /全部角色列表/); assert.match(st, /单张角色详情/);
+assert.match(st, /头像与背景 ×8/);
+assert.match(st, /外部网站（1 笔）/);
+assert.doesNotMatch(await hp.innerText(), /秘密角色/, "页面不显示角色文件名");
 await page.screenshot({ path: S + "c-5-health.png", fullPage: false });
-// 每笔明细、导出报告（脱敏）
-await page.click('[data-h="detail"]'); await page.waitForTimeout(200);
-assert.match(await page.$eval(".pa-health-detail", (x) => x.innerText), /\/thumbnail/);
-assert.doesNotMatch(await page.$eval(".pa-health-detail", (x) => x.innerText), /秘密角色/);
+// 口径说明：测不到的写明
+await hp.locator('[data-h="about"]').click(); await page.waitForTimeout(300);
+const about = await page.locator(".pa-sheet-mask:not(.pa-out) .pa-sheet").innerText();
+assert.match(about, /聊天可操作.*没有记录/);
+assert.match(about, /跨域限制，拿不到体积/);
+await page.locator(".pa-sheet-mask:not(.pa-out) .pa-sheet-actions .pa-btn", { hasText: "知道了" }).click(); await page.waitForTimeout(300);
+// 导出报告（脱敏）
 const rd = page.waitForEvent("download");
-await page.click('[data-h="export"]');
+await hp.locator('[data-h="export"]').click();
 const rep = JSON.parse(await (await import("node:fs")).promises.readFile(await (await rd).path(), "utf8"));
 assert.equal(rep.format, "mcdonalds-diagnostics/1");
 assert.equal(rep.timing.chatInteractive, null);
 assert.ok(rep.categories.some((c) => c.cat === "settings" && c.providers["柏宝库"] === 1));
 assert.ok(!JSON.stringify(rep).includes("秘密角色"), "报告不含角色文件名");
-await page.$eval(".pa-health .pa-scroll, .pa-health", (x) => { x.scrollTop = 99999; });
-await page.screenshot({ path: S + "c-6-health-bottom.png" });
-// 去清理按钮
-if (await page.$('[data-h="clean"]')) {
-  await page.click('[data-h="clean"]');
-  await page.waitForTimeout(200);
-  assert.ok(await page.$eval('[data-m="clean"]', (b) => b.classList.contains("on")));
-}
+// 前往清理
+await hp.locator('[data-mh="det-data"] > summary').click(); await page.waitForTimeout(400);
+await hp.locator('[data-h="clean"]').click();
+await page.waitForTimeout(300);
+assert.ok(await page.$eval('[data-m="clean"]', (b) => b.classList.contains("on")));
+console.log("✓ 体检：启动瀑布图按类别列出，口径说明写明测不到的，导出报告脱敏，可前往清理");
+
 // 玫瑰芋泥
 await page.click('[data-m="look"]');
 await page.click('[data-theme-id="taro"]');
 await page.waitForTimeout(200);
 await page.screenshot({ path: S + "c-7-taro.png" });
 await page.click('[data-m="clean"]');
-await page.click('[data-f="all"]');
 await page.waitForTimeout(200);
 await page.screenshot({ path: S + "c-8-taro-clean.png" });
 await page.evaluate(() => window.__mcdonalds.open("organize"));
 await page.waitForTimeout(300);
 await page.screenshot({ path: S + "c-9-taro-organize.png" });
+assert.ok(schemeWarned, "可清理项里方案在用的预设要写明（「【众生相】Claude-Lite-v1.7」被方案「旧文风」用着）");
 assert.deepEqual(errs, []);
 console.log("清理与体检检查全部通过");
 await browser.close();

@@ -2,12 +2,14 @@
 // 先构建并在仓库根目录运行 8765 静态服务。
 import { chromium } from "playwright";
 import assert from "node:assert";
+import { forwardPanelToasts } from "./choose.mjs";
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const errs = [];
 page.on("pageerror", (e) => errs.push(e.message));
 await page.goto("http://127.0.0.1:8765/test/site/index.html");
 await page.waitForFunction(() => window.__mcdonalds?.open, null, { timeout: 15000 });
+await forwardPanelToasts(page);
 const active = () => page.evaluate(async () => (await import("/test/site/scripts/secrets.js")).secret_state.api_key_custom.find((s) => s.active)?.value);
 await page.evaluate(async () => {
   const live = window.__mock.live;

@@ -35,3 +35,25 @@ export async function expandAll(page) {
   }
   await page.waitForTimeout(250);
 }
+// 2.15.8 起面板开着时提示显示在面板里（.pa-toast），不再调酒馆的 toastr：把面板里新出现的提示转给检查自己装的 toastr，原来的记录方式照常用
+export async function forwardPanelToasts(page) {
+  await page.evaluate(() => {
+    if (window.__paToastFwd) return;
+    window.__paToastFwd = new MutationObserver((records) => {
+      for (const r of records) for (const n of r.addedNodes) {
+        if (n.nodeType !== 1 || !n.classList.contains("pa-toast")) continue;
+        try { window.toastr?.[n.dataset.kind]?.(n.dataset.msg, "", {}); } catch {}
+      }
+    });
+    window.__paToastFwd.observe(document.documentElement, { childList: true, subtree: true });
+  });
+}
+// 2.15.1 起删除统一长按（可恢复的 0.95 秒，不可恢复的 1.8 秒），按满直接执行，不弹确认框；轻点只提示长按
+export async function holdPress(page, locator, ms = 2100) {
+  const b = await locator.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(ms);
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+}

@@ -56,7 +56,8 @@ try {
   await mq.waitFor();
   const m = await look(mq);
   assert.notEqual(m.radius, '0px'); assert.equal(m.margin, '0px');
-  assert.deepEqual(await wrap('.pa-sheet .pa-mfind'), ['rgba(0, 0, 0, 0)', '0px', '0px']);
+  // 2.15.0 起模型选择器的搜索栏自带下内边距 10px（外来的是 12px）
+  assert.deepEqual(await wrap('.pa-sheet .pa-mfind'), ['rgba(0, 0, 0, 0)', '10px', '0px']);
   await page.keyboard.press('Escape'); await page.waitForTimeout(250); // 2.12.24 起选择器是贴按钮的浮层，没有 ✕，按 Esc 或点外面关
   ok('选预设、选择模型的搜索框同样不受影响');
 

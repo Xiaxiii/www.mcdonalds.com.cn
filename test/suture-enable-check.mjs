@@ -4,7 +4,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { choose, chooseDstType } from './choose.mjs';
+import { choose, chooseDstType, holdPress } from './choose.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const files = JSON.parse(fs.readFileSync(path.join(root, 'order.json'), 'utf8'));
@@ -157,8 +157,9 @@ try {
       const { displayIndex: oldDisplay, ...oldRest } = old, { displayIndex: newDisplay, ...newRest } = after.entries[key];
       equal(newRest, oldRest, '原世界书正文、开关及触发设置不变，仅插入位置序号顺延');
     }
-    await page.click('[data-st=wbundo]');
-    await page.locator('.pa-sheet .pa-btn-danger').click();
+    // 2.15.1 起「撤销」是长按按钮，按满直接撤销，不弹确认框。2.15.8 起提示浮在面板底部，会盖住「撤销」：等提示消失再按
+    await page.waitForFunction(() => !document.querySelector('#mcd-root .pa-toast'));
+    await holdPress(page, page.locator('[data-st=wbundo]'));
     await page.waitForFunction(() => Object.values(window.__wiStore['示例世界书'].entries).length === 2);
     equal(await page.evaluate(() => window.__wiStore['示例世界书']), before, '世界书撤销恢复原始条目和排列');
     equal(await saved(page), target, '世界书缝合不改变预设目标');

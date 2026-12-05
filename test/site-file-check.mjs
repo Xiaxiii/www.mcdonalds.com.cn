@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { chromium } from "playwright";
+import { forwardPanelToasts } from "./choose.mjs";
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const errs = [];
 const ok = (m) => console.log("✓", m);
@@ -11,6 +12,7 @@ try {
   page.on("pageerror", (e) => errs.push(e.message));
   await page.goto("http://127.0.0.1:8765/test/site/index.html");
   await page.waitForFunction(() => window.__mcdonalds?.open);
+  await forwardPanelToasts(page);
   const S = () => page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds);
   const vault = () => page.evaluate(async () => (await import("/test/site/scripts/secrets.js")).secret_state.api_key_custom.length);
   const toasts = () => page.evaluate(() => window.__toasts.splice(0));

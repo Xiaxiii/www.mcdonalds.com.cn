@@ -4,6 +4,7 @@
 // 先构建并在仓库根目录运行 8765 静态服务。用法：node test/v2119-check.mjs
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { forwardPanelToasts, holdPress } from "./choose.mjs";
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const ok = (m) => console.log("✓", m);
 const errs = [];
@@ -15,6 +16,7 @@ async function open(w = 390, h = 844, mobile = true) {
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });
   await page.goto("http://127.0.0.1:8765/test/site/index.html");
   await page.waitForFunction(() => window.__mcdonalds?.open, null, { timeout: 15000 });
+  await forwardPanelToasts(page);
   return page;
 }
 try {
@@ -168,7 +170,8 @@ try {
     window.__mcdonalds.open("aux");
   });
   await ap.waitForTimeout(400);
-  assert.equal(await ap.locator(".pa-aux-row[data-use]").count(), 2, "两张功能卡各有模型框");
+  // 2.15.1 起多了「思维链接入建议」，共三张功能卡
+  assert.equal(await ap.locator(".pa-aux-row[data-use]").count(), 3, "三张功能卡各有模型框");
   assert.equal(await ap.locator(".pa-aux-fn [data-a=edit]").count(), 0, "功能卡上没有编辑按钮");
   assert.match(await ap.locator('.pa-aux-row[data-use="suture"]').innerText(), /跟随主 API/);
   assert.ok(await ap.locator('.pa-aux-row[data-use="suture"] .pa-aux-dot.is-follow').count(), "跟随主 API 是空心圆点");
@@ -232,9 +235,11 @@ try {
   await ap.keyboard.press("ArrowDown");
   await ap.waitForTimeout(200);
   assert.deepEqual((await S(ap)).aux.channels.map((c) => c.id).slice(0, 1), ["c2"], "同源组整组往下挪");
+  // 2.15.1 起删除渠道是长按按钮，按满直接删，不弹确认框；轻点不删
   await ap.locator('.pa-aux-ch[data-ch="c2"] [data-a=delch]').click();
-  await ap.locator(`${top} .pa-btn-danger`).click();
-  await ap.waitForTimeout(300);
+  await ap.waitForTimeout(250);
+  assert.ok((await S(ap)).aux.channels.some((c) => c.id === "c2"), "轻点删除不删");
+  await holdPress(ap, ap.locator('.pa-aux-ch[data-ch="c2"] [data-a=delch]'));
   assert.ok(!(await S(ap)).aux.channels.some((c) => c.id === "c2") && !(await S(ap)).aux.use.suture, "删除渠道，用它的功能改回跟随主 API");
   await ap.click(".pa-aux [data-a=chdone]");
   await ap.waitForTimeout(350);

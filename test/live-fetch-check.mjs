@@ -1,6 +1,7 @@
 // 2.4.0 当前连接：模型旁的「拉取」「测试」；拉取到列表后模型框才出现 ▾。先构建并在仓库根目录运行 8765 静态服务。
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { holdPress, forwardPanelToasts } from './choose.mjs';
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const errors = [];
 const ok = (m) => console.log('✓', m);
@@ -10,6 +11,7 @@ try {
   await page.route('**/api/backends/chat-completions/status', (r) => r.fulfill({ json: { data: [{ id: 'claude-x' }, { id: 'claude-y' }, { id: 'gemini-z' }] } }));
   await page.goto('http://127.0.0.1:8765/test/site/index.html');
   await page.waitForFunction(() => window.__mcdonalds?.open);
+  await forwardPanelToasts(page);
   await page.evaluate(() => {
     window.__toasts = [];
     window.toastr = Object.fromEntries(['success', 'info', 'warning', 'error'].map((k) => [k, (m) => window.__toasts.push(`${k}:${m}`)]));
@@ -115,9 +117,11 @@ try {
   await page.waitForTimeout(100);
   assert.equal((await cats())[1].name, '出图模型');
   await page.locator('.pa-cat-more').nth(1).click();
+  // 2.15.1 起「删除分类」是长按项，按满直接删，不弹确认框；轻点不删
   await topSheet().locator('.pa-pick-item', { hasText: '删除分类' }).click();
-  await topSheet().locator('.pa-btn-danger').click();
   await page.waitForTimeout(100);
+  assert.equal((await cats()).length, 2, '轻点「删除分类」不删');
+  await holdPress(page, topSheet().locator('.pa-pick-item', { hasText: '删除分类' }));
   assert.deepEqual((await cats()).map((c) => c.name), ['我的 Claude']);
   assert.deepEqual(await heads(), ['我的 Claude', 'Gemini'], '删掉的分类里的模型回到自动段');
   // 在分类里选模型

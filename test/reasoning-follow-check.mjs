@@ -2,6 +2,7 @@
 // 用法：PW_CHROME=/usr/bin/chromium node test/reasoning-follow-check.mjs
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { holdPress } from './choose.mjs';
 const URL = process.env.PA_TEST_URL || 'http://127.0.0.1:8765/test/site/index.html';
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const errors = [];
@@ -123,8 +124,11 @@ try {
   ok('收起再展开显示酒馆里改过的设置');
 
   // 删除一条记录；给没记录的预设新建一条
+  // 2.15.1 起删除是长按按钮，按满直接删，不弹确认框；轻点不删
   await page.locator(`.pa-rrow[data-name="${names[1]}"] [data-a=reasoningdel]`).click();
-  await sheet.locator('.pa-btn-danger').click();
+  await page.waitForTimeout(200);
+  assert.notEqual(await stored(names[1]), undefined, '轻点删除不删');
+  await holdPress(page, page.locator(`.pa-rrow[data-name="${names[1]}"] [data-a=reasoningdel]`));
   assert.equal(await stored(names[1]), undefined);
   await page.locator('[data-a=reasoningadd]').click();
   await sheet.locator('.pa-pick-item').filter({ hasText: names[1] }).click();

@@ -3,6 +3,7 @@
 // 先构建并在仓库根目录运行 8765 静态服务。用法：node test/v2117-check.mjs
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { holdPress } from "./choose.mjs";
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const ok = (m) => console.log("✓", m);
 const errs = [];
@@ -95,9 +96,12 @@ try {
   assert.ok((await live()).includes("一步新建（副本）"), "编辑窗里复制");
   await page.locator(".pa-row", { hasText: "一步新建（副本）" }).first().locator("[data-act=peek]").click();
   await page.waitForTimeout(300);
-  await page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "删除" }).click();
+  // 2.15.1 起删除是长按按钮，按满直接删，不弹确认框；轻点不删
+  const entryDel = page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "删除" });
+  await entryDel.click();
   await page.waitForTimeout(250);
-  await page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "删除" }).last().click();
+  assert.ok((await live()).includes("一步新建（副本）"), "轻点删除不删");
+  await holdPress(page, entryDel);
   await page.waitForTimeout(500);
   assert.ok(!(await live()).includes("一步新建（副本）"), "编辑窗里删除");
   ok("条目：新建直接打开编辑窗；编辑窗里复制、删除");

@@ -2,6 +2,7 @@
 // 用法同 clean-check.mjs
 import { chromium } from "playwright";
 import assert from "node:assert";
+import { holdPress } from "./choose.mjs";
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 // 2.11.25 贴着按钮的菜单没有 ✕：看得见 ✕ 就点，看不见（菜单）就按 Esc
@@ -108,8 +109,10 @@ await page.locator(".pa-srow", { hasText: "沈砚·正剧" }).click(); await pag
 assert.match(await page.locator(".pa-scheme-delbar").innerText(), /已选 1 个/);
 await page.locator(".pa-sgroup", { hasText: "林栖" }).locator("[data-a=pickgroup]").check(); await page.waitForTimeout(150);
 assert.match(await page.locator(".pa-scheme-delbar").innerText(), /已选 2 个/);
+// 2.15.1 起删除是长按按钮，按满直接删，不弹确认框；轻点不删
 await page.click("[data-s=delpicked]"); await page.waitForTimeout(200);
-await page.click(".pa-sheet-actions .pa-btn-danger, .pa-sheet-actions .pa-btn-primary"); await page.waitForTimeout(400);
+assert.equal((await S()).schemes.length, 2, "轻点删除不删");
+await holdPress(page, page.locator("[data-s=delpicked]"));
 st = await S();
 assert.equal(st.schemes.length, 0);
 assert.equal(await page.evaluate(() => window.SillyTavern.getContext().chatMetadata.mcdonaldsScheme), undefined);
@@ -153,13 +156,13 @@ await editOpen("带API");
 await page.selectOption(`${top} [data-f=api]`, "__none");
 await editSave();
 assert.equal((await S()).schemes.find((x) => x.name === "带API").conn, null);
-// 删除方案：确认框点「取消」时编辑窗还在
+// 删除方案：2.15.1 起是长按按钮，不弹确认框；轻点不删，编辑窗还在
 await editOpen("带API");
 await page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "删除方案" }).click(); await page.waitForTimeout(250);
-await page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "取消" }).last().click(); await page.waitForTimeout(250);
-assert.match(await page.locator(`${top} .pa-sheet-head`).last().innerText(), /编辑方案/, "取消删除后编辑窗还在");
+assert.match(await page.locator(`${top} .pa-sheet-head`).last().innerText(), /编辑方案/, "轻点删除后编辑窗还在");
+assert.ok((await S()).schemes.some((x) => x.name === "带API"), "轻点删除不删");
 await closeSheet(); await page.waitForTimeout(300);
-ok("编辑方案：只保存不动 API；改人设；API 可改回不记录；删除可取消");
+ok("编辑方案：只保存不动 API；改人设；API 可改回不记录；轻点删除不删");
 
 assert.deepEqual(errs, []);
 console.log("方案检查全部通过");

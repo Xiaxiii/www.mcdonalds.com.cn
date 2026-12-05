@@ -3,6 +3,7 @@
 // 先构建并在仓库根目录运行 8765 静态服务。
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
+import { forwardPanelToasts } from './choose.mjs';
 const URL = process.env.PA_TEST_URL || 'http://127.0.0.1:8765/test/site/index.html';
 const KEY = 'mcdonalds:reply-format';
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
@@ -29,6 +30,7 @@ try {
   });
   await page.goto(URL);
   await page.waitForFunction(() => window.__mcdonalds?.open, null, { timeout: 15000 });
+  await forwardPanelToasts(page);
   await page.evaluate(() => {
     window.__toasts = [];
     window.toastr = Object.fromEntries(['success', 'info', 'warning', 'error'].map((k) => [k, (m) => window.__toasts.push(`${k}:${m}`)]));
