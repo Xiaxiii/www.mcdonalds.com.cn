@@ -168,7 +168,7 @@ function mountAux(page) {
     const uses = usesOf(id);
     const items = [];
     if (!uses.length) {
-      items.push({ value: AUX_USES.map((u) => u.key), label: "两项功能都用它" });
+      items.push({ value: AUX_USES.map((u) => u.key), label: `${["", "一", "两", "三", "四", "五"][AUX_USES.length] || AUX_USES.length}项功能都用它` });
       for (const u of AUX_USES) items.push({ value: [u.key], label: `用于「${u.label}」` });
     } else if (uses.length < AUX_USES.length) {
       for (const u of AUX_USES) if (!uses.includes(u.key)) items.push({ value: [...uses, u.key], label: `也用于「${u.label}」` }, { value: [u.key], label: `改为只用于「${u.label}」` });

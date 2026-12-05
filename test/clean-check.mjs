@@ -1,5 +1,5 @@
 // 清理页（可清理项、全部预设、旧归档恢复）和加载体检的端到端检查
-// 2.15.1 清理页改版：总览列出「可清理项」，默认全选，清理后进「最近删除」；不再新建归档，旧版留下的归档仍可恢复，套用方案时自动恢复
+// 2.15.1 清理页改版：总览列出「可清理项」，默认全选（2.15.15 起方案在用的不勾），清理后进「最近删除」；不再新建归档，旧版留下的归档仍可恢复，套用方案时自动恢复
 // 用法：在仓库根目录起静态服务（python3 -m http.server 8765）；node test/clean-check.mjs
 import { chromium } from "playwright";
 import { gzipSync } from "node:zlib";
@@ -56,20 +56,21 @@ await page.click('[data-m="clean"]');
 const rowSel = '[data-mc="clean-list"] .mdl-check-row';
 await page.waitForSelector(rowSel);
 await page.waitForTimeout(300);
-// 可清理项：旧版本、重复的一份；写明原因；首次扫描默认全选
+// 可清理项：旧版本、重复的一份；写明原因；首次扫描默认全选，方案在用的除外（2.15.15）
 const rows = await page.$$eval(rowSel, (xs) => xs.map((x) => ({ name: x.querySelector(".mdl-row-name").textContent, why: x.querySelector(".mdl-row-sub").textContent, on: x.querySelector("input").checked })));
 console.log(rows.map((r) => `${r.name} | ${r.why}`).join("\n"));
 assert.deepEqual(rows.map((r) => r.name).sort(), ["【众生相】Claude-Lite-v1.7", "双人成行 V6.0(1)"].sort(), "可清理：旧版本 + 重复的一份");
 assert.match(rows.find((r) => r.name.startsWith("【众生相】")).why, /有新版/);
 assert.match(rows.find((r) => r.name === "双人成行 V6.0(1)").why, /与「双人成行 V6\.0」完全相同/);
-assert.ok(rows.every((r) => r.on), "首次扫描默认全选");
-// 方案用着的预设要写明，免得默认全选时一起清掉（旧版写「方案「旧文风」在用」）。先记下，最后断言
-const schemeWarned = /旧文风/.test(rows.find((r) => r.name.startsWith("【众生相】")).why);
-assert.match(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), /^清理所选 2 项/);
+assert.match(rows.find((r) => r.name.startsWith("【众生相】")).why, /方案「旧文风」在用/, "方案用着的预设写明谁在用");
+assert.deepEqual(rows.map((r) => [r.name, r.on]).sort(), [["【众生相】Claude-Lite-v1.7", false], ["双人成行 V6.0(1)", true]].sort(), "默认勾选没人用的，方案在用的不勾");
+assert.match(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), /^清理所选 1 项/);
+await page.click('[data-mc-act="toggle-all"]');
+assert.match(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), /^清理所选 2 项/, "全选连在用的也勾上");
 await page.click('[data-mc-act="toggle-all"]');
 assert.equal(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), "请先勾选清理项");
-await page.click('[data-mc-act="toggle-all"]');
-assert.match(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), /^清理所选 2 项/);
+await page.click(`${rowSel}:has-text("双人成行") input`);
+assert.match(await page.$eval('[data-mc="clean-btn"]', (x) => x.textContent), /^清理所选 1 项/);
 await page.screenshot({ path: S + "c-1-suggest.png" });
 // 全部预设：展开后每份一行，当前用的标出来
 await page.click('[data-mc="det-presets"] > summary');
@@ -78,7 +79,6 @@ const all = await page.$$eval('[data-mc="preset-list"] .mdl-preset-row', (xs) =>
 assert.equal(all.length, await page.evaluate(() => window.__mock.names.length), "全部预设每份一行");
 assert.equal(all.filter((x) => /当前使用/.test(x)).length, 1, "当前预设标「当前使用」");
 // 只清重复的那份（旧版本有方案用着，留着）
-await page.click(`${rowSel}:has-text("【众生相】") input`);
 await page.click('[data-mc-act="clean-sel"]');
 await page.waitForFunction(() => /已清理 1 项/.test(document.querySelector('[data-mc="sub"]')?.textContent || ""), null, { timeout: 10000 });
 assert.deepEqual(calls.del.map((x) => x.name), ["双人成行 V6.0(1)"], "删了重复的那份");
@@ -177,7 +177,6 @@ await page.screenshot({ path: S + "c-8-taro-clean.png" });
 await page.evaluate(() => window.__mcdonalds.open("organize"));
 await page.waitForTimeout(300);
 await page.screenshot({ path: S + "c-9-taro-organize.png" });
-assert.ok(schemeWarned, "可清理项里方案在用的预设要写明（「【众生相】Claude-Lite-v1.7」被方案「旧文风」用着）");
 assert.deepEqual(errs, []);
 console.log("清理与体检检查全部通过");
 await browser.close();

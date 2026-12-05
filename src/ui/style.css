@@ -10605,6 +10605,10 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   #mcd-root#mcd-root.pa-kb-open .pa-tabs {
     display: none !important;
   }
+  /* 2.15.15 多选、删除、新建时底栏让位：2.15.6 底栏的 display: flex !important 压过了原来的让位规则，底栏盖住多选栏、删除栏和新建胶囊 */
+  #mcd-root#mcd-root:is(.pa-acting, .pa-selecting) .pa-tabs {
+    display: none !important;
+  }
   #mcd-root#mcd-root.pa-kb-open .pa-scroll,
   #mcd-root#mcd-root.pa-kb-open [data-page="health"] > .pa-scroll.mdl-page,
   #mcd-root#mcd-root.pa-kb-open [data-page="clean"] > .pa-scroll.mdl-page {
@@ -10903,3 +10907,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 /* 2.15.9 「展开正文」：正文框撑满弹窗剩下的高度。2.15.6 改成随内容增高后，展开只收起了其他设置，框还是原来那么高、下面一大片空白 */
 #mcd-root#mcd-root .pa-sheet.pa-sheet-edit.pa-sheet-max > .pa-sheet-body > .pa-form { min-height: 100%; }
 #mcd-root#mcd-root .pa-sheet.pa-sheet-edit.pa-sheet-max .pa-edit-text { flex: 1 0 auto !important; }
+
+/* 2.15.15 余额两行：上方 12px 外边距穿出 .pa-bal-acc，展开动画量到的高度和停下后不一样，结束时跳一下。外边距并进内边距，看起来一样 */
+#mcd-root#mcd-root .pa-live .pa-bal-acc > .pa-live-kv { margin-top: 0; padding-top: 24px; }

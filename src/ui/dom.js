@@ -103,7 +103,8 @@ function toastIcon(type) {
   return '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><circle cx="12" cy="8.2" r=".8" fill="currentColor" stroke="none"/></svg>';
 }
 function toast(msg, type = "info") {
-  const plain = String(msg ?? "").replace(/<[^>]*>/g, "").trim();
+  // 2.15.15 提示都是纯文字，显示时转义；不再删掉「<…>」，免得「<blend>」「<think>」这类标签名被吃掉
+  const plain = String(msg ?? "").trim();
   const kind = ["success", "error", "warning", "info"].includes(type) ? type : "info";
   if (rootEl && !rootEl.hidden) {
     const host = toastHost();
@@ -1275,11 +1276,14 @@ const EASE_ACC = "cubic-bezier(0.2, 0, 0, 1)";
 function accIn(node, ms = 220) {
   node && (node._accTok = {});
   if (!node?.isConnected || reducedMotion() || typeof node.animate !== "function") return Promise.resolve();
-  const interrupting = !!node._accAnim;
+  // 2.15.15 只有还在播的动画才算打断；收起后留下的旧动画会让重新展开从全高开始，看不到展开
+  const interrupting = node._accAnim?.playState === "running";
   const fromH = interrupting ? node.offsetHeight : 1;
   const fromO = interrupting ? (parseFloat(getComputedStyle(node).opacity) || 0.35) : 0.35;
   node._accAnim?.cancel();
-  const h = node.scrollHeight;
+  // 2.15.15 量排版高度，不量 scrollHeight：开关、小按钮的触控热区（绝对定位的伪元素）伸出底边会把 scrollHeight 撑高，
+  // 展开到最后会缩回一截、跳一下
+  const h = node.offsetHeight || node.scrollHeight;
   if (!h) return Promise.resolve();
   node.style.overflow = "hidden";
   const a = node.animate([{ height: fromH + "px", opacity: fromO }, { height: h + "px", opacity: 1 }], { duration: ms, easing: EASE_ACC });

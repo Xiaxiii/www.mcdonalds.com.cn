@@ -517,16 +517,18 @@ function mountCleanup(sec) {
       kind: "preset",
       name: r.name,
       size: r.size,
-      reason: mdlCleanReason(r),
+      // 2.15.15 方案、连接配置用着的预设写明谁在用，且不默认勾选：清掉后套用那个方案会报「预设已不存在」
+      reason: [...r.inUse.map((w) => `${w}在用`), mdlCleanReason(r)].join(" · "),
+      inUse: r.inUse.length > 0,
       recoverable: true
     }));
-    // 初次扫描默认全选；后续刷新保留用户勾选状态，新出现的默认勾选
+    // 初次扫描默认全选；后续刷新保留用户勾选状态，新出现的默认勾选；有人在用的都不默认勾选
     if (!st.scannedOnce) {
-      st.sel = new Set(st.cleanables.map((x) => x.id));
+      st.sel = new Set(st.cleanables.filter((x) => !x.inUse).map((x) => x.id));
     } else {
       const valid = new Set(st.cleanables.map((x) => x.id));
       for (const id of [...st.sel]) if (!valid.has(id)) st.sel.delete(id);
-      for (const item of st.cleanables) if (!prevIds.has(item.id)) st.sel.add(item.id);
+      for (const item of st.cleanables) if (!prevIds.has(item.id) && !item.inUse) st.sel.add(item.id);
     }
     st.scannedOnce = true;
     readQuickMetrics();
