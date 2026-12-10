@@ -58,9 +58,11 @@ function syncViewport() {
   // 以前跟着可视区缩短、挪位：iOS 26 报的可视区停在地址栏胶囊上方，面板下面空出一截透出酒馆页面，挪位又常常挪错
   // 页面本身被键盘压矮时（部分安卓）照页面高度缩，不然面板下半截伸到页面外
   const active = document.activeElement;
-  const typing = !r.hidden && !!active && r.contains(active) && isEditableNode(active) && !!window.matchMedia?.("(pointer: coarse)").matches && r._paLastVh > 0;
+  // 2.15.20 失焦后键盘还要滑一会儿才落下：这段时间（_paKbHold）照样不缩，不然面板先缩到键盘上方、露出底下的页面，键盘落下后才长回来
+  const holding = (r._paKbHold || 0) > Date.now();
+  const typing = !r.hidden && r._paLastVh > 0 && (holding || !!active && r.contains(active) && isEditableNode(active) && !!window.matchMedia?.("(pointer: coarse)").matches);
   const docH = document.documentElement.clientHeight || 0;
-  const h = typing ? (docH > 120 ? Math.min(r._paLastVh, docH) : r._paLastVh) : vvH;
+  const h = typing ? Math.max(vvH, docH > 120 ? Math.min(r._paLastVh, docH) : r._paLastVh) : vvH;
   if (h > 0 && r._paLastVh !== h) {
     r._paLastVh = h;
     r.style.setProperty("--pa-vh", h + "px");
@@ -161,7 +163,16 @@ function buildRoot() {
   let kbOutT = 0;
   const onFocusIn = () => { clearTimeout(kbOutT); updateKbState(rootEl2); };
   // 键盘收起的那次可视区变化可能早于失焦：失焦后再对一次高度
-  const onFocusOut = () => { clearTimeout(kbOutT); kbOutT = setTimeout(() => syncViewport(), 50); };
+  let kbHoldT = 0;
+  const onFocusOut = (e) => {
+    clearTimeout(kbOutT);
+    kbOutT = setTimeout(() => syncViewport(), 50);
+    if (isEditableNode(e.target) && window.matchMedia?.("(pointer: coarse)").matches) {
+      rootEl2._paKbHold = Date.now() + 600;
+      clearTimeout(kbHoldT);
+      kbHoldT = setTimeout(() => syncViewport(), 650);
+    }
+  };
   rootEl2.addEventListener("focusin", onFocusIn, true);
   rootEl2.addEventListener("focusout", onFocusOut, true);
   window.addEventListener("resize", onVp, { passive: true });
@@ -177,6 +188,7 @@ function buildRoot() {
   cleanups.push(() => {
     cancelAnimationFrame(vpRaf);
     clearTimeout(kbOutT);
+    clearTimeout(kbHoldT);
     rootEl2?.removeEventListener("focusin", onFocusIn, true);
     rootEl2?.removeEventListener("focusout", onFocusOut, true);
     window.removeEventListener("resize", onVp);
