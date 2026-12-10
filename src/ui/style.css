@@ -49,6 +49,11 @@
 }
 #mcd-root[hidden] { display: none; }
 html.mcd-open body { overflow: hidden; }
+/* 2.15.18 iOS 26 的地址栏、键盘上方的工具条是半透明的，浮在可视区下面，透出的是面板底下的酒馆页面。面板下面接一截同色底。
+   只往下接 40vh（键盘开着时面板也比这高，接得上），不四周铺满：面板是单独的合成层，铺大了手机显存吃紧 */
+@media (pointer: coarse) and (max-width: 999px) {
+    #mcd-root { box-shadow: 0 40vh 0 0 var(--pa-tint); }
+}
 /* 2.8.0 面板打开时提示浮在面板之上，可点按关闭 */
 html.mcd-open #toast-container { z-index: 10030 !important; }
 html.mcd-open #toast-container > .toast { cursor: pointer; }
@@ -2800,7 +2805,7 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 #mcd-root .pa-mgrow:not(.open) { content-visibility: auto; contain-intrinsic-size: auto 46px; }
 #mcd-root .pa-sheet-merge .pa-sheet-body { scroll-padding-top: 11em; }
 /* 2.15.16 弹窗正文的通用内边距带 !important，盖掉了上面的 padding-top: 0：吸顶表头停在离顶 12px 处，上面露出滚过去的内容，左右也和正文差一截 */
-#mcd-root#mcd-root .pa-sheet.pa-sheet-merge > .pa-sheet-body { padding: 0 var(--pa-mpad) 12px !important; }
+#mcd-root#mcd-root .pa-sheet.pa-sheet-merge > .pa-sheet-body { padding: 0 var(--pa-mpad) 12px !important; overscroll-behavior-y: none; }
 /* 2.15.16 窄屏上筛选按钮一行横滑，不折成两行，吸顶表头少占一行 */
 @media (max-width: 520px) {
     #mcd-root .pa-merge-filters { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 calc(-1 * var(--pa-mpad)); padding: 0 var(--pa-mpad); scroll-padding: 0 var(--pa-mpad); }

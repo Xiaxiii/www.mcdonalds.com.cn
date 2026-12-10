@@ -79,7 +79,9 @@ function syncViewport() {
   if (!r.hidden) {
     const vvOff = vv?.offsetTop && Math.abs(vv.offsetTop) > 1 ? Math.round(vv.offsetTop) : 0;
     r.style.top = vvOff ? vvOff + "px" : "0px";
-    const off = r.getBoundingClientRect().top - vvOff;
+    // 2.15.18 可视区顶端在 getBoundingClientRect 坐标里的位置，用贴在布局视口顶上的探针量，不直接当成 vvOff：
+    // 有的 iOS 版本这套坐标从可视区算起，以前在那里把 vvOff 再补一遍，键盘一开面板就往下掉 vvOff，换框、打字时跟着乱跳
+    const off = r.getBoundingClientRect().top - (probe.getBoundingClientRect().top + vvOff);
     if (Math.abs(off) > 1) r.style.top = Math.round(vvOff - off) + "px";
   }
   updateKbState(r, w, h);
