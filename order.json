@@ -51,6 +51,7 @@
  "ui/rxpage.js",
  "ui/importer.js",
  "ui/more.js",
+ "ui/setlayout.js",
  "ui/style.css",
  "ui/app.js",
  "main.js"

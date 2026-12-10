@@ -849,6 +849,7 @@ var PA_SET_ICO = {
   check: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.2 8.4l3.1 3.1 6.5-6.8"/></svg>',
   close: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg>',
   sync: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.3-3.4M13 2.8v2.7h-2.7"/></svg>',
+  layout: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="4" rx="1"/><rect x="2.5" y="9.5" width="4.5" height="4" rx="1"/><rect x="9" y="9.5" width="4.5" height="4" rx="1"/></svg>',
   down: '<svg class="pa-set-ico" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5v8.2M4.8 7.8L8 11l3.2-3.2M3 13.5h10"/></svg>',
   chev: '<svg class="pa-set-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>'
 };
@@ -881,21 +882,24 @@ function addSettingsEntry() {
         <b><span class="pa-appname">${esc(appName())}</span><span class="pa-set-badge">v${esc(VERSION)}</span></b>
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
       </div>
-      <div class="inline-drawer-content">
-        <div class="pa-set-intro">整理预设、跨预设缝合、角色卡世界书与正则联动、回复检查、连接与体检清理。</div>
-        <div class="pa-set-btns">
+      <div class="inline-drawer-content"><div class="pa-set-body"></div></div>
+    </div>
+  </div>`);
+  // 2.15.21 内容按「自定义布局」拼：每块单独生成，顺序、显示与否、间距等看 setLayout()（见 ui/setlayout.js）
+  const parts = (L) => ({
+    intro: `<div class="pa-set-intro">整理预设、跨预设缝合、角色卡世界书与正则联动、回复检查、连接与体检清理。</div>`,
+    actions: `<div class="pa-set-btns">
           <div class="menu_button menu_button_icon pa-set-primary" data-a="open" tabindex="0" role="button">${PA_SET_ICO.open}<span>打开<span class="pa-appname">${esc(appName())}</span></span></div>
           <div class="menu_button menu_button_icon pa-set-secondary" data-a="health" tabindex="0" role="button">${PA_SET_ICO.health}<span>体检</span></div>
-        </div>
-        <div class="pa-set-card">
-          <div class="pa-set-row pa-set-namerow">${nameRowHtml()}</div>
-          <div class="pa-set-row">
+        </div>`,
+    name: `<div class="pa-set-row pa-set-namerow">${nameRowHtml()}</div>`,
+    version: `<div class="pa-set-row">
             <span class="pa-set-k">版本</span>
             <span class="pa-set-v">${esc(VERSION)}${kind}<small class="pa-set-by">by EC</small></span>
             ${EXT_DIR ? `<div class="menu_button menu_button_icon pa-set-mini" data-a="check" tabindex="0" role="button">${PA_SET_ICO.sync}<span>检查更新</span></div>` : ""}
           </div>
-          <div class="pa-set-status" hidden></div>
-          <div class="pa-set-row pa-set-optrow">
+          <div class="pa-set-status" hidden></div>`,
+    pull: `<div class="pa-set-row pa-set-optrow">
             <div class="pa-set-kwrap">
               <span class="pa-set-k-main">防止下拉误刷新</span>
               <div class="pa-set-why" data-a="why" tabindex="0" role="button" aria-label="说明" aria-expanded="false" title="说明">?</div>
@@ -905,29 +909,61 @@ function addSettingsEntry() {
               <span class="pa-set-track" aria-hidden="true"><span class="pa-set-thumb"></span></span>
             </label>
           </div>
-          <div class="pa-set-note pa-set-whynote" hidden>在页面顶部往下拖时，浏览器会刷新整个酒馆（iPhone、iPad 的 Safari 最常见，安卓 Chrome 也会）。开启后阻止这种刷新，浏览器自带的刷新按钮仍可正常使用。</div>
-          <div class="pa-set-row pa-set-optrow">
+          <div class="pa-set-note pa-set-whynote" hidden>在页面顶部往下拖时，浏览器会刷新整个酒馆（iPhone、iPad 的 Safari 最常见，安卓 Chrome 也会）。开启后阻止这种刷新，浏览器自带的刷新按钮仍可正常使用。</div>`,
+    entry: `<div class="pa-set-row pa-set-optrow">
             <span class="pa-set-k-main">打开入口</span>
             <span class="pa-set-selectwrap">
               <select class="text_pole pa-set-select" data-opt="entry" aria-label="打开入口">${ENTRY_MODES.map(([k, l]) => `<option value="${k}" ${k === entryMode() ? "selected" : ""}>${l}</option>`).join("")}</select>
               ${PA_SET_ICO.chev}
             </span>
           </div>
-          <div class="pa-set-note pa-noentry" ${entryMode() === "none" ? "" : "hidden"}>${NO_ENTRY_NOTE}</div>
-        </div>
-        <div class="pa-set-folds">
-          <div class="pa-set-maint"></div>
-          ${log.length ? `<details class="pa-set-log pa-set-fold"><summary><span class="pa-set-fold-t">更新说明</span><small class="pa-set-sum">${esc(log[0].head)}</small>${PA_SET_ICO.chev}</summary><div class="pa-set-logs">${log.slice(0, 2).map((x) => `<div class="pa-set-logv"><b>${esc(x.head)}</b><div>${esc(x.body).replace(/\n/g, "<br>")}</div></div>`).join("")}</div></details>` : ""}
-        </div>
-        <div class="pa-set-foot">除上方按钮与入口外，也可在聊天框发送 <code>/mcd</code> 打开<span class="pa-set-sep" aria-hidden="true">·</span><a href="https://github.com/Xiaxiii/www.mcdonalds.com.cn" target="_blank" rel="noopener">GitHub</a></div>
-      </div>
-    </div>
-  </div>`);
+          <div class="pa-set-note pa-noentry" ${entryMode() === "none" ? "" : "hidden"}>${NO_ENTRY_NOTE}</div>`,
+    compat: `<div class="pa-set-maint"></div>`,
+    log: log.length ? `<details class="pa-set-log pa-set-fold"${L.open.includes("log") ? " open" : ""}><summary><span class="pa-set-fold-t">更新说明</span><small class="pa-set-sum">${esc(log[0].head)}</small>${PA_SET_ICO.chev}</summary><div class="pa-set-logs">${log.slice(0, 2).map((x) => `<div class="pa-set-logv"><b>${esc(x.head)}</b><div>${esc(x.body).replace(/\n/g, "<br>")}</div></div>`).join("")}</div></details>` : "",
+    foot: `<div class="pa-set-foot"><span class="pa-set-foot-t">也可在聊天框发送 <code>/mcd</code> 打开<span class="pa-set-sep" aria-hidden="true">·</span><a href="https://github.com/Xiaxiii/www.mcdonalds.com.cn" target="_blank" rel="noopener">GitHub</a></span><!--diy--></div>`
+  });
+  const diyBtn = `<div class="menu_button menu_button_icon pa-set-mini pa-set-diybtn" data-a="diy" tabindex="0" role="button">${PA_SET_ICO.layout}<span>自定义布局</span></div>`;
+  const body = box.querySelector(".pa-set-body");
+  let card = null;
+  // 「自定义布局」按钮一直在最下面：底部说明是最后一块就和它放一行，否则单独一行
+  function renderBody(L = setLayout(), preview = false) {
+    body.dataset.density = L.density;
+    body.dataset.font = L.font;
+    body.dataset.radius = L.radius;
+    body.dataset.actions = L.actions;
+    body.classList.toggle("is-preview", preview);
+    body.inert = preview;
+    let html = setBodyHtml(L, parts(L));
+    if (html.endsWith("<!--diy--></div>")) html = html.replace("<!--diy-->", diyBtn);
+    else html = html.replace("<!--diy-->", "") + `<div class="pa-set-foot pa-set-foot-diy">${diyBtn}</div>`;
+    body.innerHTML = html;
+    const m = body.querySelector(".pa-set-maint");
+    card = m ? mountCompatCard(m, { openHealth: () => open("health"), open: L.open.includes("compat") }) : null;
+  }
+  renderBody();
+  function enterDiy() {
+    if (box.querySelector(".pa-set-diyhost")) return;
+    const host = el(`<div class="pa-set-diyhost"></div>`);
+    body.before(host);
+    mountSetDiy(host, {
+      onChange: (d) => renderBody(d, true),
+      onDone: (synced) => {
+        host.remove();
+        renderBody();
+        if (synced) toast("布局已同步", "success");
+        const b = body.querySelector("[data-a=diy]");
+        softFocus(b, { preventScroll: true });
+        b?.scrollIntoView({ block: "nearest" });
+      }
+    });
+    softFocus(host.querySelector(".pa-set-diy-grip"), { preventScroll: true });
+    host.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }
   // 维护模块的卡片自己处理点击（data-c），和这里的 data-a 分开
-  const card = mountCompatCard(box.querySelector(".pa-set-maint"), { openHealth: () => open("health") });
-  box.querySelector(".inline-drawer-toggle")?.addEventListener("click", () => setTimeout(() => { syncSettingsCardTheme(box); card.refresh(); }, 0));
-  const status = box.querySelector(".pa-set-status");
+  box.querySelector(".inline-drawer-toggle")?.addEventListener("click", () => setTimeout(() => { syncSettingsCardTheme(box); card?.refresh(); }, 0));
   const say = (html, cls = "") => {
+    const status = body.querySelector(".pa-set-status");
+    if (!status) return;
     status.hidden = false;
     status.className = "pa-set-status " + cls;
     status.innerHTML = html;
@@ -937,6 +973,7 @@ function addSettingsEntry() {
     if (a === "open") return open();
     if (a === "health") return open("health");
     if (a === "reload") return location.reload();
+    if (a === "diy") return enterDiy();
     if (a === "why") {
       const n = box.querySelector(".pa-set-whynote");
       n.hidden = !n.hidden;

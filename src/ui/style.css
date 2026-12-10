@@ -788,6 +788,19 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
   gap: 12px;
   padding: 6px 2px 8px;
 }
+/* 2.15.21 自定义布局：间距、字号、圆角都挂在 .pa-set-body 上，编辑器在它外面，不跟着草稿变 */
+#mcd-settings .pa-set-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--set-gap, 12px);
+}
+#mcd-settings .pa-set-body[data-density="compact"] { --set-gap: 8px; --set-row: 40px; --set-pady: 5px; --set-btn: 36px; }
+#mcd-settings .pa-set-body[data-density="roomy"] { --set-gap: 16px; --set-row: 56px; --set-pady: 13px; --set-btn: 44px; }
+#mcd-settings .pa-set-body[data-font="s"] { font-size: 0.93em; }
+#mcd-settings .pa-set-body[data-font="l"] { font-size: 1.1em; }
+#mcd-settings .pa-set-body[data-radius="square"] { --set-r: 4px; --set-r-ctl: 4px; --set-r-mini: 4px; }
+#mcd-settings .pa-set-body[data-radius="round"] { --set-r: 22px; --set-r-ctl: 999px; --set-r-mini: 999px; }
+#mcd-settings .pa-set-body[data-actions="stack"] .pa-set-btns { grid-template-columns: minmax(0, 1fr); }
 #mcd-settings .pa-set-intro {
   margin: 0;
   color: inherit;
@@ -813,10 +826,10 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
   gap: 6px;
   width: auto;
   min-width: 0;
-  min-height: 40px;
+  min-height: var(--set-btn, 40px);
   margin: 0;
   padding: 0 14px;
-  border-radius: 10px;
+  border-radius: var(--set-r-ctl, 10px);
   border: 1px solid var(--set-border-hi);
   background: var(--set-surface);
   color: inherit;
@@ -909,27 +922,22 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
 #mcd-settings .pa-set-card,
 #mcd-settings .pa-set-fold {
   border: 1px solid var(--set-border);
-  border-radius: 14px;
+  border-radius: var(--set-r, 14px);
   background: var(--set-surface);
   margin: 0;
   overflow: hidden;
-}
-#mcd-settings .pa-set-folds {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
 }
 #mcd-settings .pa-set-card .pa-set-row {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 48px;
+  min-height: var(--set-row, 48px);
   margin: 0;
-  padding: 9px 14px;
+  padding: var(--set-pady, 9px) 14px;
   flex-wrap: nowrap;
 }
-#mcd-settings .pa-set-card .pa-set-row + .pa-set-row,
-#mcd-settings .pa-set-card .pa-set-optrow {
+#mcd-settings .pa-set-card > .pa-set-blk + .pa-set-blk,
+#mcd-settings .pa-set-card > .pa-set-row + .pa-set-row {
   border-top: 1px solid var(--set-border);
 }
 #mcd-settings .pa-set-k {
@@ -970,7 +978,7 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
   flex: none;
   min-height: 30px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--set-r-mini, 8px);
   font-size: 0.82em;
   font-weight: 400;
   background: var(--set-surface-hi);
@@ -992,7 +1000,7 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
   margin: 0;
   padding: 0 10px;
   border: 1px solid var(--set-border-hi);
-  border-radius: 8px;
+  border-radius: var(--set-r-mini, 8px);
   background: var(--set-surface-hi);
   color: inherit;
   font-family: inherit;
@@ -1088,7 +1096,7 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
   margin: 0;
   padding: 0 30px 0 12px;
   border: 1px solid var(--set-border-hi);
-  border-radius: 9px;
+  border-radius: var(--set-r-mini, 9px);
   background: var(--set-surface-hi);
   color: inherit;
   font-family: inherit;
@@ -1145,8 +1153,8 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 48px;
-  padding: 10px 14px;
+  min-height: var(--set-row, 48px);
+  padding: calc(var(--set-pady, 9px) + 1px) 14px;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
@@ -1230,14 +1238,22 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
   font-variant-numeric: tabular-nums;
 }
 #mcd-settings .pa-set-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
   padding: 0 2px;
+}
+#mcd-settings .pa-set-foot-t {
+  flex: 1 1 auto;
+  min-width: 0;
   font-size: 0.8em;
   line-height: 1.6;
   opacity: 0.62;
   white-space: normal;
   overflow-wrap: anywhere;
 }
+#mcd-settings .pa-set-foot .pa-set-diybtn { margin-left: auto; }
 #mcd-settings .pa-set-foot .pa-set-sep {
   margin: 0 6px;
   opacity: 0.6;
@@ -1255,6 +1271,161 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
   background: var(--set-surface);
   border: 1px solid var(--set-border);
   color: inherit;
+}
+/* 2.15.21 自定义布局编辑器 */
+#mcd-settings .pa-set-diyhost { scroll-margin-top: 8px; }
+#mcd-settings .pa-set-diy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+#mcd-settings .pa-set-diy-head {
+  display: grid;
+  gap: 3px;
+  padding: 0 2px;
+}
+#mcd-settings .pa-set-diy-head b { font-size: 1em; font-weight: 700; }
+#mcd-settings .pa-set-diy-head span { font-size: 0.82em; line-height: 1.55; opacity: 0.68; }
+#mcd-settings .pa-set-diy-list {
+  list-style: none;
+  padding: 0;
+  overflow: visible;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#mcd-settings .pa-set-diy-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 46px;
+  margin: 0;
+  padding: 4px 14px 4px 4px;
+  background: transparent;
+}
+#mcd-settings .pa-set-diy-item + .pa-set-diy-item { border-top: 1px solid var(--set-border); }
+#mcd-settings .pa-set-diy-item.is-off .pa-set-diy-name { opacity: 0.5; text-decoration: line-through; text-decoration-thickness: 1px; }
+#mcd-settings .pa-set-diy-item.is-drag {
+  position: relative;
+  z-index: 1;
+  border-radius: 10px;
+  border-top-color: transparent;
+  background: var(--set-surface-hi);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.16);
+}
+#mcd-settings .pa-set-diy-item.is-drag + .pa-set-diy-item { border-top-color: transparent; }
+#mcd-settings .pa-set-diy-grip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: none;
+  opacity: 0.55;
+  -webkit-tap-highlight-color: transparent;
+}
+#mcd-settings .pa-set-diy-item.is-drag .pa-set-diy-grip { cursor: grabbing; opacity: 0.9; }
+#mcd-settings .pa-set-diy-grip .pa-set-ico { width: 16px; height: 16px; }
+#mcd-settings .pa-set-diy-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.92em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#mcd-settings .pa-set-diy-opt .pa-set-k-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#mcd-settings .pa-set-seg {
+  flex: none;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--set-border-hi);
+  border-radius: 9px;
+  background: var(--set-surface);
+}
+#mcd-settings .pa-set-seg button {
+  appearance: none;
+  -webkit-appearance: none;
+  min-width: 3.2em;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.84em;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+#mcd-settings .pa-set-seg button[aria-checked="true"] {
+  background: var(--set-ink);
+  color: var(--set-on-ink);
+}
+@media (hover: hover) {
+  #mcd-settings .pa-set-seg button[aria-checked="false"]:hover { background: var(--set-surface-hi); }
+  #mcd-settings .pa-set-diy-grip:hover { opacity: 0.85; }
+  #mcd-settings .pa-set-diy-reset:hover { opacity: 1; }
+}
+#mcd-settings .pa-set-seg button:focus-visible,
+#mcd-settings .pa-set-diy-grip:focus-visible,
+#mcd-settings .pa-set-diy-reset:focus-visible {
+  outline: 2px solid var(--set-ink);
+  outline-offset: 1px;
+}
+#mcd-settings .pa-set-diy-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#mcd-settings .pa-set-diy-bar .menu_button { min-width: 5.5em; }
+#mcd-settings .pa-set-diy-reset {
+  appearance: none;
+  -webkit-appearance: none;
+  margin: 0 auto 0 0;
+  padding: 10px 4px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: 0.86em;
+  opacity: 0.72;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+#mcd-settings .pa-set-diy-label {
+  margin-top: 6px;
+  padding: 10px 2px 0;
+  border-top: 1px solid var(--set-border-hi);
+  font-size: 0.8em;
+  opacity: 0.64;
+}
+#mcd-settings .pa-set-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  #mcd-settings .pa-set-seg button { transition: none; }
 }
 @media (max-width: 360px) {
   #mcd-settings .pa-set-btns {

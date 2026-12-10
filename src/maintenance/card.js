@@ -1,6 +1,6 @@
 // 维护模块 · 扩展页设置框里的「加载与兼容」小卡片。
 // 平时只显示不用发请求就能知道的状态；详细检查点按钮才做。深度统计、清理等放在面板里，不塞进这里。
-function mountCompatCard(box, { openHealth } = {}) {
+function mountCompatCard(box, { openHealth, open = false } = {}) {
   const yes = (v) => v === true ? "是" : v === false ? "否" : "未知";
   function quickHtml() {
     const q = compatQuick();
@@ -33,7 +33,7 @@ function mountCompatCard(box, { openHealth } = {}) {
     const running = Object.entries(q.running).filter(([, v]) => v).map(([k]) => names[k]);
     return running.length ? `在运行：${running.join("、")}` : "没发现相关扩展";
   }
-  box.innerHTML = `<details class="pa-set-fold"><summary><span class="pa-set-fold-t">加载与兼容</span><small class="pa-set-sum">${esc(sumText())}</small><svg class="pa-set-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
+  box.innerHTML = `<details class="pa-set-fold"${open ? " open" : ""}><summary><span class="pa-set-fold-t">加载与兼容</span><small class="pa-set-sum">${esc(sumText())}</small><svg class="pa-set-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></summary>
     <div class="pa-set-fold-body">
     <div class="pa-set-quick">${quickHtml()}</div>
     <div class="pa-set-full"></div>
