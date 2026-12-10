@@ -2801,6 +2801,12 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 #mcd-root .pa-sheet-merge .pa-sheet-body { scroll-padding-top: 11em; }
 /* 2.15.16 弹窗正文的通用内边距带 !important，盖掉了上面的 padding-top: 0：吸顶表头停在离顶 12px 处，上面露出滚过去的内容，左右也和正文差一截 */
 #mcd-root#mcd-root .pa-sheet.pa-sheet-merge > .pa-sheet-body { padding: 0 var(--pa-mpad) 12px !important; }
+/* 2.15.16 窄屏上筛选按钮一行横滑，不折成两行，吸顶表头少占一行 */
+@media (max-width: 520px) {
+    #mcd-root .pa-merge-filters { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin: 0 calc(-1 * var(--pa-mpad)); padding: 0 var(--pa-mpad); scroll-padding: 0 var(--pa-mpad); }
+    #mcd-root .pa-merge-filters::-webkit-scrollbar { display: none; }
+    #mcd-root .pa-mfilter { flex: none; }
+}
 /* 2.11.8 当前连接：网址在名称下面，模型按钮占满一行，不再带左侧标签；余额、流式两行共用标签列，
    标签对齐各行第一行；右边一条边上依次是余额的查询按钮、「每轮自动」开关、流式开关 */
 #mcd-root .pa-live > .pa-live-url { margin: 4px 0 0; font-size: var(--pa-fs-s); line-height: 1.4; color: var(--pa-dim); }
@@ -8198,6 +8204,13 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   }
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-expanded {
     padding-top: var(--pa-sat, env(safe-area-inset-top, 0px)) !important;
+  }
+  /* 2.15.16 键盘打开时可视区只剩一半左右，上边距还按打开时的整屏高度算（约 120px），编辑窗正文只剩两三行。键盘开着时顶到安全区，拖动条也收起 */
+  #mcd-root#mcd-root.pa-kb-open .pa-sheet-mask.pa-mask-full-m {
+    padding-top: var(--pa-sat, env(safe-area-inset-top, 0px)) !important;
+  }
+  #mcd-root#mcd-root.pa-kb-open .pa-sheet.pa-sheet-full-m > .pa-sheet-grab {
+    display: none;
   }
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-dragging,
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-dragging > .pa-sheet.pa-sheet-full-m {
