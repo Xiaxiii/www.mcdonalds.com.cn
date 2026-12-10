@@ -52,8 +52,15 @@ function syncViewport() {
   if (!r) return;
   const vv = window.visualViewport;
   const rawH = vv?.height && vv.height > 120 ? vv.height : window.innerHeight || document.documentElement.clientHeight || 0;
-  const h = Math.round(rawH);
+  const vvH = Math.round(rawH);
   const w = Math.round(vv?.width || window.innerWidth || document.documentElement.clientWidth || 0);
+  // 2.15.19 手机上在面板里打字时，面板保持弹键盘前的高度和位置，键盘直接盖住下半截。
+  // 以前跟着可视区缩短、挪位：iOS 26 报的可视区停在地址栏胶囊上方，面板下面空出一截透出酒馆页面，挪位又常常挪错
+  // 页面本身被键盘压矮时（部分安卓）照页面高度缩，不然面板下半截伸到页面外
+  const active = document.activeElement;
+  const typing = !r.hidden && !!active && r.contains(active) && isEditableNode(active) && !!window.matchMedia?.("(pointer: coarse)").matches && r._paLastVh > 0;
+  const docH = document.documentElement.clientHeight || 0;
+  const h = typing ? (docH > 120 ? Math.min(r._paLastVh, docH) : r._paLastVh) : vvH;
   if (h > 0 && r._paLastVh !== h) {
     r._paLastVh = h;
     r.style.setProperty("--pa-vh", h + "px");
@@ -77,14 +84,14 @@ function syncViewport() {
   if (r._paLastSab !== sab) { r._paLastSab = sab; r.style.setProperty("--pa-sab", sab + "px"); }
   // 外层被别的样式改了定位基准（transform 等）时，面板顶部会偏移：补回来
   if (!r.hidden) {
-    const vvOff = vv?.offsetTop && Math.abs(vv.offsetTop) > 1 ? Math.round(vv.offsetTop) : 0;
+    const vvOff = !typing && vv?.offsetTop && Math.abs(vv.offsetTop) > 1 ? Math.round(vv.offsetTop) : 0;
     r.style.top = vvOff ? vvOff + "px" : "0px";
     // 2.15.18 可视区顶端在 getBoundingClientRect 坐标里的位置，用贴在布局视口顶上的探针量，不直接当成 vvOff：
     // 有的 iOS 版本这套坐标从可视区算起，以前在那里把 vvOff 再补一遍，键盘一开面板就往下掉 vvOff，换框、打字时跟着乱跳
     const off = r.getBoundingClientRect().top - (probe.getBoundingClientRect().top + vvOff);
     if (Math.abs(off) > 1) r.style.top = Math.round(vvOff - off) + "px";
   }
-  updateKbState(r, w, h);
+  updateKbState(r, w, vvH);
 }
 function isEditableNode(el) {
   if (!(el instanceof HTMLElement)) return false;
@@ -153,7 +160,8 @@ function buildRoot() {
   };
   let kbOutT = 0;
   const onFocusIn = () => { clearTimeout(kbOutT); updateKbState(rootEl2); };
-  const onFocusOut = () => { clearTimeout(kbOutT); kbOutT = setTimeout(() => updateKbState(rootEl2), 50); };
+  // 键盘收起的那次可视区变化可能早于失焦：失焦后再对一次高度
+  const onFocusOut = () => { clearTimeout(kbOutT); kbOutT = setTimeout(() => syncViewport(), 50); };
   rootEl2.addEventListener("focusin", onFocusIn, true);
   rootEl2.addEventListener("focusout", onFocusOut, true);
   window.addEventListener("resize", onVp, { passive: true });

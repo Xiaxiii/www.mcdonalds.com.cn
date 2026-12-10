@@ -49,11 +49,6 @@
 }
 #mcd-root[hidden] { display: none; }
 html.mcd-open body { overflow: hidden; }
-/* 2.15.18 iOS 26 的地址栏、键盘上方的工具条是半透明的，浮在可视区下面，透出的是面板底下的酒馆页面。面板下面接一截同色底。
-   只往下接 40vh（键盘开着时面板也比这高，接得上），不四周铺满：面板是单独的合成层，铺大了手机显存吃紧 */
-@media (pointer: coarse) and (max-width: 999px) {
-    #mcd-root { box-shadow: 0 40vh 0 0 var(--pa-tint); }
-}
 /* 2.8.0 面板打开时提示浮在面板之上，可点按关闭 */
 html.mcd-open #toast-container { z-index: 10030 !important; }
 html.mcd-open #toast-container > .toast { cursor: pointer; }
@@ -8209,13 +8204,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   }
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-expanded {
     padding-top: var(--pa-sat, env(safe-area-inset-top, 0px)) !important;
-  }
-  /* 2.15.16 键盘打开时可视区只剩一半左右，上边距还按打开时的整屏高度算（约 120px），编辑窗正文只剩两三行。键盘开着时顶到安全区，拖动条也收起 */
-  #mcd-root#mcd-root.pa-kb-open .pa-sheet-mask.pa-mask-full-m {
-    padding-top: var(--pa-sat, env(safe-area-inset-top, 0px)) !important;
-  }
-  #mcd-root#mcd-root.pa-kb-open .pa-sheet.pa-sheet-full-m > .pa-sheet-grab {
-    display: none;
   }
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-dragging,
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-dragging > .pa-sheet.pa-sheet-full-m {
