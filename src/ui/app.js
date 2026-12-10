@@ -157,6 +157,13 @@ function buildRoot() {
   window.addEventListener("resize", onVp, { passive: true });
   window.addEventListener("orientationchange", onVp, { passive: true });
   window.visualViewport?.addEventListener("resize", onVp, { passive: true });
+  // 2.15.16 iOS 键盘开着时换一个输入框，可视区只滚动、不改大小：不跟着 scroll 重定位，面板会停在旧位置，偏上或偏下一截
+  let vvRaf = 0;
+  const onVvScroll = () => {
+    if (vvRaf) return;
+    vvRaf = requestAnimationFrame(() => { vvRaf = 0; syncViewport(); });
+  };
+  window.visualViewport?.addEventListener("scroll", onVvScroll, { passive: true });
   cleanups.push(() => {
     cancelAnimationFrame(vpRaf);
     clearTimeout(kbOutT);
@@ -165,6 +172,8 @@ function buildRoot() {
     window.removeEventListener("resize", onVp);
     window.removeEventListener("orientationchange", onVp);
     window.visualViewport?.removeEventListener("resize", onVp);
+    cancelAnimationFrame(vvRaf);
+    window.visualViewport?.removeEventListener("scroll", onVvScroll);
   });
   const app = {
     showOrganize(ids) {

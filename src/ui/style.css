@@ -2799,6 +2799,8 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 }
 #mcd-root .pa-mgrow:not(.open) { content-visibility: auto; contain-intrinsic-size: auto 46px; }
 #mcd-root .pa-sheet-merge .pa-sheet-body { scroll-padding-top: 11em; }
+/* 2.15.16 弹窗正文的通用内边距带 !important，盖掉了上面的 padding-top: 0：吸顶表头停在离顶 12px 处，上面露出滚过去的内容，左右也和正文差一截 */
+#mcd-root#mcd-root .pa-sheet.pa-sheet-merge > .pa-sheet-body { padding: 0 var(--pa-mpad) 12px !important; }
 /* 2.11.8 当前连接：网址在名称下面，模型按钮占满一行，不再带左侧标签；余额、流式两行共用标签列，
    标签对齐各行第一行；右边一条边上依次是余额的查询按钮、「每轮自动」开关、流式开关 */
 #mcd-root .pa-live > .pa-live-url { margin: 4px 0 0; font-size: var(--pa-fs-s); line-height: 1.4; color: var(--pa-dim); }
