@@ -39,62 +39,147 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
   const managed = drafts.get(baseDraft.name) === baseDraft;
   const stale = () => managed && drafts.get(baseDraft.name) !== baseDraft || sigOf() !== sig0;
   const tabs = MERGE_TABS.filter(([k]) => k === "prompts" || mergeItems(plan, k).length);
-  let tab = "prompts", filter = "all", wrap = null;
+  let tab = "prompts", filter = "all", wrap = null, panelOpen = false;
   const open = new Set();
+
+  const exportFile = () => {
+    try {
+      if (stale()) throw new Error("目标预设已在别处改动，请关闭后重新比对");
+      downloadPresetJson(baseDraft.name, mergedPreset(plan), "合并");
+      toast("已导出合并后的预设文件，目标预设未改动", "success");
+    } catch (error) { toast("导出失败：" + error.message, "error"); }
+    return false;
+  };
+
+  // 页签并入顶栏同行，省出列表垂直空间
+  const tabsEl = tabs.length > 1
+    ? el(`<div class="pa-seg pa-merge-tabs${tabs.length > 2 ? " is-many" : ""}" role="tablist" aria-label="比对内容">${tabs.map(([k, l]) => `<button type="button" role="tab" data-mtab="${k}">${l}</button>`).join("")}</div>`)
+    : null;
+
   const body = el(`<div class="pa-merge">
-    <div class="pa-merge-head">
-      <p class="pa-merge-dir"><span><small>旧版（保留自己的改动）</small><b>${esc(baseDraft.name)}</b></span><i aria-hidden="true">←</i><span><small>新版</small><b>${esc(nextDraft.name)}</b></span></p>
-      ${tabs.length > 1 ? `<div class="pa-seg pa-merge-tabs" role="tablist" aria-label="比对内容">${tabs.map(([k, l]) => `<button type="button" role="tab" data-mtab="${k}">${l}</button>`).join("")}</div>` : ""}
-      <div class="pa-merge-filters" role="group" aria-label="筛选">${MERGE_FILTERS.map(([k, l]) => `<button type="button" class="pa-mfilter" data-mfilter="${k}">${l}<small></small></button>`).join("")}</div>
-      <div class="pa-merge-stat"><span data-mstat aria-live="polite"></span><span class="pa-merge-batch"><button type="button" class="pa-link" data-mbatch="new">改动全选新版</button><button type="button" class="pa-link" data-mbatch="keep">改动全选旧版</button></span></div>
+    <div class="pa-m-panel" hidden>
+      <div class="pa-mpanel-sec">
+        <div class="pa-mpanel-ver">
+          <div class="pa-mpver-row"><small>旧版（保留改动）</small><b>${esc(baseDraft.name)}</b></div>
+          <div class="pa-mpver-row"><small>新版（导入来源）</small><b>${esc(nextDraft.name)}</b></div>
+        </div>
+        ${onSwap ? `<button type="button" class="pa-mpanel-btn" data-mswap><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 7h11m0 0-2.8-2.8M15.5 7l-2.8 2.8M15.5 13h-11m0 0 2.8-2.8M4.5 13l2.8 2.8"/></svg><span>互换新旧版本</span></button>` : ""}
+      </div>
+      <div class="pa-mpanel-sec pa-mpanel-batch" data-mpanel-batch>
+        <small class="pa-mpanel-lbl">批量处理改动项</small>
+        <div class="pa-mpanel-row">
+          <button type="button" class="pa-mbatch-btn" data-mbatch="new">改动全选新版</button>
+          <button type="button" class="pa-mbatch-btn" data-mbatch="keep">改动全选旧版</button>
+        </div>
+      </div>
+      <div class="pa-mpanel-sec pa-mpanel-export">
+        <button type="button" class="pa-mpanel-btn" data-mexport><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3.5v9m0 0-3.2-3.2M10 12.5l3.2-3.2M4 15.5h12"/></svg><span>导出合并后的文件</span></button>
+      </div>
     </div>
-    <div class="pa-merge-list"></div>
+    <div class="pa-m-filters-bar">
+      <div class="pa-merge-filters" role="group" aria-label="筛选">${MERGE_FILTERS.map(([k, l]) => `<button type="button" class="pa-mfilter" data-mfilter="${k}"><span class="pa-mfilter-lbl">${l}</span><small></small></button>`).join("")}</div>
+      <div class="pa-mdesk-batch" data-mdesk-batch>
+        <button type="button" class="pa-mbatch-btn" data-mbatch="new">改动全选新版</button>
+        <button type="button" class="pa-mbatch-btn" data-mbatch="keep">改动全选旧版</button>
+      </div>
+    </div>
+    <div class="pa-m-scroll">
+      <div class="pa-merge-list"></div>
+    </div>
+    <div class="pa-m-summary">
+      <div class="pa-mmeter" aria-hidden="true"><i data-mm="changed"></i><i data-mm="added"></i><i data-mm="removed"></i><i data-mm="same"></i></div>
+      <span data-mstat aria-live="polite"></span>
+    </div>
   </div>`);
+
   const list = body.querySelector(".pa-merge-list");
+  const panel = body.querySelector(".pa-m-panel");
+  const headTools = el(`<div class="pa-mhead-tools">
+    <button type="button" class="pa-mhead-more" data-mtools aria-expanded="false" aria-label="版本、批量与导出" title="版本、批量与导出"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="5" cy="10" r="1.4"/><circle cx="10" cy="10" r="1.4"/><circle cx="15" cy="10" r="1.4"/></svg><span class="pa-mhead-more-txt">更多</span></button>
+  </div>`);
+
+  const setPanel = (v) => {
+    panelOpen = !!v;
+    panel.hidden = !panelOpen;
+    wrap?.toggleAttribute("data-esc-local", panelOpen);
+    if (panelOpen) panel.querySelector("[data-mswap], [data-mpanel-batch]:not([hidden]) button, [data-mexport]")?.focus({ preventScroll: true });
+    else if (panel.contains(document.activeElement)) headTools.querySelector("button").focus();
+    wrap?.querySelectorAll("[data-mtools]").forEach((b) => {
+      b.classList.toggle("on", panelOpen);
+      b.setAttribute("aria-expanded", String(panelOpen));
+    });
+  };
+
   const shown = () => {
     const items = mergeItems(plan, tab);
     const byKey = new Map(items.map((it) => [it.key, it]));
     const seq = tab === "scripts" ? items : mergeSyncOrder(plan, tab).map((k) => byKey.get(k)).filter(Boolean);
     return seq.filter((it) => filter === "all" || it.type === filter);
   };
+
   const rowHtml = (it, n) => {
     const renameOnly = it.renamed && it.type === "changed" && (tab === "prompts" ? (it.a.content || "") === (it.b.content || "") : tab === "regex" && mergeRegexBlob({ ...it.a, scriptName: "" }) === mergeRegexBlob({ ...it.b, scriptName: "" }));
     const choices = MERGE_CHOICES[it.type];
     const off = (it.type === "added" || it.type === "removed") && it.choice === "skip";
     const name = it.name || "（未命名）";
-    return `<div class="pa-mgrow${off ? " pa-mgrow-off" : ""}${open.has(it.key) ? " open" : ""}" data-key="${esc(it.key)}">
+    const tagType = it.type;
+    const isOpen = open.has(it.key);
+    return `<div class="pa-mgrow${off ? " pa-mgrow-off" : ""}${isOpen ? " open" : ""}${choices ? " pa-mgrow-act" : ""}" data-key="${esc(it.key)}" data-type="${tagType}">
       <div class="pa-mgrow-head">
-        ${tab === "scripts" ? "" : `<button type="button" class="pa-mgrip" aria-label="拖动排序：${esc(name)}（方向键上下移动）" title="拖动排序">${ICON.grip}</button>`}
-        <span class="pa-mtag pa-mtag-${renameOnly ? "changed" : it.type}">${renameOnly ? "改名" : MERGE_TAG[it.type]}</span>
-        <button type="button" class="pa-mname" data-mopen aria-expanded="${open.has(it.key)}"><small>${n}.</small> ${esc(name)}</button>
-        ${choices ? `<div class="pa-seg pa-seg-s pa-mchoice" role="group" aria-label="${esc(name)}">${choices.map(([c, l]) => `<button type="button" data-mc="${c}" class="${it.choice === c ? "on" : ""}" aria-pressed="${it.choice === c}">${l}</button>`).join("")}</div>` : ""}
+        <div class="pa-mgrow-main">
+          ${tab === "scripts" ? "" : `<button type="button" class="pa-mgrip" aria-label="拖动排序：${esc(name)}（方向键上下移动）" title="拖动排序">${ICON.grip}</button>`}
+          <span class="pa-mtag pa-mtag-${tagType}">${renameOnly ? "改名" : MERGE_TAG[it.type]}</span>
+          <button type="button" class="pa-mname" data-mopen aria-expanded="${isOpen}"><span class="pa-mname-txt"><small>${n}.</small> ${esc(name)}</span><svg class="pa-mchev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
+        </div>
+        ${choices ? `<div class="pa-mgrow-ctrls">
+          <div class="pa-seg pa-seg-s pa-mchoice" role="group" aria-label="${esc(name)}">${choices.map(([c, l]) => `<button type="button" data-mc="${c}" class="${it.choice === c ? "on" : ""}" aria-pressed="${it.choice === c}">${l}</button>`).join("")}</div>
+        </div>` : ""}
       </div>
-      <div class="pa-mbody"${open.has(it.key) ? "" : " hidden"}>${open.has(it.key) ? bodyHtml(it) : ""}</div>
+      <div class="pa-mbody"${isOpen ? "" : " hidden"}>${isOpen ? bodyHtml(it) : ""}</div>
     </div>`;
   };
+
   const bodyHtml = (it) => {
     const note = it.type === "removed" ? "新版中已没有这一条，以下为旧版内容。"
       : tab === "scripts" && it.type === "changed" ? `变化的字段：${mergeScriptFields(it.a, it.b).join("、") || "无"}。以下为代码差异。` : "";
     return `${note ? `<p class="pa-hint">${esc(note)}</p>` : ""}<div class="pa-mdiff">${mergeDiffHtml(mergeItemDiff(tab, it), it.type === "changed")}</div>`;
   };
+
   const paintHead = () => {
     const s = mergeStats(plan, tab);
-    body.querySelectorAll("[data-mtab]").forEach((b) => {
-      const on = b.dataset.mtab === tab;
-      b.classList.toggle("on", on);
-      b.setAttribute("aria-selected", String(on));
-    });
+    if (tabsEl) {
+      tabsEl.querySelectorAll("[data-mtab]").forEach((b) => {
+        const on = b.dataset.mtab === tab;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-selected", String(on));
+      });
+    }
     body.querySelectorAll("[data-mfilter]").forEach((b) => {
       const k = b.dataset.mfilter, on = k === filter;
       b.classList.toggle("on", on);
+      b.classList.toggle("is-zero", k !== "all" && !s[k]);
       b.setAttribute("aria-pressed", String(on));
-      b.querySelector("small").textContent = ` ${s[k]}`;
+      b.querySelector("small").textContent = String(s[k]);
     });
-    body.querySelector("[data-mstat]").textContent = `改动 ${s.changed} 条，采用新版 ${s.useNew} · 新增 ${s.added} 条，加入 ${s.addIn} · 新版已删 ${s.removed} 条，删除 ${s.dropOut}`;
-    body.querySelector(".pa-merge-batch").hidden = !s.changed;
+    const meter = body.querySelector(".pa-mmeter");
+    if (meter) {
+      meter.hidden = !s.all;
+      meter.querySelectorAll("[data-mm]").forEach((seg) => {
+        const v = s[seg.dataset.mm] || 0;
+        seg.hidden = !v;
+        seg.style.flex = v ? `${v} 0 0` : "0 0 0";
+      });
+    }
+    body.querySelector("[data-mstat]").innerHTML =
+      `<span class="pa-mstat-seg">改动 ${s.changed} 条，采用新版 <b>${s.useNew}</b><span class="pa-mstat-sep" aria-hidden="true"> · </span></span>` +
+      `<span class="pa-mstat-seg">新增 ${s.added} 条，加入 <b>${s.addIn}</b><span class="pa-mstat-sep" aria-hidden="true"> · </span></span>` +
+      `<span class="pa-mstat-seg">新版已删 ${s.removed} 条，删除 <b>${s.dropOut}</b></span>`;
+    body.querySelector("[data-mpanel-batch]").hidden = !s.changed;
+    body.querySelector("[data-mdesk-batch]").hidden = !s.changed;
     const go = wrap?.querySelector(".pa-sheet-actions .pa-btn-primary");
     if (go) go.disabled = !mergeTouches(plan);
   };
+
   const paint = () => {
     paintHead();
     list.dataset.tab = tab;
@@ -124,15 +209,44 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     });
     list.innerHTML = html;
   };
+
   const keyOf = (node) => node.closest(".pa-mgrow")?.dataset.key;
-  body.addEventListener("click", (e) => {
+  const onAction = (e) => {
+    const toolsBtn = e.target.closest("[data-mtools]");
+    if (toolsBtn) {
+      setPanel(!panelOpen);
+      return;
+    }
+    if (panelOpen && !e.target.closest(".pa-m-panel")) setPanel(false);
+    if (e.target.closest("[data-mswap]") && onSwap) {
+      setPanel(false);
+      wrap?._close?.("swap");
+      return;
+    }
+    if (e.target.closest("[data-mexport]")) {
+      setPanel(false);
+      exportFile();
+      return;
+    }
     const t = e.target.closest("[data-mtab]");
-    if (t) { tab = t.dataset.mtab; filter = "all"; open.clear(); return paint(); }
+    if (t) {
+      tab = t.dataset.mtab;
+      filter = "all";
+      open.clear();
+      body.querySelector(".pa-merge-filters").scrollLeft = 0;
+      body.querySelector(".pa-m-scroll").scrollTop = 0;
+      return paint();
+    }
     const f = e.target.closest("[data-mfilter]");
-    if (f) { filter = f.dataset.mfilter; return paint(); }
+    if (f) {
+      filter = f.dataset.mfilter;
+      body.querySelector(".pa-m-scroll").scrollTop = 0;
+      return paint();
+    }
     const batch = e.target.closest("[data-mbatch]");
     if (batch) {
       for (const it of mergeItems(plan, tab)) if (it.type === "changed") mergeChoose(plan, tab, it.key, batch.dataset.mbatch);
+      if (panelOpen) setPanel(false);
       return paint();
     }
     const c = e.target.closest("[data-mc]");
@@ -155,7 +269,9 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
       box.hidden = !on;
       if (on && !box.firstChild) box.innerHTML = bodyHtml(mergeItems(plan, tab).find((it) => it.key === key));
     }
-  });
+  };
+  body.addEventListener("click", onAction);
+
   // 拖动排序。往下拖：放在上一行后面，归上一行的组；往上拖：放在下一行前面，归下一行的组
   dragSort(list, {
     grip: ".pa-mgrip", row: ".pa-mgrow",
@@ -175,14 +291,7 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     }
   });
   paint();
-  const exportFile = () => {
-    try {
-      if (stale()) throw new Error("目标预设已在别处改动，请关闭后重新比对");
-      downloadPresetJson(baseDraft.name, mergedPreset(plan), "合并");
-      toast("已导出合并后的预设文件，目标预设未改动", "success");
-    } catch (error) { toast("导出失败：" + error.message, "error"); }
-    return false;
-  };
+
   const accepted = await sheet({
     title: "合并新版",
     body,
@@ -191,15 +300,34 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     guardDirty: true,
     cls: "pa-sheet-merge",
     actions: [
-      ...onSwap ? [{ label: "⇄ 互换新旧", value: "swap" }] : [],
-      { label: "取消", value: false },
       { label: "导出文件", value: false, validate: exportFile },
       { label: "并入旧版", kind: "primary", value: true, validate: () => {
         if (stale()) { toast("目标预设已在别处改动，请关闭后重新比对", "error"); return false; }
         return mergeTouches(plan);
       } }
     ],
-    onMount: (mounted) => { wrap = mounted; paintHead(); }
+    onMount: (mounted) => {
+      wrap = mounted;
+      mounted.addEventListener("keydown", (e) => {
+        if (panelOpen && e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          setPanel(false);
+        }
+      });
+      const head = mounted.querySelector(".pa-sheet-merge > .pa-sheet-head");
+      const closeBtn = head?.querySelector(".pa-sheet-x");
+      if (head && closeBtn) {
+        if (tabsEl) head.insertBefore(tabsEl, closeBtn);
+        head.insertBefore(headTools, closeBtn);
+        head.addEventListener("click", (e) => {
+          if (e.target.closest("[data-mtools], [data-mtab]")) onAction(e);
+        });
+      }
+      const expBtn = mounted.querySelector(".pa-sheet-actions > button:not(.pa-btn-primary)");
+      if (expBtn) expBtn.classList.add("pa-mact-export");
+      paintHead();
+    }
   });
   if (accepted === "swap") return onSwap();
   if (!accepted) return false;

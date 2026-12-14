@@ -1,6 +1,7 @@
 // 合并新版：缝合页来源旁「⋯」→ 合并新版。来源 = 新版，目标 = 旧版；逐条选择后并入旧版，可撤销。
 // 先构建并在仓库根目录运行 8765 静态服务。用法：PW_CHROME=/usr/bin/chromium node test/merge-check.mjs
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { choose } from './choose.mjs';
 const URL = process.env.PA_TEST_URL || 'http://127.0.0.1:8765/test/site/index.html';
@@ -54,6 +55,12 @@ try {
   assert.equal(await diff.locator('.pa-mdl-add').innerText(), '+ 白描 第 15 行（新版改写）');
   assert.match(await diff.locator('.pa-mdl-gap').first().innerText(), /行未改动/);
   await page.screenshot({ path: 'test/shots/merge-desktop.png' });
+  // 桌面快捷操作只影响本分类的改动项
+  await sheet.locator('[data-mdesk-batch] [data-mbatch=new]').click();
+  assert.match(await sheet.locator('[data-mstat]').innerText(), /采用新版 1 .*加入 1 .*删除 0/);
+  await sheet.locator('[data-mdesk-batch] [data-mbatch=keep]').click();
+  assert.match(await sheet.locator('[data-mstat]').innerText(), /采用新版 0/);
+  assert.ok(await sheet.locator('.pa-mact-export').isVisible());
   // 筛选
   await sheet.locator('[data-mfilter=added]').click();
   assert.deepEqual(await names(), ['文风·哥特']);
@@ -90,8 +97,26 @@ try {
   const m = phone.locator('.pa-sheet-merge');
   const over = await m.locator('.pa-sheet-body').evaluate((x) => x.scrollWidth - x.clientWidth);
   assert.ok(over <= 1, `弹窗正文横向溢出 ${over}px`);
-  const box = await m.locator('.pa-mgrow[data-key=a4] [data-mc=new]').boundingBox().catch(() => null);
-  assert.equal(box, null, '无改动的条目不显示选择按钮');
+  assert.equal(await m.locator('.pa-mgrow[data-key=a4] [data-mc]').count(), 0, '无改动的条目不显示选择按钮');
+  assert.ok(await m.locator('.pa-merge-filters').evaluate(x => x.scrollWidth <= x.clientWidth));
+  assert.ok(await m.locator('.pa-mact-export').isHidden());
+  const more = m.locator('[data-mtools]');
+  await more.tap();
+  assert.deepEqual(await m.locator('.pa-mpver-row b').allInnerTexts(), [oldName, newName]);
+  await phone.keyboard.press('Escape');
+  assert.equal(await more.getAttribute('aria-expanded'), 'false');
+  await more.tap();
+  await m.locator('[data-mpanel-batch] [data-mbatch=new]').tap();
+  assert.equal(await m.locator('[data-key=a1] [data-mc=new]').getAttribute('aria-pressed'), 'true');
+  await more.tap();
+  const download = phone.waitForEvent('download', { timeout: 5000 });
+  await m.locator('[data-mexport]').tap();
+  const file = await download;
+  const exported = JSON.parse(await readFile(await file.path(), 'utf8'));
+  assert.match(exported.prompts.find(x => x.identifier === 'a1').content, /新版改写/);
+  assert.deepEqual(await saved(phone, oldName), oldPreset);
+  await more.tap();
+  await m.locator('[data-mpanel-batch] [data-mbatch=keep]').tap();
   const btn = await m.locator('.pa-mgrow[data-key=a1] [data-mc=new]').boundingBox();
   assert.ok(btn.x + btn.width <= 390 && btn.height >= 28, JSON.stringify(btn));
   await m.locator('.pa-mgrow[data-key=a1] [data-mopen]').tap();
@@ -102,6 +127,18 @@ try {
   await m.locator('[data-mtab=regex]').tap();
   await m.locator('.pa-mgrow[data-key="b:1"] [data-mc=skip]').tap();
   assert.equal(await m.locator('.pa-sheet-actions .pa-btn-primary').isDisabled(), true);
+  await phone.setViewportSize({ width: 320, height: 780 });
+  const filters = m.locator('.pa-merge-filters');
+  await filters.evaluate(el => el.scrollLeft = el.scrollWidth);
+  await filters.locator('button').last().tap();
+  assert.ok(await filters.evaluate(el => el.scrollLeft > 0));
+  await m.locator('[data-mtab=prompts]').tap();
+  assert.equal(await filters.evaluate(el => el.scrollLeft), 0);
+  assert.equal(await filters.locator('[data-mfilter=all]').getAttribute('aria-pressed'), 'true');
+  await more.tap();
+  await m.locator('[data-mswap]').tap();
+  await phone.locator('.pa-sheet-mask:not(.pa-out) [data-mtools]').tap();
+  assert.deepEqual(await phone.locator('.pa-sheet-mask:not(.pa-out) .pa-mpver-row b').allInnerTexts(), [newName, oldName]);
   await phone.close();
   assert.deepEqual(errors, []);
   console.log('合并新版检查通过');
