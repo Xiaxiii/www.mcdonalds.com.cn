@@ -127,7 +127,13 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
   const keyOf = (node) => node.closest(".pa-mgrow")?.dataset.key;
   body.addEventListener("click", (e) => {
     const t = e.target.closest("[data-mtab]");
-    if (t) { tab = t.dataset.mtab; filter = "all"; open.clear(); return paint(); }
+    if (t) {
+      tab = t.dataset.mtab;
+      filter = "all";
+      open.clear();
+      body.querySelector(".pa-merge-filters").scrollLeft = 0;
+      return paint();
+    }
     const f = e.target.closest("[data-mfilter]");
     if (f) { filter = f.dataset.mfilter; return paint(); }
     const batch = e.target.closest("[data-mbatch]");

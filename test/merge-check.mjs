@@ -102,6 +102,14 @@ try {
   await m.locator('[data-mtab=regex]').tap();
   await m.locator('.pa-mgrow[data-key="b:1"] [data-mc=skip]').tap();
   assert.equal(await m.locator('.pa-sheet-actions .pa-btn-primary').isDisabled(), true);
+  await phone.setViewportSize({ width: 320, height: 780 });
+  const filters = m.locator('.pa-merge-filters');
+  await filters.evaluate(el => el.scrollLeft = el.scrollWidth);
+  await filters.locator('button').last().tap();
+  assert.ok(await filters.evaluate(el => el.scrollLeft > 0));
+  await m.locator('[data-mtab=prompts]').tap();
+  assert.equal(await filters.evaluate(el => el.scrollLeft), 0);
+  assert.equal(await filters.locator('[data-mfilter=all]').getAttribute('aria-pressed'), 'true');
   await phone.close();
   assert.deepEqual(errors, []);
   console.log('合并新版检查通过');

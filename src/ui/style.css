@@ -8205,6 +8205,10 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-expanded {
     padding-top: var(--pa-sat, env(safe-area-inset-top, 0px)) !important;
   }
+  #mcd-root#mcd-root.pa-vv-covered .pa-mask-full-m:has(> .pa-sheet-edit) {
+    padding-block: max(var(--pa-sat, 0px), var(--pa-vv-top)) var(--pa-vv-bottom) !important;
+    transition: none;
+  }
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-dragging,
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-dragging > .pa-sheet.pa-sheet-full-m {
     transition: none !important;

@@ -67,6 +67,14 @@ function syncViewport() {
     r._paLastVh = h;
     r.style.setProperty("--pa-vh", h + "px");
   }
+  // 外层仍铺满页面，编辑窗只占键盘上方的可视区。失焦时保留到键盘落下，避免按下保存时按钮移走。
+  const covered = typing && h > vvH;
+  r.classList.toggle("pa-vv-covered", covered);
+  if (covered) {
+    const top = Math.max(0, Math.min(h - vvH, Math.round(vv?.offsetTop || 0)));
+    r.style.setProperty("--pa-vv-top", top + "px");
+    r.style.setProperty("--pa-vv-bottom", (h - vvH - top) + "px");
+  }
   let probe = document.getElementById("mcd-safe-probe");
   if (!probe) {
     probe = document.createElement("div");

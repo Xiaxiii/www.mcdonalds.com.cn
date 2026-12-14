@@ -38,6 +38,28 @@ await page.fill(".pa-sheet [data-f=content]", "改过的正文");
 await page.click(".pa-expand"); await page.waitForTimeout(200);
 assert.ok(await page.locator(".pa-sheet [data-f=name]").isVisible(), "再点恢复");
 assert.equal(await page.inputValue(".pa-sheet [data-f=content]"), "改过的正文", "展开收起不丢内容");
+// 只缩可视区，布局高度保持 844。模拟键盘弹出、平移和收起。
+await page.focus(".pa-edit-text");
+const viewport = async (height, offsetTop) => {
+  await page.evaluate(([height, offsetTop]) => {
+    Object.defineProperties(visualViewport, {
+      height: { configurable: true, value: height },
+      offsetTop: { configurable: true, value: offsetTop }
+    });
+    visualViewport.dispatchEvent(new Event(offsetTop ? "scroll" : "resize"));
+  }, [height, offsetTop]);
+  await page.waitForTimeout(350);
+};
+for (const top of [0, 90]) {
+  await viewport(414, top);
+  assert.equal((await box("#mcd-root")).height, 844);
+  const save = await box(".pa-sheet-edit .pa-sheet-actions .pa-btn-primary");
+  assert.ok(save.y >= top && save.y + save.height <= top + 414, JSON.stringify(save));
+  assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => b.scrollHeight > b.clientHeight), "键盘打开时可滚动编辑窗");
+}
+await page.evaluate(() => document.activeElement.blur());
+await viewport(844, 0);
+assert.ok((await box(".pa-sheet-edit")).height > 414);
 assert.deepEqual(errs, []);
 console.log("编辑条目检查通过");
 await browser.close();
