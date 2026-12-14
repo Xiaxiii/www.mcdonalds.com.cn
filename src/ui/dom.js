@@ -1545,31 +1545,48 @@ function segAria(seg, btns, on) {
     setAttr(b, "tabindex", b === focusOn ? "0" : "-1");
   }
 }
-function placeSegInk(seg) {
-  const btns = segBtns(seg);
-  const on = btns.find(segOn);
-  segAria(seg, btns, on);
-  let ink = seg.querySelector(":scope > .pa-seg-ink");
-  if (!on) { if (ink) ink.style.opacity = "0"; return; }
-  if (!on.offsetWidth) return;
-  if (seg._segDrag?.on) return;
-  const sig = segSig(seg);
-  const to = segBox(seg, on);
-  const put = (p) => { ink.style.width = p.w + "px"; ink.style.height = p.h + "px"; ink.style.transform = `translate(${p.x}px, ${p.y}px)`; };
-  if (!ink) {
-    ink = document.createElement("i");
-    ink.className = "pa-seg-ink";
-    ink.setAttribute("aria-hidden", "true");
-    seg.prepend(ink);
-    seg.classList.add("pa-seg-inked");
-    ink.style.transition = "none";
-    put(segLast.get(sig) || to);
-    void ink.offsetWidth;
-    ink.style.transition = "";
+// 一批分段按钮先统一读取位置，再写入滑块。逐条插入后测宽会反复触发布局。
+function placeSegInks(segments) {
+  const groups = segments.map((seg) => {
+    const btns = segBtns(seg), on = btns.find(segOn);
+    segAria(seg, btns, on);
+    return { seg, on, ink: seg.querySelector(":scope > .pa-seg-ink") };
+  });
+  for (const g of groups) {
+    if (g.on?.offsetWidth && !g.seg._segDrag?.on) g.to = segBox(g.seg, g.on);
   }
-  ink.style.opacity = "";
-  put(to);
-  segLast.set(sig, to);
+  const animate = [];
+  const put = (ink, p) => {
+    ink.style.width = p.w + "px";
+    ink.style.height = p.h + "px";
+    ink.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  };
+  for (let { seg, on, ink, to } of groups) {
+    if (!on) { if (ink) ink.style.opacity = "0"; continue; }
+    if (!to) continue;
+    const sig = segSig(seg);
+    if (!ink) {
+      ink = document.createElement("i");
+      ink.className = "pa-seg-ink";
+      ink.setAttribute("aria-hidden", "true");
+      seg.prepend(ink);
+      seg.classList.add("pa-seg-inked");
+      const from = segLast.get(sig);
+      if (from) {
+        ink.style.transition = "none";
+        put(ink, from);
+        animate.push({ ink, to });
+      } else put(ink, to);
+    } else {
+      ink.style.opacity = "";
+      put(ink, to);
+    }
+    segLast.set(sig, to);
+  }
+  if (animate.length) {
+    void animate[0].ink.offsetWidth;
+    for (const { ink, to } of animate) { ink.style.transition = ""; put(ink, to); }
+  }
 }
 // 方向键：左右（上下）换到相邻一项并选中，Home / End 到两端；跳过禁用项
 function segKey(e) {
@@ -1638,7 +1655,7 @@ function segDown(e) {
     d.bx.forEach((p, k) => { if (Math.abs(p.x + p.w / 2 - mid) < Math.abs(d.bx[best].x + d.bx[best].w / 2 - mid)) best = k; });
     const pick = btns[best];
     if (ev.type === "pointerup" && !segOn(pick)) pick.click();
-    placeSegInk(seg);
+    placeSegInks([seg]);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
@@ -1656,14 +1673,16 @@ function watchSegs(root) {
     if (raf) return;
     raf = requestAnimationFrame(() => {
       raf = 0;
+      const segments = [];
       for (const s of dirty) {
-        if (!s?.isConnected || !s.classList.contains("pa-seg")) continue;
+        if (!s?.isConnected || !s.classList.contains("pa-seg") || s.hasAttribute("data-seg-static")) continue;
         if (ro && !seen.has(s)) { seen.add(s); ro.observe(s); }
         // 按钮里的数字、文字变了宽度也跟着量（如「全部 12」变成「全部 3」）
         if (ro) for (const b of segBtns(s)) if (!seen.has(b)) { seen.add(b); ro.observe(b); }
-        placeSegInk(s);
+        segments.push(s);
       }
       dirty.clear();
+      if (segments.length) placeSegInks(segments);
     });
   };
   const BIG = ".pa-list, .pa-src-list, .pa-dst-list, .pa-mpick-list, .pa-npick-list";

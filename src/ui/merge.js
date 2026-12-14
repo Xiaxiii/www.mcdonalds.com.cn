@@ -53,7 +53,7 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
 
   // 页签并入顶栏同行，省出列表垂直空间
   const tabsEl = tabs.length > 1
-    ? el(`<div class="pa-seg pa-merge-tabs${tabs.length > 2 ? " is-many" : ""}" role="tablist" aria-label="比对内容">${tabs.map(([k, l]) => `<button type="button" role="tab" data-mtab="${k}">${l}</button>`).join("")}</div>`)
+    ? el(`<div data-seg-static class="pa-seg pa-merge-tabs${tabs.length > 2 ? " is-many" : ""}" role="tablist" aria-label="比对内容">${tabs.map(([k, l]) => `<button type="button" role="tab" data-mtab="${k}">${l}</button>`).join("")}</div>`)
     : null;
 
   const body = el(`<div class="pa-merge">
@@ -132,7 +132,7 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
           <button type="button" class="pa-mname" data-mopen aria-expanded="${isOpen}"><span class="pa-mname-txt"><small>${n}.</small> ${esc(name)}</span><svg class="pa-mchev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
         </div>
         ${choices ? `<div class="pa-mgrow-ctrls">
-          <div class="pa-seg pa-seg-s pa-mchoice" role="group" aria-label="${esc(name)}">${choices.map(([c, l]) => `<button type="button" data-mc="${c}" class="${it.choice === c ? "on" : ""}" aria-pressed="${it.choice === c}">${l}</button>`).join("")}</div>
+          <div data-seg-static class="pa-seg pa-seg-s pa-mchoice" role="group" aria-label="${esc(name)}">${choices.map(([c, l]) => `<button type="button" data-mc="${c}" class="${it.choice === c ? "on" : ""}" aria-pressed="${it.choice === c}">${l}</button>`).join("")}</div>
         </div>` : ""}
       </div>
       <div class="pa-mbody"${isOpen ? "" : " hidden"}>${isOpen ? bodyHtml(it) : ""}</div>
@@ -171,8 +171,8 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
       });
     }
     body.querySelector("[data-mstat]").innerHTML =
-      `<span class="pa-mstat-seg">改动 ${s.changed} 条，采用新版 <b>${s.useNew}</b><span class="pa-mstat-sep" aria-hidden="true"> · </span></span>` +
-      `<span class="pa-mstat-seg">新增 ${s.added} 条，加入 <b>${s.addIn}</b><span class="pa-mstat-sep" aria-hidden="true"> · </span></span>` +
+      `<span class="pa-mstat-seg">改动 ${s.changed} 条，采用新版 <b>${s.useNew}</b><span class="pa-mstat-sep" aria-hidden="true"> ·</span></span> ` +
+      `<span class="pa-mstat-seg">新增 ${s.added} 条，加入 <b>${s.addIn}</b><span class="pa-mstat-sep" aria-hidden="true"> ·</span></span> ` +
       `<span class="pa-mstat-seg">新版已删 ${s.removed} 条，删除 <b>${s.dropOut}</b></span>`;
     body.querySelector("[data-mpanel-batch]").hidden = !s.changed;
     body.querySelector("[data-mdesk-batch]").hidden = !s.changed;
@@ -245,9 +245,10 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     }
     const batch = e.target.closest("[data-mbatch]");
     if (batch) {
-      for (const it of mergeItems(plan, tab)) if (it.type === "changed") mergeChoose(plan, tab, it.key, batch.dataset.mbatch);
+      const changed = mergeChooseChanged(plan, tab, batch.dataset.mbatch);
       if (panelOpen) setPanel(false);
-      return paint();
+      if (changed) paint();
+      return;
     }
     const c = e.target.closest("[data-mc]");
     if (c) {

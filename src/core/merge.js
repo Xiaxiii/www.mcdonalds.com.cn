@@ -370,7 +370,13 @@ function mergeNaturalOrder(plan, tab) {
 /** 让排序和当前的条目、选择对上：已经排好的不动，新出现的插到默认顺序里相邻条目的旁边 */
 function mergeSyncOrder(plan, tab) {
   if (tab === "scripts") return [];
+  // 比对后条目集合不变，只有换版本时会从 order 中移除待重新定位的 key。
+  if (plan.order[tab].length === mergeItems(plan, tab).length) return plan.order[tab];
   const natural = mergeNaturalOrder(plan, tab);
+  if (!plan.order[tab].length) {
+    plan.order[tab] = natural;
+    return natural;
+  }
   const has = new Set(natural);
   const kept = plan.order[tab].filter((k) => has.has(k));
   const placed = new Set(kept);
@@ -388,17 +394,31 @@ function mergeSyncOrder(plan, tab) {
   plan.order[tab] = kept;
   return kept;
 }
-/** 改一条的选择。改动的提示词条目换版本后，位置和分组按新选择重新算 */
+/** 只重新定位真正切换版本的提示词。批量选择时收集完再排一次，保留其余条目的手动顺序和分组。 */
+function mergeChooseItems(plan, tab, items, choice) {
+  const reposition = new Set();
+  let changed = false;
+  for (const it of items) {
+    if (it.choice === choice) continue;
+    changed = true;
+    it.choice = choice;
+    if (tab === "prompts" && it.type === "changed") {
+      reposition.add(it.key);
+      plan.groupOverrides.delete(it.key);
+    }
+  }
+  if (reposition.size) {
+    plan.order.prompts = plan.order.prompts.filter((k) => !reposition.has(k));
+    mergeSyncOrder(plan, tab);
+  }
+  return changed;
+}
 function mergeChoose(plan, tab, key, choice) {
   const it = mergeItems(plan, tab).find((x) => x.key === key);
-  if (!it || it.choice === choice) return false;
-  it.choice = choice;
-  if (tab === "prompts" && it.type === "changed") {
-    plan.order.prompts = plan.order.prompts.filter((k) => k !== key);
-    plan.groupOverrides.delete(key);
-  }
-  mergeSyncOrder(plan, tab);
-  return true;
+  return !!it && mergeChooseItems(plan, tab, [it], choice);
+}
+function mergeChooseChanged(plan, tab, choice) {
+  return mergeChooseItems(plan, tab, mergeItems(plan, tab).filter((it) => it.type === "changed"), choice);
 }
 /** 拖动：把 key 挪到 ref 的前面或后面。gid 传了就同时改它的分组（null＝不在任何组里） */
 function mergeMove(plan, tab, key, ref, after, gid) {
