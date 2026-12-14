@@ -17,12 +17,12 @@ const oldPrompts = [p('a1', '文风·白描', long('白描', 30)), p('a2', '文�
 const oldPreset = { prompts: oldPrompts, prompt_order: order(oldPrompts), extensions: { ...groups([{ id: 'g1', name: '文风' }, { id: 'g2', name: '规则组' }], { a1: 'g1', a2: 'g1', a3: 'g2' }), regex_scripts: [rule('r1', '状态栏', '/<a>(.*)<\\/a>/g')] } };
 const newPrompts = [p('b1', '文风·白描', long('白描', 30).replace('白描 第 15 行', '白描 第 15 行（新版改写）')), p('b5', '文风·哥特', long('哥特')), p('b3', '规则', long('规则')), p('b4', '一个名字特别长特别长特别长特别长特别长特别长特别长特别长的条目', long('长名')), p('tail', '结尾', '结尾')];
 const newPreset = { prompts: newPrompts, prompt_order: order(newPrompts, ['b5']), extensions: { ...groups([{ id: 'h1', name: '文风' }, { id: 'h2', name: '规则组' }], { b1: 'h1', b5: 'h1', b3: 'h2' }), regex_scripts: [rule('r1', '状态栏', '/<a>([\\s\\S]*?)<\\/a>/g'), rule('n1', '新美化', '/<n>(.*)<\\/n>/g')] } };
-async function open(viewport, extra = {}) {
+async function open(viewport, extra = {}, theme = 'goose') {
   const page = await browser.newPage({ viewport, ...extra });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.__mcdonalds?.open);
-  await page.evaluate(() => { window.SillyTavern.getContext().extensionSettings.mcdonalds.sutureLayout = "split"; }); // 2.12.16 窄屏缝合默认切换；这里测缝合流程，固定为分栏
+  await page.evaluate(theme => Object.assign(window.SillyTavern.getContext().extensionSettings.mcdonalds, { sutureLayout: "split", ui271: true, theme }), theme); // 2.12.16 窄屏缝合默认切换；这里测缝合流程，固定为分栏
   await page.evaluate(({ oldPreset, newPreset, oldName, newName }) => {
     const m = window.__mock;
     m.names.splice(0, m.names.length, oldName, newName);
@@ -42,6 +42,21 @@ const saved = (page, name) => page.evaluate((n) => { const m = window.__mock; re
 try {
   const page = await open({ width: 1100, height: 900 });
   const sheet = page.locator('.pa-sheet-merge');
+  // 弹窗沿用画布与主题主色，不为静态选择按钮测量、插入隐藏滑块
+  await page.waitForTimeout(350);
+  assert.equal(await sheet.locator('.pa-seg-ink').count(), 0);
+  assert.notEqual(await sheet.evaluate(el => getComputedStyle(el).backgroundImage), 'none');
+  const checkTheme = async dialog => {
+    const colors = await dialog.evaluate(el => {
+      const root = getComputedStyle(document.getElementById('mcd-root'));
+      return ['.pa-mname', '.pa-btn-primary'].map((selector, i) => {
+        const cs = getComputedStyle(el.querySelector(selector));
+        return [i ? cs.backgroundColor : cs.color, root.getPropertyValue(i ? '--pa-thread' : '--pa-text').trim()];
+      });
+    });
+    for (const [actual, expected] of colors) assert.equal(actual, expected);
+  };
+  await checkTheme(sheet);
   // 分类、筛选、统计
   assert.deepEqual(await sheet.locator('[data-mtab]').allInnerTexts(), ['提示词', '正则']);
   assert.match(await sheet.locator('[data-mstat]').innerText(), /改动 1 条，采用新版 0 · 新增 1 条，加入 1 · 新版已删 1 条，删除 0/);
@@ -93,8 +108,17 @@ try {
   await page.close();
 
   // 手机：行内不横向溢出，长名字折行，按钮够得着
-  const phone = await open({ width: 390, height: 780 }, { hasTouch: true, isMobile: true });
+  const phone = await open({ width: 390, height: 780 }, { hasTouch: true, isMobile: true }, 'night');
   const m = phone.locator('.pa-sheet-merge');
+  await checkTheme(m);
+  await m.evaluate(el => {
+    const root = el.closest('#mcd-root');
+    root.style.setProperty('--pa-bg-img', 'linear-gradient(red, blue)');
+    root.style.setProperty('--pa-bg-veil', 'rgba(0,0,0,.75)');
+    root.classList.add('pa-has-bg');
+  });
+  assert.match(await m.evaluate(el => getComputedStyle(el).backgroundImage), /rgb\(255, 0, 0\)/);
+  await m.evaluate(el => el.closest('#mcd-root').classList.remove('pa-has-bg'));
   const over = await m.locator('.pa-sheet-body').evaluate((x) => x.scrollWidth - x.clientWidth);
   assert.ok(over <= 1, `弹窗正文横向溢出 ${over}px`);
   assert.equal(await m.locator('.pa-mgrow[data-key=a4] [data-mc]').count(), 0, '无改动的条目不显示选择按钮');

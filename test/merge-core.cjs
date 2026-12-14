@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const code = ['core/model.js', 'core/regex.js', 'core/merge.js'].map((f) => fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8')).join('\n');
-const A = new Function(code + '\nreturn { Draft, mergePlan, mergeItems, mergeChoose, mergeMove, mergeStats, mergeTouches, mergeGroupMap, mergeGroupInfo, mergeSyncOrder, mergeItemDiff, mergeLineDiff, applyMerge, mergedPreset };')();
+const A = new Function(code + '\nreturn { Draft, mergePlan, mergeItems, mergeChoose, mergeChooseChanged, mergeMove, mergeStats, mergeTouches, mergeGroupMap, mergeGroupInfo, mergeSyncOrder, mergeItemDiff, mergeLineDiff, applyMerge, mergedPreset };')();
 const p = (identifier, name, content, extra = {}) => ({ identifier, name, content, role: 'system', ...extra });
 const rule = (id, scriptName, findRegex, extra = {}) => ({ id, scriptName, findRegex, replaceString: '<b>$1</b>', trimStrings: [], placement: [2], disabled: false, markdownOnly: true, promptOnly: false, runOnEdit: true, substituteRegex: 0, minDepth: null, maxDepth: null, ...extra });
 const preset = (prompts, { off = [], groups, members, entryGrouping, regex, helper, extra } = {}) => ({
@@ -50,6 +50,21 @@ test('默认选择：新增条目按新版位置进组，开关照新版；旧�
   assert.equal(base.group(base.groupOf('b6')).name, '新增的组');
   const out = base.toPreset().extensions.baibaiToolkit.presetPromptGroups;
   assert.deepEqual(out.groups.map((g) => g.name), ['文风', '规则组', '新增的组']);
+});
+test('批量选择只改动切换版本的条目，保留其它手动排序、分组和忽略选择', () => {
+  const [base, next] = pair();
+  const plan = A.mergePlan(base, next);
+  A.mergeChoose(plan, 'prompts', 'b5', 'skip');
+  A.mergeMove(plan, 'prompts', 'tail', 'a3', false, 'g2');
+  for (const choice of ['new', 'keep']) {
+    assert.equal(A.mergeChooseChanged(plan, 'prompts', choice), true);
+    assert.equal(A.mergeChooseChanged(plan, 'prompts', choice), false);
+    assert.equal(A.mergeStats(plan, 'prompts').useNew, choice === 'new' ? 2 : 0);
+    assert.equal(A.mergeGroupMap(plan).tail, 'g2');
+    assert.ok(plan.order.prompts.indexOf('tail') < plan.order.prompts.indexOf('a3'));
+    assert.equal(plan.prompts.find(it => it.key === 'b5').choice, 'skip');
+    assert.equal(new Set(plan.order.prompts).size, plan.prompts.length);
+  }
 });
 test('采用新版：正文和名字换成新版，编号和开关不变；删除旧版独有条目', () => {
   const [base, next] = pair();
