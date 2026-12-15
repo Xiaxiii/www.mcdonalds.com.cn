@@ -393,7 +393,7 @@ function replyForm(name, { onSaved } = {}) {
         anim.oncancel = done;
       }
     }
-    if (m === "paste" && (typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches)) body.querySelector('[data-r="sample"]').focus({ preventScroll: true });
+    if (m === "paste" && e.detail > 0 && (typeof matchMedia !== "function" || matchMedia("(pointer: fine)").matches)) body.querySelector('[data-r="sample"]').focus({ preventScroll: true });
   });
   body.addEventListener("click", async (e) => {
     if (e.target.closest('[data-r="ai-cancel"]')) { reviewCancel?.abort(); return; }

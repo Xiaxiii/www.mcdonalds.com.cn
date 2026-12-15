@@ -404,7 +404,7 @@ function sheet(opt) {
           const choice = await sheet({
             place: "center",
             title: "有未保存的修改",
-            body: '<p class="pa-p">这个窗口里填写的内容尚未保存。</p>',
+            body: '<p class="pa-p">这个窗口里的修改尚未保存。</p>',
             actions: [
               { label: "继续编辑", value: "stay" },
               { label: "放弃", kind: "danger-soft", value: "drop" },
@@ -415,7 +415,7 @@ function sheet(opt) {
           if (choice === "save") { saveBtn.click(); return; }
           if (choice !== "drop") return;
         } else {
-          const ok = await confirmBox("放弃未保存的修改", "这个窗口里填写的内容尚未保存。", "放弃修改", true, "继续编辑");
+          const ok = await confirmBox("放弃未保存的修改", "这个窗口里的修改尚未保存。", "放弃修改", true, "继续编辑");
           asking = false;
           if (!ok) return;
         }
@@ -442,7 +442,7 @@ function sheet(opt) {
         return;
       }
       // 2.11.26 菜单里上下键在选项之间移动，Home / End 到头尾
-      if (place === "pop" && ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
+      if (place === "pop" && !e.target.closest?.('[role="tab"]') && ["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) {
         const f = [...wrap.querySelectorAll(".pa-pick-item, .pa-npick-item, .pa-mpick-item, .pa-kname")].filter((x) => !x.disabled && x.offsetParent !== null);
         if (!f.length) return;
         e.preventDefault();
@@ -453,7 +453,7 @@ function sheet(opt) {
       }
       if (e.key === "Tab") {
         // 焦点留在弹窗里
-        const f = [...wrap.querySelectorAll('button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])')].filter((x) => !x.disabled && x.offsetParent !== null);
+        const f = [...wrap.querySelectorAll('button, [href], input, select, textarea, summary, [tabindex]')].filter((x) => !x.disabled && x.getAttribute("tabindex") !== "-1" && x.offsetParent !== null);
         if (!f.length) return;
         const i = f.indexOf(document.activeElement);
         if (e.shiftKey && (i <= 0)) {
@@ -1517,6 +1517,7 @@ var segLast = new Map();
 const segOn = (b) => b.classList.contains("on") || b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-selected") === "true";
 const segSig = (seg) => seg.getAttribute("aria-label") || [...seg.children].filter((c) => c.tagName === "BUTTON").map((c) => c.textContent.replace(/[\d\s]+/g, "")).join("|");
 const segBtns = (seg) => [...seg.children].filter((c) => c.tagName === "BUTTON");
+const tabBtns = (tablist) => segBtns(tablist).filter((b) => b.getAttribute("role") === "tab" && !b.disabled && !b.hidden);
 const setAttr = (n, k, v) => { if (n.getAttribute(k) !== v) n.setAttribute(k, v); };
 const segScale = (seg) => {
   const r = seg.getBoundingClientRect();
@@ -1590,16 +1591,19 @@ function placeSegInks(segments) {
 }
 // 方向键：左右（上下）换到相邻一项并选中，Home / End 到两端；跳过禁用项
 function segKey(e) {
-  const b = e.target.closest?.(".pa-seg > button");
+  if (e.defaultPrevented) return;
+  const b = e.target.closest?.('.pa-seg > button, [role="tablist"] > button[role="tab"]');
   const seg = b?.parentElement;
-  if (!seg || !seg.hasAttribute("data-seg-radio")) return;
-  const btns = segBtns(seg).filter((x) => !x.disabled && !x.hidden);
+  const tabs = seg?.getAttribute("role") === "tablist";
+  if (!tabs && !seg?.hasAttribute("data-seg-radio")) return;
+  const btns = tabs ? tabBtns(seg) : segBtns(seg).filter((x) => !x.disabled && !x.hidden);
   const i = btns.indexOf(b);
   if (i < 0) return;
   const k = e.key;
   let j = -1;
-  if (k === "ArrowRight" || k === "ArrowDown") j = (i + 1) % btns.length;
-  else if (k === "ArrowLeft" || k === "ArrowUp") j = (i - 1 + btns.length) % btns.length;
+  const vertical = seg.getAttribute("aria-orientation") === "vertical";
+  if (k === "ArrowRight" && !vertical || k === "ArrowDown" && (!tabs || vertical)) j = (i + 1) % btns.length;
+  else if (k === "ArrowLeft" && !vertical || k === "ArrowUp" && (!tabs || vertical)) j = (i - 1 + btns.length) % btns.length;
   else if (k === "Home") j = 0;
   else if (k === "End") j = btns.length - 1;
   if (j < 0) return;
@@ -1675,7 +1679,15 @@ function watchSegs(root) {
       raf = 0;
       const segments = [];
       for (const s of dirty) {
-        if (!s?.isConnected || !s.classList.contains("pa-seg") || s.hasAttribute("data-seg-static")) continue;
+        if (!s?.isConnected) continue;
+        if (s.getAttribute("role") === "tablist") {
+          const tabs = tabBtns(s);
+          const active = tabs.find(segOn) || tabs[0];
+          for (const b of segBtns(s)) {
+            if (b.getAttribute("role") === "tab") setAttr(b, "tabindex", b === active ? "0" : "-1");
+          }
+        }
+        if (!s.classList.contains("pa-seg") || s.hasAttribute("data-seg-static")) continue;
         if (ro && !seen.has(s)) { seen.add(s); ro.observe(s); }
         // 按钮里的数字、文字变了宽度也跟着量（如「全部 12」变成「全部 3」）
         if (ro) for (const b of segBtns(s)) if (!seen.has(b)) { seen.add(b); ro.observe(b); }
@@ -1686,21 +1698,28 @@ function watchSegs(root) {
     });
   };
   const BIG = ".pa-list, .pa-src-list, .pa-dst-list, .pa-mpick-list, .pa-npick-list";
+  const SEGMENTS = '.pa-seg, [role="tablist"]';
   const mo = new MutationObserver((ms) => {
     for (const m of ms) {
       const t = m.target;
-      if (m.type === "attributes") { if (t.parentElement?.classList.contains("pa-seg")) dirty.add(t.parentElement); else if (t.classList?.contains("pa-seg") && m.attributeName === "data-seg-radio") dirty.add(t); continue; }
-      if (t.classList?.contains("pa-seg")) { dirty.add(t); continue; }
+      if (m.type === "attributes") {
+        if (t.parentElement?.matches(SEGMENTS)) dirty.add(t.parentElement);
+        else if (m.attributeName === "data-seg-radio" && t.matches(SEGMENTS)) dirty.add(t);
+        continue;
+      }
+      if (t.matches?.(SEGMENTS)) { dirty.add(t); continue; }
       if (t.closest?.(BIG)) continue;
       for (const n of m.addedNodes) {
         if (n.nodeType !== 1 || n.classList.contains("pa-seg-ink")) continue;
-        if (n.classList.contains("pa-seg")) dirty.add(n);
-        for (const s of n.getElementsByClassName("pa-seg")) dirty.add(s);
+        if (n.matches(SEGMENTS)) dirty.add(n);
+        for (const s of n.querySelectorAll(SEGMENTS)) dirty.add(s);
       }
     }
     if (dirty.size) flush();
   });
-  mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "aria-pressed", "aria-selected", "aria-checked", "data-seg-radio"] });
+  mo.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ["class", "aria-pressed", "aria-selected", "aria-checked", "data-seg-radio", "hidden", "disabled"] });
+  for (const s of root.querySelectorAll(SEGMENTS)) dirty.add(s);
+  if (dirty.size) flush();
   // 弹窗或容器入场动效结束后复核一次滑块位置，杜绝任何过渡期间的偏移残留
   root.addEventListener("animationend", (e) => {
     const t = e.target;

@@ -151,7 +151,7 @@ for (const [w, h] of [[1280, 800], [1024, 768]]) {
   let s = await state(page);
   assert.deepEqual(s.nav, ["预设", "缝合", "检查", "连接", "方案", "清理", "体检", "设置"]);
   const side = await page.evaluate(() => document.querySelector(".pa-tabs").getBoundingClientRect().toJSON());
-  assert.ok(side.left === 0 && side.width > 180 && side.width < 260 && side.height > h - 60, "左侧栏贴左、全高");
+  assert.ok(Math.abs(side.left) < 1 && side.width > 180 && side.width < 260 && side.height > h - 60, "左侧栏贴左、全高");
   assert.deepEqual(s.sub, ["条目*", "世界书", "正则"]);
   await page.click('.pa-tabs [data-nav="clean"]');
   s = await state(page);

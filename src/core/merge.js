@@ -1,8 +1,16 @@
 // 2.10.0 合并新版：基底（旧版，保留自己的改动）← 新版。逐条比对提示词、预设内置正则、酒馆助手脚本，
 // 每条选保留旧版、采用新版、加入或删除，再按选择写回基底。比对只读两份草稿，写回在 applyMerge 里一次完成。
-var MERGE_PROMPT_FIELDS = ["role", "injection_position", "injection_depth", "injection_order", "system_prompt", "marker"];
+var MERGE_PROMPT_DEFAULTS = { role: "system", injection_position: 0, injection_depth: 4, injection_order: 100, system_prompt: false, marker: false };
+var MERGE_PROMPT_FIELDS = Object.keys(MERGE_PROMPT_DEFAULTS);
 var MERGE_REGEX_KEYS = ["scriptName", "findRegex", "replaceString", "trimStrings", "placement", "disabled", "runOnEdit", "substituteRegex", "minDepth", "maxDepth", "markdownOnly", "promptOnly"];
 var mergeNorm = (s) => String(s ?? "").replace(/\s/g, "");
+function mergePromptFields(a, b) {
+  const value = (p, key) => {
+    if ((key === "injection_depth" || key === "injection_order") && p.injection_position !== 1) return undefined;
+    return p[key] ?? MERGE_PROMPT_DEFAULTS[key];
+  };
+  return MERGE_PROMPT_FIELDS.filter((key) => value(a, key) !== value(b, key));
+}
 // 逐行比对。先去掉相同的开头和结尾，中间一段再求最长公共子序列；中间太长时整段按删除、新增列出
 function mergeLineDiff(oldT, newT) {
   const o = String(oldT ?? "").split("\n"), n = String(newT ?? "").split("\n");
@@ -135,7 +143,8 @@ function mergePromptItems(base, next) {
     const pb = paired.get(pa.identifier);
     if (!pb) return { type: "removed", name: pa.name, a: pa, b: null, choice: "keep" };
     usedB.add(pb.identifier);
-    return { type: (pa.content || "") === (pb.content || "") ? "same" : "changed", name: pa.name, a: pa, b: pb, choice: "keep" };
+    const changed = (pa.content || "") !== (pb.content || "") || mergePromptFields(pa, pb).length > 0;
+    return { type: changed ? "changed" : "same", name: pa.name, a: pa, b: pb, choice: "keep" };
   });
   for (const pb of bList) if (!usedB.has(pb.identifier)) items.push({ type: "added", name: pb.name, a: null, b: pb, choice: "new" });
   items = mergeContentFallback(items, (p) => p?.content || "");
@@ -526,7 +535,10 @@ function applyMerge(plan, d = plan.base) {
     const t = d.prompt(it.a.identifier);
     t.content = it.b.content;
     t.name = it.b.name;
-    for (const f of MERGE_PROMPT_FIELDS) if (it.b[f] !== void 0) t[f] = clone(it.b[f]);
+    for (const field of MERGE_PROMPT_FIELDS) {
+      if (it.b[field] === undefined) delete t[field];
+      else t[field] = clone(it.b[field]);
+    }
   }
   // 提示词：删除旧版独有的
   const gone = P.filter((it) => it.type === "removed" && it.choice === "skip").map((it) => it.a.identifier);

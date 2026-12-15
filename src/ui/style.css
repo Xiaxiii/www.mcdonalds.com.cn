@@ -1325,7 +1325,7 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
 /* 2.5.14 弹窗（选择预设、选择模型、菜单等）和面板一样有画：油画配色用同一幅画，设了背景图就用背景图加遮罩。
    ::before 的纯色底在弹出动画时会盖在画上，这里去掉 */
 #mcd-root.pa-painted .pa-sheet::before, #mcd-root.pa-has-bg .pa-sheet::before { background: none; }
-#mcd-root.pa-has-bg .pa-sheet { background: linear-gradient(var(--pa-bg-veil), var(--pa-bg-veil)), var(--pa-bg-img) center / cover no-repeat var(--pa-tint); }
+#mcd-root.pa-has-bg .pa-sheet { background: linear-gradient(var(--pa-sheet-veil), var(--pa-sheet-veil)), var(--pa-bg-img) center / cover no-repeat var(--pa-tint); }
 /* 2.5.7 color-mix 要 iOS 16.2：更早的系统先用不透明底色，顶栏、卡片不会变透明 */
 #mcd-root.pa-has-bg .pa-top, #mcd-root.pa-has-bg .pa-tabs, #mcd-root.pa-has-bg .pa-subnav, #mcd-root.pa-has-bg .pa-savebar { background: var(--pa-tint); background: color-mix(in srgb, var(--pa-tint) 55%, transparent); }
 #mcd-root.pa-has-bg :is(.pa-selbar, .pa-movebar, .pa-stitchbar) { background: var(--pa-tint); background: color-mix(in srgb, var(--pa-tint) 82%, transparent); }
@@ -2652,7 +2652,8 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 /* 触屏：文字按钮、说明按钮的点按范围上下各放大，外观不变 */
 @media (pointer: coarse) {
     #mcd-root .pa-tiprow > .pa-tip, #mcd-root .pa-toolbar .pa-tip, #mcd-root .pa-hookbtn, #mcd-root .pa-link:not(.pa-file) { position: relative; }
-    #mcd-root .pa-tiprow > .pa-tip::after, #mcd-root .pa-toolbar .pa-tip::after, #mcd-root .pa-hookbtn::after, #mcd-root .pa-link:not(.pa-file)::after { content: ""; position: absolute; inset: -8px -4px; }
+    #mcd-root .pa-tiprow > .pa-tip::after, #mcd-root .pa-toolbar .pa-tip::after, #mcd-root .pa-hookbtn::after { content: ""; position: absolute; inset: -8px -4px; }
+    #mcd-root .pa-link:not(.pa-file)::after { content: ""; position: absolute; inset: -11px -6px; }
 }
 /* 预设页搜索框右侧的 ✕：清除并收起（与缝合页一致） */
 #mcd-root .pa-toolbar > .pa-qrow { display: flex; align-items: center; gap: 2px; }
@@ -2917,11 +2918,16 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
         row-gap: 6px;
     }
     #mcd-root#mcd-root .pa-sheet-merge > .pa-sheet-head .pa-merge-tabs.is-many {
+        align-items: stretch;
         order: 3;
         flex: 1 0 100%;
     }
     #mcd-root#mcd-root .pa-sheet-merge > .pa-sheet-head .pa-merge-tabs.is-many button {
         flex: 1 1 0;
+        min-width: 0;
+        padding-inline: 4px !important;
+        white-space: normal;
+        text-wrap: balance;
     }
 }
 
@@ -3039,6 +3045,10 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 #mcd-root .pa-mfilter[data-mfilter="added"].on small { color: var(--mg-ok-ink); }
 #mcd-root .pa-mfilter[data-mfilter="removed"].on { background: var(--mg-warn-bg); color: var(--mg-warn-ink); }
 #mcd-root .pa-mfilter[data-mfilter="removed"].on small { color: var(--mg-warn-ink); }
+@media (max-width: 360px) {
+    #mcd-root .pa-merge-filters { flex-wrap: wrap; }
+    #mcd-root .pa-mfilter { min-width: 0; flex: 1 0 auto; padding-inline: 3px; }
+}
 
 /* 电脑端快捷批选：手机隐藏（收在 ⋯ 菜单里），桌面直接显示在筛选条右侧 */
 #mcd-root .pa-mdesk-batch { display: none; align-items: center; gap: 6px; flex: none; margin-left: auto; }
@@ -7529,13 +7539,13 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 }
 
 /* 6. p6 缝合预览弹窗：「全关 | 按来源 | 全开」紧凑不裁切 */
-#mcd-root .pa-seg {
+#mcd-root .pa-review .pa-seg {
   flex: none !important;
   max-width: 100%;
 }
-#mcd-root .pa-seg button {
+#mcd-root .pa-review .pa-seg button {
   padding: 0 9px !important;
-  font-size: 12px !important;
+  font-size: var(--pa-fs-s) !important;
   white-space: nowrap !important;
 }
 
@@ -9256,10 +9266,13 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  #mcd-root#mcd-root .pa-sheet.pa-sheet-full-m,
-  #mcd-root#mcd-root .pa-sheet-mask.pa-out > .pa-sheet.pa-sheet-full-m,
+  #mcd-root#mcd-root .pa-sheet-mask,
+  #mcd-root#mcd-root .pa-sheet-mask > .pa-sheet:not(.pa-sheet-pop),
+  #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m > .pa-sheet.pa-sheet-full-m,
+  #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-out > .pa-sheet.pa-sheet-full-m,
   #mcd-root#mcd-root .pa-st-sel {
     animation: none !important;
+    transition: none !important;
   }
 }
 
@@ -9962,6 +9975,10 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   gap: 4px;
   width: 100%;
   padding-top: 8px;
+}
+
+#mcd-root#mcd-root .mdl-strip[data-mh="strip"] {
+  touch-action: pan-y pinch-zoom;
 }
 
 #mcd-root#mcd-root .mdl-bar {

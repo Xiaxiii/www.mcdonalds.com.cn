@@ -691,7 +691,33 @@ function mountHealth(sec, { goClean } = {}) {
     toast("已导出诊断报告，不含预设正文、聊天内容和密钥");
   }
 
-  // 事件委托：40 根条形只绑一份监听（pointerover / focusin / click / 左右方向键）
+  // 手指横向滑过条形时跟随选中，纵向手势仍滚动页面。
+  let scrub = null;
+  dom.strip.addEventListener("pointerdown", (e) => {
+    if (!e.isPrimary || e.pointerType === "mouse" || e.button !== 0) return;
+    scrub = { id: e.pointerId, x: e.clientX, y: e.clientY, active: false };
+  });
+  dom.strip.addEventListener("pointermove", (e) => {
+    if (scrub?.id !== e.pointerId) return;
+    if (!scrub.active) {
+      const dx = Math.abs(e.clientX - scrub.x);
+      if (dx < 6 || dx <= Math.abs(e.clientY - scrub.y)) return;
+      scrub.active = true;
+      dom.strip.setPointerCapture(e.pointerId);
+    }
+    const { left, width } = dom.strip.getBoundingClientRect();
+    if (!width) return;
+    const idx = Math.max(0, Math.min(dom.bars.length - 1, Math.floor((e.clientX - left) / width * dom.bars.length)));
+    if (idx !== selIdx) {
+      userPicked = true;
+      paintDetail(idx);
+    }
+  });
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    dom.strip.addEventListener(type, (e) => { if (scrub?.id === e.pointerId) scrub = null; });
+  }
+
+  // 事件委托：40 根条形共享鼠标、点击和键盘监听。
   dom.strip.addEventListener("pointerover", (e) => {
     if (e.pointerType !== "mouse") return;
     const b = e.target.closest(".mdl-bar");

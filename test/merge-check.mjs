@@ -17,12 +17,33 @@ const oldPrompts = [p('a1', '文风·白描', long('白描', 30)), p('a2', '文�
 const oldPreset = { prompts: oldPrompts, prompt_order: order(oldPrompts), extensions: { ...groups([{ id: 'g1', name: '文风' }, { id: 'g2', name: '规则组' }], { a1: 'g1', a2: 'g1', a3: 'g2' }), regex_scripts: [rule('r1', '状态栏', '/<a>(.*)<\\/a>/g')] } };
 const newPrompts = [p('b1', '文风·白描', long('白描', 30).replace('白描 第 15 行', '白描 第 15 行（新版改写）')), p('b5', '文风·哥特', long('哥特')), p('b3', '规则', long('规则')), p('b4', '一个名字特别长特别长特别长特别长特别长特别长特别长特别长的条目', long('长名')), p('tail', '结尾', '结尾')];
 const newPreset = { prompts: newPrompts, prompt_order: order(newPrompts, ['b5']), extensions: { ...groups([{ id: 'h1', name: '文风' }, { id: 'h2', name: '规则组' }], { b1: 'h1', b5: 'h1', b3: 'h2' }), regex_scripts: [rule('r1', '状态栏', '/<a>([\\s\\S]*?)<\\/a>/g'), rule('n1', '新美化', '/<n>(.*)<\\/n>/g')] } };
-async function open(viewport, extra = {}, theme = 'goose') {
+newPrompts[0].role = 'user';
+for (const preset of [oldPreset, newPreset]) {
+  preset.extensions.tavern_helper = { scripts: [{ id: 'greeting', name: '问候', content: 'console.log("hello");' }] };
+}
+async function open(viewport, extra = {}, theme = 'goose', wallpaper = false) {
   const page = await browser.newPage({ viewport, ...extra });
   page.on('pageerror', (e) => errors.push(e.message));
   await page.goto(URL);
   await page.waitForFunction(() => window.__mcdonalds?.open);
   await page.evaluate(theme => Object.assign(window.SillyTavern.getContext().extensionSettings.mcdonalds, { sutureLayout: "split", ui271: true, theme }), theme); // 2.12.16 窄屏缝合默认切换；这里测缝合流程，固定为分栏
+  if (wallpaper) {
+    const png = await page.evaluate(() => {
+      window.__mcdonalds.open('look');
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 16;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, 16, 16);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, 8, 8);
+      ctx.fillRect(8, 8, 8, 8);
+      return canvas.toDataURL().split(',')[1];
+    });
+    await page.locator('[data-bg=file]').setInputFiles({ name: 'checker.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await page.locator('[data-bg=veil]').fill('0');
+    await page.locator('#mcd-root.pa-has-bg').waitFor();
+  }
   await page.evaluate(({ oldPreset, newPreset, oldName, newName }) => {
     const m = window.__mock;
     m.names.splice(0, m.names.length, oldName, newName);
@@ -58,7 +79,9 @@ try {
   };
   await checkTheme(sheet);
   // 分类、筛选、统计
-  assert.deepEqual(await sheet.locator('[data-mtab]').allInnerTexts(), ['提示词', '正则']);
+  const tabs = sheet.locator('[data-mtab]');
+  assert.deepEqual(await tabs.allInnerTexts(), ['提示词', '正则', '酒馆助手脚本']);
+  assert.deepEqual(await tabs.evaluateAll(items => items.map(x => x.tabIndex)), [0, -1, -1]);
   assert.match(await sheet.locator('[data-mstat]').innerText(), /改动 1 条，采用新版 0 · 新增 1 条，加入 1 · 新版已删 1 条，删除 0/);
   assert.deepEqual(await sheet.locator('.pa-mgroup b').allInnerTexts(), ['文风', '规则组', '未分组']);
   const names = () => sheet.locator('.pa-mgrow .pa-mname').evaluateAll((list) => list.map((x) => x.textContent.replace(/^\d+\.\s*/, '').trim()));
@@ -66,6 +89,7 @@ try {
   // 展开差异：只标出变化的行，长段未改动折起
   await sheet.locator('.pa-mgrow[data-key=a1] [data-mopen]').click();
   const diff = sheet.locator('.pa-mgrow[data-key=a1] .pa-mdiff');
+  assert.match(await sheet.locator('.pa-mgrow[data-key=a1] .pa-mbody .pa-hint').innerText(), /变化的字段：角色/);
   assert.equal(await diff.locator('.pa-mdl-del').innerText(), '- 白描 第 15 行');
   assert.equal(await diff.locator('.pa-mdl-add').innerText(), '+ 白描 第 15 行（新版改写）');
   assert.match(await diff.locator('.pa-mdl-gap').first().innerText(), /行未改动/);
@@ -73,6 +97,10 @@ try {
   // 桌面快捷操作只影响本分类的改动项
   await sheet.locator('[data-mdesk-batch] [data-mbatch=new]').click();
   assert.match(await sheet.locator('[data-mstat]').innerText(), /采用新版 1 .*加入 1 .*删除 0/);
+  await page.keyboard.press('Escape');
+  const warning = page.getByRole('dialog', { name: '有未保存的修改' });
+  await warning.getByRole('button', { name: '继续编辑' }).click();
+  assert.match(await sheet.locator('[data-mstat]').innerText(), /采用新版 1/);
   await sheet.locator('[data-mdesk-batch] [data-mbatch=keep]').click();
   assert.match(await sheet.locator('[data-mstat]').innerText(), /采用新版 0/);
   assert.ok(await sheet.locator('.pa-mact-export').isVisible());
@@ -81,7 +109,9 @@ try {
   assert.deepEqual(await names(), ['文风·哥特']);
   await sheet.locator('[data-mfilter=all]').click();
   // 选择：采用新版、删除旧版独有
-  await sheet.locator('.pa-mgrow[data-key=a1] [data-mc=new]').click();
+  await sheet.locator('.pa-mgrow[data-key=a1] [data-mc=keep]').focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await sheet.locator('.pa-mgrow[data-key=a1] [data-mc=new]').getAttribute('aria-checked'), 'true');
   await sheet.locator('.pa-mgrow[data-key=a2] [data-mc=skip]').click();
   assert.match(await sheet.locator('[data-mstat]').innerText(), /采用新版 1 .*删除 1/);
   assert.equal(await sheet.locator('.pa-mgrow[data-key=a2]').evaluate((x) => x.classList.contains('pa-mgrow-off')), true);
@@ -90,7 +120,10 @@ try {
   await page.keyboard.press('ArrowUp');
   assert.deepEqual((await names()).slice(-2), ['结尾', '一个名字特别长特别长特别长特别长特别长特别长特别长特别长的条目']);
   // 正则分类
-  await sheet.locator('[data-mtab=regex]').click();
+  await tabs.first().focus();
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await page.locator(':focus').getAttribute('data-mtab'), 'regex');
+  assert.deepEqual(await tabs.evaluateAll(items => items.map(x => x.tabIndex)), [-1, 0, -1]);
   assert.deepEqual(await names(), ['状态栏', '新美化']);
   await sheet.locator('.pa-mgrow[data-key="a:0"] [data-mc=new]').click();
   // 并入
@@ -100,6 +133,7 @@ try {
   const out = await saved(page, oldName);
   assert.deepEqual(out.prompt_order[0].order.map((o) => o.identifier), ['a1', 'b5', 'a3', 'tail', 'a4']);
   assert.match(out.prompts.find((x) => x.identifier === 'a1').content, /新版改写/);
+  assert.equal(out.prompts.find((x) => x.identifier === 'a1').role, 'user');
   assert.equal(out.prompt_order[0].order.find((o) => o.identifier === 'b5').enabled, false);
   assert.equal(out.extensions.baibaiToolkit.presetPromptGroups.prompts.b5.groupId, 'g1');
   assert.deepEqual(out.extensions.regex_scripts.map((r) => [r.id, r.findRegex]), [['r1', '/<a>([\\s\\S]*?)<\\/a>/g'], ['n1', '/<n>(.*)<\\/n>/g']]);
@@ -108,17 +142,12 @@ try {
   await page.close();
 
   // 手机：行内不横向溢出，长名字折行，按钮够得着
-  const phone = await open({ width: 390, height: 780 }, { hasTouch: true, isMobile: true }, 'night');
+  const phone = await open({ width: 390, height: 780 }, { hasTouch: true, isMobile: true, reducedMotion: 'reduce' }, 'night', true);
   const m = phone.locator('.pa-sheet-merge');
   await checkTheme(m);
-  await m.evaluate(el => {
-    const root = el.closest('#mcd-root');
-    root.style.setProperty('--pa-bg-img', 'linear-gradient(red, blue)');
-    root.style.setProperty('--pa-bg-veil', 'rgba(0,0,0,.75)');
-    root.classList.add('pa-has-bg');
-  });
-  assert.match(await m.evaluate(el => getComputedStyle(el).backgroundImage), /rgb\(255, 0, 0\)/);
-  await m.evaluate(el => el.closest('#mcd-root').classList.remove('pa-has-bg'));
+  assert.deepEqual(await m.evaluate(el => [el, el.parentElement].map(node => getComputedStyle(node).animationName)), ['none', 'none']);
+  assert.match(await phone.locator('.pa-shell').evaluate(el => getComputedStyle(el).backgroundImage), /, 0\).*blob:/);
+  assert.match(await m.evaluate(el => getComputedStyle(el).backgroundImage), /, 0\.82\).*blob:/);
   const over = await m.locator('.pa-sheet-body').evaluate((x) => x.scrollWidth - x.clientWidth);
   assert.ok(over <= 1, `弹窗正文横向溢出 ${over}px`);
   assert.equal(await m.locator('.pa-mgrow[data-key=a4] [data-mc]').count(), 0, '无改动的条目不显示选择按钮');
@@ -131,7 +160,10 @@ try {
   assert.equal(await more.getAttribute('aria-expanded'), 'false');
   await more.tap();
   await m.locator('[data-mpanel-batch] [data-mbatch=new]').tap();
-  assert.equal(await m.locator('[data-key=a1] [data-mc=new]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await m.locator('[data-key=a1] [data-mc=new]').getAttribute('aria-checked'), 'true');
+  await m.getByRole('button', { name: '关闭', exact: true }).tap();
+  await phone.getByRole('dialog', { name: '有未保存的修改' }).getByRole('button', { name: '继续编辑' }).tap();
+  assert.equal(await m.locator('[data-key=a1] [data-mc=new]').getAttribute('aria-checked'), 'true');
   await more.tap();
   const download = phone.waitForEvent('download', { timeout: 5000 });
   await m.locator('[data-mexport]').tap();
@@ -152,10 +184,12 @@ try {
   await m.locator('.pa-mgrow[data-key="b:1"] [data-mc=skip]').tap();
   assert.equal(await m.locator('.pa-sheet-actions .pa-btn-primary').isDisabled(), true);
   await phone.setViewportSize({ width: 320, height: 780 });
+  await m.evaluate(el => el.closest('#mcd-root').style.setProperty('--pa-k', '1.25'));
+  const tabWidths = await m.locator('.pa-merge-tabs').evaluate(el => [el.clientWidth, el.parentElement.clientWidth, el.scrollWidth]);
+  assert.ok(tabWidths[0] >= tabWidths[1] - 40 && tabWidths[0] >= tabWidths[2] - 1, JSON.stringify(tabWidths));
   const filters = m.locator('.pa-merge-filters');
-  await filters.evaluate(el => el.scrollLeft = el.scrollWidth);
+  assert.ok(await filters.evaluate(el => el.scrollWidth <= el.clientWidth));
   await filters.locator('button').last().tap();
-  assert.ok(await filters.evaluate(el => el.scrollLeft > 0));
   await m.locator('[data-mtab=prompts]').tap();
   assert.equal(await filters.evaluate(el => el.scrollLeft), 0);
   assert.equal(await filters.locator('[data-mfilter=all]').getAttribute('aria-pressed'), 'true');
