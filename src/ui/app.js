@@ -1209,7 +1209,7 @@ async function autoApplyBinding() {
     const presetOk = currentPresetName() === sc.preset;
     const personaOk = !sc.persona || currentPersona() === sc.persona;
     const siteOk = !connDiffers(schemeConn(sc));
-    if (presetOk && personaOk && siteOk && schemeMatches(d, sc)) return sc;
+    if (presetOk && personaOk && siteOk && schemeMatches(d, sc) && !schemeLayerDiff(sc, schemeLive(d)).length) return sc;
     return await applyScheme(sc, { quiet: true, silent: true }) ? sc : null;
   } catch (e) {
     console.warn("[麦当劳] 套用聊天绑定方案失败", e);

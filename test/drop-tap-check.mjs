@@ -33,8 +33,13 @@ const top = ".pa-sheet-mask:not(.pa-out)";
 const box = (sel) => page.$eval(sel, (e) => { const r = e.getBoundingClientRect(); return { top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 }; });
 
 // 1) 模型下拉
+await page.click(".pa-sheet [data-part=api] summary");
+await page.waitForTimeout(350);
+await page.locator(".pa-sheet [data-f=apimodelbtn]").scrollIntoViewIfNeeded();
+await page.screenshot({ path: S + "scheme-api.png" });
 const mb = await box(`${top} [data-f=apimodelbtn]`);
-await page.touchscreen.tap(195, mb.mid);
+const anchor = await page.locator(`${top} [data-f=apimodelbtn]`).boundingBox();
+await page.touchscreen.tap(anchor.x + anchor.width / 2, mb.mid);
 await page.waitForSelector(".pa-pop-rare");
 await page.waitForTimeout(400);
 const pop = await box(".pa-pop-rare"), cur = await box(".pa-pop-rare .pa-mpick-item.on, .pa-pop-rare .pa-krow.on");
@@ -45,8 +50,9 @@ await page.keyboard.press("Escape");
 await page.waitForTimeout(600);
 
 // 2) 点一下下拉框：菜单留着，能选
+await page.locator(".pa-sheet [data-f=char]").scrollIntoViewIfNeeded();
 const cs = await box(`${top} [data-f=char]`);
-await page.touchscreen.tap(195, cs.mid);
+await page.touchscreen.tap(90, cs.mid);
 await page.waitForTimeout(600);
 assert.equal(await page.locator(`${top} .pa-npick-select`).count(), 1, "点一下下拉框，菜单打开后不会马上关掉");
 await page.screenshot({ path: S + "drop-tap-select.png" });
@@ -65,7 +71,7 @@ const swipe = async (x, y0, y1) => {
   await page.waitForTimeout(500);
 };
 const cs2 = await box(`${top} [data-f=char]`);
-await swipe(195, cs2.mid, cs2.mid - 120);
+await swipe(90, cs2.mid, cs2.mid - 120);
 assert.equal(await page.locator(".pa-npick-select").count(), 0, "从下拉框上开始滑动不打开菜单");
 
 // 4) 滚轮：内容还能滚时只滚内容

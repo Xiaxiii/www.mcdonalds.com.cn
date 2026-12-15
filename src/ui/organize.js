@@ -782,6 +782,7 @@ function mountOrganize(page) {
         { label: "按变量名排序", value: "sorttags" }
       ];
       if (st.query.trim() && ids.length === 1) moreItems.unshift({ label: "跳到位置", value: "locate" });
+      moreItems.unshift({ label: "批量改名", value: "batchRename" });
       const v = await pickBox(`已选 ${ids.length} 条`, moreItems);
       if (!v) return;
       return selAction(v);
@@ -791,6 +792,7 @@ function mountOrganize(page) {
   async function selAction(a) {
     const d = draft();
     const ids = ordered();
+    if (a === "batchRename") return batchRename(d, ids);
     if (a === "newgroup") {
       const name = await new Promise((resolve) => {
         page.querySelector(".pa-inline-createpill")?.remove();
@@ -926,11 +928,13 @@ function mountOrganize(page) {
     const parts = d.blocks().filter((b) => b.groupId === gid).length;
     const items = [
       { label: "重命名", value: "rename" },
+      { label: "批量改组内条目名", value: "batchRename" },
       { label: "移动整组", value: "move" }
     ];
     if (parts > 1) items.push({ label: `合并分散的 ${parts} 段`, value: "gather" });
     items.push({ label: "解散分组", sub: "条目保留在原位置", value: "dissolve", danger: true, holdDelete: true });
     const v = await pickBox(`分组「${g?.name}」`, items);
+    if (v === "batchRename") return batchRename(d, d.order.filter(o => d.groupOf(o.identifier) === gid).map(o => o.identifier));
     if (!v) return;
     if (v === "rename") {
       const name = await promptBox("分组名称", g.name);

@@ -285,6 +285,17 @@ async function renameWorldbook(oldName, newName) {
   if (typeof wi.updateWorldInfoList === "function") await wi.updateWorldInfoList();
   else if (Array.isArray(wi.world_names) && !wi.world_names.includes(newName)) wi.world_names.push(newName);
   // 改链接
+  let updated = false;
+  for (const { world } of settings().schemes || []) {
+    if (!world) continue;
+    for (const [obj, key] of [[world, "global"], [world.char, "extra"]]) {
+      if (!obj?.[key]?.includes(oldName)) continue;
+      obj[key] = [...new Set(obj[key].map(n => n === oldName ? newName : n))];
+      updated = true;
+    }
+    if (world.chat === oldName) { world.chat = newName; updated = true; }
+  }
+  if (updated) saveSettings();
   for (const e of lores) e.extraBooks = [...new Set(e.extraBooks.map((x) => x === oldName ? newName : x))];
   if (lores.length) saveWorldSettings();
   if (wasGlobal) { setGlobalBook(newName, true); setGlobalBook(oldName, false); }

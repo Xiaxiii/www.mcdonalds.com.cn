@@ -19,7 +19,7 @@ await page.evaluate(() => {
   c.characters = [{ name: "沈砚", avatar: "shen.png" }, { name: "林栖", avatar: "lin.png" }];
   c.characterId = "0";
   const m = window.__mock;
-  c.extensionSettings.mcdonalds = { schemes: [{ id: "old", name: "旧方案", preset: m.names[0], scope: "all", states: {}, groupStates: {} }] };
+  c.extensionSettings.mcdonalds = { schemes: [{ id: "old", name: "旧方案", preset: m.names[0], states: {}, groupStates: {} }] };
   window.__mcdonalds.open("more", "schemes");
 });
 await page.waitForTimeout(500);
@@ -56,6 +56,10 @@ const editOpen = async (name) => { await page.locator(".pa-srow", { hasText: nam
 const editSave = async () => { await page.locator(`${top} .pa-sheet-actions .pa-btn-primary`).click(); await page.waitForTimeout(300); };
 await editOpen("旧方案");
 assert.match(await page.locator(`${top} .pa-sheet-head`).innerText(), /编辑方案/);
+assert.equal(await page.locator(`${top} .pa-sl-fold[open]`).count(), 0);
+assert.equal(await page.locator(`${top} [name=pa-scope][value=all]`).isChecked(), true);
+await page.click(".pa-sheet [data-part=persona] summary");
+await page.click(".pa-sheet [data-part=api] summary");
 assert.ok(await page.locator(`${top} [data-f=persona]`).isVisible() && await page.locator(`${top} [data-f=api]`).isVisible() && await page.locator(`${top} [data-f=char]`).isVisible(), "名称、归属、人设、API 在同一个窗口");
 await page.selectOption(`${top} [data-f=char]`, "lin.png");
 await editSave();
@@ -123,6 +127,8 @@ ok("🗑️ 勾选删除（单个、整组），绑定一起清掉");
 await page.click(".pa-head-btn[data-s=new]"); await page.waitForTimeout(200);
 assert.equal(await page.$eval(".pa-sheet [data-f=api]", (x) => x.value), "__none");
 assert.ok(await page.locator(".pa-sheet [data-f=apimodel]").isHidden(), "不记录时不显示模型");
+await page.click(".pa-sheet [data-part=api] summary");
+await page.click(".pa-sheet [data-part=persona] summary");
 await page.selectOption(".pa-sheet [data-f=api]", "__live");
 await page.selectOption(".pa-sheet [data-f=persona]", "__none");
 assert.equal(await page.locator(".pa-sheet [data-f=apimodelbtn] .pa-mn").innerText(), "claude-x");
@@ -138,21 +144,23 @@ assert.equal(st.schemePersonaPick, "__none");
 await page.click(".pa-head-btn[data-s=new]"); await page.waitForTimeout(200);
 assert.equal(await page.$eval(".pa-sheet [data-f=api]", (x) => x.value), "__live", "沿用上次的选择");
 assert.equal(await page.$eval(".pa-sheet [data-f=persona]", (x) => x.value), "__none");
-assert.match(await page.locator(".pa-sheet .pa-tip-fold > summary").evaluate((x) => getComputedStyle(x, "::before").maskImage || getComputedStyle(x, "::before").webkitMaskImage), /svg/, "保存范围前有细线箭头"); // 2.12.20 ▸ 换成细线 SVG
+assert.match(await page.locator(".pa-sheet .pa-tip-fold > summary").first().evaluate((x) => getComputedStyle(x, "::before").maskImage || getComputedStyle(x, "::before").webkitMaskImage), /svg/, "保存范围前有细线箭头"); // 2.12.20 ▸ 换成细线 SVG
 await closeSheet(); await page.waitForTimeout(300);
 ok("保存方案时 API 默认不记录，可选当前连接，下次沿用");
 
 await page.evaluate(() => { window.__mock.live.custom_model = "other-model"; });
 await editOpen("带API");
-assert.equal(await page.locator(`${top} [data-f=refresh]`).isChecked(), false, "默认不刷新开关");
+assert.equal(await page.locator(`${top} button[data-f=refresh]`).innerText(), "用现在的覆盖");
 await editSave();
 assert.equal((await S()).schemes.find((x) => x.name === "带API").conn.model, "claude-x", "只保存不改 API");
 assert.equal((await S()).schemes.find((x) => x.name === "带API").persona, null);
 await editOpen("带API");
+await page.click(".pa-sheet [data-part=persona] summary");
 await page.selectOption(`${top} [data-f=persona]`, "u.png");
 await editSave();
 assert.equal((await S()).schemes.find((x) => x.name === "带API").personaName, "我", "✏️ 里改人设");
 await editOpen("带API");
+await page.click(".pa-sheet [data-part=api] summary");
 await page.selectOption(`${top} [data-f=api]`, "__none");
 await editSave();
 assert.equal((await S()).schemes.find((x) => x.name === "带API").conn, null);
