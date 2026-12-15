@@ -51,6 +51,29 @@ test('默认选择：新增条目按新版位置进组，开关照新版；旧�
   const out = base.toPreset().extensions.baibaiToolkit.presetPromptGroups;
   assert.deepEqual(out.groups.map((g) => g.name), ['文风', '规则组', '新增的组']);
 });
+test('提示词按生效的角色和插入设置比对，采用新版时能恢复缺省值', () => {
+  const base = new A.Draft('旧版', preset([
+    p('depth', '深度', '正文', { role: 'user', injection_position: 1, injection_depth: 1, injection_order: 5 }),
+    p('position', '位置', '正文', { injection_position: 1, injection_depth: 1 }),
+    p('relative', '相对位置', '正文', { injection_position: 0, injection_depth: 2, injection_order: 20, marker: false })
+  ]));
+  const next = new A.Draft('新版', preset([
+    p('depth', '深度', '正文'),
+    p('position', '位置', '正文', { injection_position: 1, injection_depth: 3 }),
+    p('relative', '相对位置', '正文', { injection_depth: 99, injection_order: 999 })
+  ]));
+  delete next.prompt('depth').role;
+  const plan = A.mergePlan(base, next);
+  assert.deepEqual(plan.prompts.map((x) => x.type), ['changed', 'changed', 'same']);
+  A.mergeChooseChanged(plan, 'prompts', 'new');
+  A.applyMerge(plan);
+  assert.equal(base.prompt('depth').role, undefined);
+  assert.equal(base.prompt('depth').injection_position, undefined);
+  assert.equal(base.prompt('depth').injection_depth, undefined);
+  assert.equal(base.prompt('depth').injection_order, undefined);
+  assert.equal(base.prompt('position').injection_depth, 3);
+  assert.equal(base.prompt('relative').injection_depth, 2);
+});
 test('批量选择只改动切换版本的条目，保留其它手动排序、分组和忽略选择', () => {
   const [base, next] = pair();
   const plan = A.mergePlan(base, next);

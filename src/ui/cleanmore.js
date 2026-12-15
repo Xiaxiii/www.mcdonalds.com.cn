@@ -759,10 +759,14 @@ function mountCleanTrash(box, hooks = {}) {
   };
 
   box.addEventListener("click", async (e) => {
-    const tf = e.target.closest("[data-tf]")?.dataset.tf;
+    const tabBtn = e.target.closest("[data-tf]");
+    const tf = tabBtn?.dataset.tf;
     if (tf) {
+      const focused = document.activeElement === tabBtn;
       filter = tf;
-      return draw();
+      draw();
+      if (focused) box.querySelector('[data-tf][aria-selected="true"]')?.focus({ preventScroll: true });
+      return;
     }
     const xb = e.target.closest("[data-x]");
     const x = xb?.dataset.x;

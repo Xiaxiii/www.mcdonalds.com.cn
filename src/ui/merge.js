@@ -3,6 +3,7 @@
 var MERGE_TABS = [["prompts", "提示词"], ["regex", "正则"], ["scripts", "酒馆助手脚本"]];
 var MERGE_FILTERS = [["all", "全部"], ["changed", "改动"], ["added", "新增"], ["removed", "新版已删"], ["same", "无改"]];
 var MERGE_TAG = { changed: "改动", added: "新增", removed: "已删", same: "无改" };
+var MERGE_PROMPT_LABELS = { role: "角色", injection_position: "插入位置", injection_depth: "深度", injection_order: "同深度时的顺序", system_prompt: "系统提示", marker: "占位标记" };
 var MERGE_CHOICES = {
   changed: [["keep", "旧版"], ["new", "新版"]],
   added: [["skip", "忽略"], ["new", "加入"]],
@@ -118,7 +119,7 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
   };
 
   const rowHtml = (it, n) => {
-    const renameOnly = it.renamed && it.type === "changed" && (tab === "prompts" ? (it.a.content || "") === (it.b.content || "") : tab === "regex" && mergeRegexBlob({ ...it.a, scriptName: "" }) === mergeRegexBlob({ ...it.b, scriptName: "" }));
+    const renameOnly = it.renamed && it.type === "changed" && (tab === "prompts" ? (it.a.content || "") === (it.b.content || "") && !mergePromptFields(it.a, it.b).length : tab === "regex" && mergeRegexBlob({ ...it.a, scriptName: "" }) === mergeRegexBlob({ ...it.b, scriptName: "" }));
     const choices = MERGE_CHOICES[it.type];
     const off = (it.type === "added" || it.type === "removed") && it.choice === "skip";
     const name = it.name || "（未命名）";
@@ -132,7 +133,10 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
           <button type="button" class="pa-mname" data-mopen aria-expanded="${isOpen}"><span class="pa-mname-txt"><small>${n}.</small> ${esc(name)}</span><svg class="pa-mchev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg></button>
         </div>
         ${choices ? `<div class="pa-mgrow-ctrls">
-          <div data-seg-static class="pa-seg pa-seg-s pa-mchoice" role="group" aria-label="${esc(name)}">${choices.map(([c, l]) => `<button type="button" data-mc="${c}" class="${it.choice === c ? "on" : ""}" aria-pressed="${it.choice === c}">${l}</button>`).join("")}</div>
+          <div data-seg-static data-seg-radio class="pa-seg pa-seg-s pa-mchoice" role="radiogroup" aria-label="${esc(name)}">${choices.map(([c, l]) => {
+            const on = it.choice === c;
+            return `<button type="button" role="radio" data-mc="${c}" class="${on ? "on" : ""}" aria-checked="${on}" tabindex="${on ? 0 : -1}">${l}</button>`;
+          }).join("")}</div>
         </div>` : ""}
       </div>
       <div class="pa-mbody"${isOpen ? "" : " hidden"}>${isOpen ? bodyHtml(it) : ""}</div>
@@ -140,7 +144,9 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
   };
 
   const bodyHtml = (it) => {
+    const fields = tab === "prompts" && it.type === "changed" ? mergePromptFields(it.a, it.b).map((key) => MERGE_PROMPT_LABELS[key]) : [];
     const note = it.type === "removed" ? "新版中已没有这一条，以下为旧版内容。"
+      : fields.length ? `变化的字段：${fields.join("、")}。`
       : tab === "scripts" && it.type === "changed" ? `变化的字段：${mergeScriptFields(it.a, it.b).join("、") || "无"}。以下为代码差异。` : "";
     return `${note ? `<p class="pa-hint">${esc(note)}</p>` : ""}<div class="pa-mdiff">${mergeDiffHtml(mergeItemDiff(tab, it), it.type === "changed")}</div>`;
   };
@@ -152,6 +158,7 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
         const on = b.dataset.mtab === tab;
         b.classList.toggle("on", on);
         b.setAttribute("aria-selected", String(on));
+        setAttr(b, "tabindex", on ? "0" : "-1");
       });
     }
     body.querySelectorAll("[data-mfilter]").forEach((b) => {
@@ -298,7 +305,7 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     body,
     wide: true,
     noFocus: true,
-    guardDirty: true,
+    guardDirty: () => JSON.stringify([MERGE_TABS.map(([key]) => [mergeItems(plan, key).map((it) => it.choice), plan.order[key]]), [...plan.groupOverrides]]),
     cls: "pa-sheet-merge",
     actions: [
       { label: "导出文件", value: false, validate: exportFile },

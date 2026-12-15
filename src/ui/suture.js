@@ -1137,7 +1137,12 @@ function mountSuture(page, app) {
       if (x === "cancel") return controller?.abort();
       if (x === "again") return run();
       if (x === "aux") { close(); return app.show?.("aux"); }
-      if (x === "run") return showRun(Number(btn.dataset.r));
+      if (x === "run") {
+        const focused = document.activeElement === btn;
+        showRun(Number(btn.dataset.r));
+        if (focused) res.querySelector('[data-x="run"][aria-selected="true"]')?.focus();
+        return;
+      }
       const gi = Number(btn?.dataset.g);
       const v = views[gi];
       // 条目列表、其他位置：再点一下收起

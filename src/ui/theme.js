@@ -279,6 +279,7 @@ async function applyBackground(root) {
     const veil = Math.min(0.9, Math.max(0, bg.veil ?? 0.55));
     root.style.setProperty("--pa-bg-img", `url("${bgUrl}")`);
     root.style.setProperty("--pa-bg-veil", `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${veil})`);
+    root.style.setProperty("--pa-sheet-veil", `rgba(${tint.r}, ${tint.g}, ${tint.b}, ${Math.max(veil, 0.82)})`);
     root.classList.add("pa-has-bg");
   } catch (e) {
     console.warn("[麦当劳] 背景图读取失败", e);

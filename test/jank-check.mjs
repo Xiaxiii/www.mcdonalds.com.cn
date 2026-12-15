@@ -29,6 +29,17 @@ assert.match(await hp.locator(".mdl-bar.is-sel").getAttribute("aria-label"), /�
 const headline = await hp.locator('[data-mh="headline"]').innerText();
 assert.doesNotMatch(headline, /未检测到卡顿/, headline);
 console.log("✓ 别的代码造成的卡顿被记录，画在卡顿记录图里：" + main + "；" + headline);
+const start = await hp.locator('.mdl-bar[data-i="3"]').boundingBox();
+const end = await hp.locator('.mdl-bar[data-i="31"]').boundingBox();
+const touch = await page.context().newCDPSession(page);
+const touchAt = async (type, box) => touch.send('Input.dispatchTouchEvent', {
+  type, touchPoints: box ? [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] : []
+});
+await touchAt('touchStart', start);
+await touchAt('touchMove', end);
+await hp.locator('.mdl-bar.is-sel[data-i="31"]').waitFor();
+await touchAt('touchEnd');
+assert.equal(await hp.locator('.mdl-bar.is-sel').getAttribute('data-i'), '31');
 // 本扩展各项处理耗时
 await hp.locator('[data-mh="det-own"] > summary').click();
 await page.waitForTimeout(400); // 2.14.0 <details> 展开有动效
