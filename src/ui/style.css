@@ -11581,11 +11581,11 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   #mcd-root .pa-sheet-scheme .pa-scheme-edit > .pa-field:has(select) { grid-column: auto; grid-template-columns: minmax(0,1fr); }
 }
 
-/* 批量改名，规则区和预览独立滚动，键盘弹起后仍能触及确认键。 */
+/* 批量改名的规则和预览共用弹窗内容区滚动。 */
 #mcd-root#mcd-root .pa-sheet.pa-sheet-br { height: min(820px, calc(var(--pa-vh, 100dvh) * .92)); }
-#mcd-root#mcd-root .pa-sheet.pa-sheet-br > .pa-sheet-body { display: flex; flex-direction: column; padding: 0 14px; min-height: 0; }
-#mcd-root .pa-br { flex: 1; display: flex; flex-direction: column; min-height: 300px; min-width: 0; gap: 8px; font-size: var(--pa-fs-c); }
-#mcd-root .pa-br-controls { flex: none; max-height: 56%; overflow: auto; padding: 4px 2px; }
+#mcd-root#mcd-root .pa-sheet.pa-sheet-br > .pa-sheet-body { padding: 8px 14px 14px; }
+#mcd-root .pa-br { display: grid; gap: 8px; font-size: var(--pa-fs-c); }
+#mcd-root .pa-br-controls { padding: 0 2px; }
 #mcd-root .pa-br .pa-seg { display: flex; width: 100%; margin-block: 6px; }
 #mcd-root .pa-br .pa-seg button { flex: 1; padding-inline: 2px; min-width: 0; font-size: var(--pa-fs-c); }
 #mcd-root .pa-br-fields:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
@@ -11597,7 +11597,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-br-quick button { font-size: var(--pa-fs-s); min-width: 0; padding-inline: 7px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 #mcd-root .pa-br-quick button[aria-pressed=true] { background: var(--pa-thread); color: var(--pa-on-accent); }
 #mcd-root .pa-br-top { justify-content: space-between; border-block: 1px solid var(--pa-line); padding-block: 4px; }
-#mcd-root .pa-br-list { flex: 1 1 auto; overflow: auto; min-height: 84px; overscroll-behavior: contain; }
 #mcd-root .pa-br-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--pa-line); overflow-wrap: anywhere; font-size: var(--pa-fs-m); line-height: 1.6; }
 #mcd-root .pa-br-row > div:first-child > div:first-child { color: var(--pa-dim); }
 #mcd-root .pa-br-row del { background: color-mix(in srgb, #e05252 23%, transparent); color: var(--pa-text); text-decoration: line-through; }

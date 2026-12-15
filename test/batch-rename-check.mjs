@@ -11,11 +11,11 @@ try {
   await page.waitForFunction(() => window.__mcdonalds?.open);
   await page.evaluate(() => {
     const m = window.__mock;
-    const prompts = ["文风-通俗文学毛姆", "文风-阴郁纪实@NATAMI", "文风-简约@Y", "Chat History", "重复"].map((name,i) =>
+    const prompts = ["文风-通俗文学毛姆", "文风-阴郁纪实@NATAMI", "文风-简约@Y", "Chat History", "重复", ...Array.from({ length: 15 }, (_, i) => `补丁-${i + 1}`)].map((name,i) =>
       ({ identifier: "p" + i, name, marker: i === 3, content: "正文", role: "system" }));
     const preset = { prompts, prompt_order: [{ character_id: 100001, order: prompts.map(p => ({ identifier: p.identifier, enabled: true })) }],
-      extensions: { baibaiToolkit: { presetPromptGroups: { version: 1, groups: [{ id: "g1", name: "风格" }],
-        prompts: Object.fromEntries(prompts.slice(0,4).map(p => [p.identifier, {groupId:"g1"}])) } } } };
+      extensions: { baibaiToolkit: { presetPromptGroups: { version: 1, groups: [{ id: "g1", name: "风格" }, { id: "g2", name: "补丁" }],
+        prompts: Object.fromEntries(prompts.flatMap((p, i) => i === 4 ? [] : [[p.identifier, { groupId: i < 4 ? "g1" : "g2" }]])) } } } };
     Object.assign(m.live, structuredClone(preset));
     Object.assign(m.presets[m.names.indexOf(m.live.preset_settings_openai)], preset);
     window.__mcdonalds.open("organize");
@@ -95,6 +95,60 @@ try {
   assert.match(await row(3).innerText(), /→ 04.Chat History/);
   await dialog.locator("[data-reset]").click();
   assert.ok(await apply.isDisabled());
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await page.locator('.pa-list [data-gid="g2"] [data-act=gmenu]').first().click();
+  await page.getByText("批量改组内条目名", { exact: true }).click();
+  assert.equal(await dialog.locator(".pa-br-row").count(), 15);
+
+  const scroller = dialog.locator(".pa-sheet-body");
+  const footer = dialog.locator(".pa-sheet-actions");
+  const header = dialog.locator(".pa-sheet-head");
+  const edges = async () => [(await header.boundingBox()).y, (await footer.boundingBox()).y].map(Math.round);
+  const scrollTop = () => scroller.evaluate(el => el.scrollTop);
+  const last = dialog.locator(".pa-br-row").last();
+  const touch = await page.context().newCDPSession(page);
+  const swipeUp = async y => {
+    const x = 165;
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+    for (let i = 1; i <= 12; i++) {
+      await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - i * 14 }] });
+      await page.waitForTimeout(16);
+    }
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(350);
+  };
+
+  await layout();
+  const fixedEdges = await edges();
+  assert.ok(await scroller.evaluate(el => el.scrollHeight > el.clientHeight + 400));
+  for (const sel of [".pa-br-controls", ".pa-br-list"]) {
+    assert.equal(await dialog.locator(sel).evaluate(el => getComputedStyle(el).overflowY), "visible");
+  }
+  const controls = await dialog.locator(".pa-br-controls").boundingBox();
+  await swipeUp(controls.y + 200);
+  const afterRules = await scrollTop();
+  assert.ok(afterRules > 40, "从规则区开始滑动，弹窗内容整体向下滚");
+  const list = await dialog.locator(".pa-br-list").boundingBox();
+  const frame = await scroller.boundingBox();
+  await swipeUp(Math.max(frame.y + 200, list.y + 30));
+  assert.ok(await scrollTop() > afterRules + 40, "从预览区继续滑动，沿用同一个滚动位置");
+  assert.deepEqual(await edges(), fixedEdges, "滚动时标题和底部操作栏固定");
+  await last.scrollIntoViewIfNeeded();
+  assert.equal(await last.evaluate(el => {
+    const bottom = el.closest(".pa-sheet-body").getBoundingClientRect().bottom;
+    return el.getBoundingClientRect().bottom <= bottom + 1;
+  }), true, "可完整滚到最后一条");
+
+  await page.setViewportSize({ width: 1020, height: 810 });
+  await layout();
+  await scroller.evaluate(el => { el.scrollTop = 0; });
+  const desktopEdges = await edges();
+  const desktopBody = await scroller.boundingBox();
+  await page.mouse.move(desktopBody.x + 100, desktopBody.y + 200);
+  await page.mouse.wheel(0, 550);
+  await page.waitForFunction(() => document.querySelector(".pa-sheet-br .pa-sheet-body").scrollTop > 100);
+  assert.deepEqual(await edges(), desktopEdges);
   assert.deepEqual(errors, []);
   console.log("批量改名、整批撤销、组内入口、空名、系统条、重名、正则和窄屏检查通过");
 } catch (e) {
