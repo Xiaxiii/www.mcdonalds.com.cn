@@ -11516,3 +11516,71 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 
 /* 2.15.15 余额两行：上方 12px 外边距穿出 .pa-bal-acc，展开动画量到的高度和停下后不一样，结束时跳一下。外边距并进内边距，看起来一样 */
 #mcd-root#mcd-root .pa-live .pa-bal-acc > .pa-live-kv { margin-top: 0; padding-top: 24px; }
+
+/* 方案分层记录 */
+#mcd-root .pa-srow-main small.pa-sl-line,
+#mcd-root .pa-scheme-now dd { white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+#mcd-root .pa-sheet-scheme .pa-form { gap: 9px; }
+#mcd-root .pa-sheet-scheme :is(.pa-form, .pa-field, .pa-conn-pick, .pa-tip-body, fieldset, select, input, .pa-sl, .pa-scheme-sections) { min-width: 0; max-width: 100%; }
+#mcd-root .pa-sl-refresh { display: flex; align-items: center; gap: 10px; padding: 10px; margin: 0; }
+#mcd-root .pa-sl-refresh small { display: block; color: var(--pa-dim); font-size: var(--pa-fs-s); }
+#mcd-root .pa-sl-refresh > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#mcd-root .pa-sl-refresh button { flex: none; }
+#mcd-root .pa-scheme-sections { border: 1px solid var(--pa-line); border-radius: 14px; background: var(--pa-card); }
+#mcd-root .pa-sl-fold { padding: 0; margin: 0; background: none; border: none; border-radius: 0; }
+#mcd-root .pa-sl-fold + .pa-sl-fold, #mcd-root .pa-sl + .pa-sl { border-top: 1px solid var(--pa-line); }
+#mcd-root .pa-sl-fold > summary { display: flex; align-items: center; padding: 10px; min-height: 42px; gap: 7px; cursor: pointer; color: var(--pa-text); }
+#mcd-root .pa-sl-fold > summary b { flex: none; font-size: var(--pa-fs-m); }
+#mcd-root .pa-sl-fold > summary small { margin-left: auto; font-size: var(--pa-fs-s); color: var(--pa-dim); text-align: right; overflow-wrap: anywhere; }
+#mcd-root .pa-sl-fold .pa-tip-body { padding: 0 12px 10px; color: var(--pa-text); border: 0; margin: 0; grid-template-columns: minmax(0,1fr); }
+#mcd-root .pa-sl-fold .pa-scope-set { padding: 0; border: 0; }
+#mcd-root .pa-sl-fold .pa-inline-check { display: flex; min-height: 34px; white-space: normal; overflow-wrap: anywhere; }
+#mcd-root .pa-sl { padding-block: 5px; }
+#mcd-root .pa-sl > label { font-weight: 600; }
+#mcd-root [data-layer-body] { padding-left: 18px; }
+#mcd-root .pa-sl-tools { display: flex; gap: 14px; }
+#mcd-root .pa-sheet-scheme .pa-scheme-edit > .pa-field,
+#mcd-root .pa-sheet-scheme .pa-conn-pick .pa-field { grid-template-columns: 5em minmax(0,1fr); align-items: center; }
+#mcd-root .pa-sheet-scheme .pa-conn-pick { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+#mcd-root .pa-sheet-scheme .pa-scheme-edit > small { overflow-wrap: anywhere; color: var(--pa-dim); }
+@media (max-width: 600px) {
+  #mcd-root#mcd-root .pa-sheet.pa-sheet-scheme { height: min(760px, calc(var(--pa-vh, 100dvh) * .9)); }
+}
+
+#mcd-root .pa-sl-fold > summary { list-style: none; }
+#mcd-root .pa-sl-fold .pa-conn-pick { margin: 0; padding: 0; border: 0; }
+@media (max-width: 759px) {
+  #mcd-root .pa-sheet-scheme .pa-conn-pick { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #mcd-root .pa-sheet-scheme .pa-conn-pick .pa-field { grid-template-columns: minmax(0,1fr); }
+  #mcd-root#mcd-root .pa-mask-full-m:has(> .pa-sheet-scheme) { padding-top: max(var(--pa-sat, 0px), 14px) !important; }
+  #mcd-root#mcd-root .pa-sheet.pa-sheet-scheme > .pa-sheet-body > .pa-scheme-edit {
+    display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-content: start; gap: 7px;
+  }
+  #mcd-root .pa-sheet-scheme .pa-scheme-edit > * { grid-column: 1/-1; }
+  #mcd-root .pa-sheet-scheme .pa-scheme-edit > .pa-field:has(select) { grid-column: auto; grid-template-columns: minmax(0,1fr); }
+}
+
+/* 批量改名，规则区和预览独立滚动，键盘弹起后仍能触及确认键。 */
+#mcd-root#mcd-root .pa-sheet.pa-sheet-br { height: min(820px, calc(var(--pa-vh, 100dvh) * .92)); }
+#mcd-root#mcd-root .pa-sheet.pa-sheet-br > .pa-sheet-body { display: flex; flex-direction: column; padding: 0 14px; min-height: 0; }
+#mcd-root .pa-br { flex: 1; display: flex; flex-direction: column; min-height: 300px; min-width: 0; gap: 8px; font-size: var(--pa-fs-c); }
+#mcd-root .pa-br-controls { flex: none; max-height: 56%; overflow: auto; padding: 4px 2px; }
+#mcd-root .pa-br .pa-seg { display: flex; width: 100%; margin-block: 6px; }
+#mcd-root .pa-br .pa-seg button { flex: 1; padding-inline: 2px; min-width: 0; font-size: var(--pa-fs-c); }
+#mcd-root .pa-br-fields:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; }
+#mcd-root .pa-br-fields > label { display: grid; min-width: 0; gap: 3px; color: var(--pa-dim); }
+#mcd-root .pa-br :is(.pa-input,.pa-select) { margin: 0; width: 100%; min-width: 0; max-width: 100%; min-height: 34px; padding: 6px 9px; font-size: var(--pa-fs-m); }
+#mcd-root .pa-br-tools, #mcd-root .pa-br-top { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; grid-column: 1 / -1; font-size: var(--pa-fs-s); }
+#mcd-root .pa-br-tools .pa-inline-check { display: inline-flex; gap: 4px; font-size: inherit; min-height: 30px; }
+#mcd-root .pa-br-quick { gap: 4px; }
+#mcd-root .pa-br-quick button { font-size: var(--pa-fs-s); min-width: 0; padding-inline: 7px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#mcd-root .pa-br-quick button[aria-pressed=true] { background: var(--pa-thread); color: var(--pa-on-accent); }
+#mcd-root .pa-br-top { justify-content: space-between; border-block: 1px solid var(--pa-line); padding-block: 4px; }
+#mcd-root .pa-br-list { flex: 1 1 auto; overflow: auto; min-height: 84px; overscroll-behavior: contain; }
+#mcd-root .pa-br-row { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--pa-line); overflow-wrap: anywhere; font-size: var(--pa-fs-m); line-height: 1.6; }
+#mcd-root .pa-br-row > div:first-child > div:first-child { color: var(--pa-dim); }
+#mcd-root .pa-br-row del { background: color-mix(in srgb, #e05252 23%, transparent); color: var(--pa-text); text-decoration: line-through; }
+#mcd-root .pa-br-row ins { background: color-mix(in srgb, #32b76a 25%, transparent); color: var(--pa-text); text-decoration: none; }
+#mcd-root .pa-br-row small, #mcd-root .pa-br-error { color: var(--pa-warn); overflow-wrap: anywhere; font-size: var(--pa-fs-s); }
+#mcd-root .pa-br [aria-invalid=true] { border-color: var(--pa-warn) !important; }
+#mcd-root .pa-br-tune { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 10px; grid-column: 1/-1; }

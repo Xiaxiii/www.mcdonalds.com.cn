@@ -173,8 +173,9 @@ await page.locator(".pa-site", { hasText: "测试站" }).locator('[data-a="use"]
 await page.click('.pa-tabs [data-nav="more"]'); await page.click('.pa-subnav [data-m="schemes"]'); await page.waitForTimeout(300);
 await page.click('[data-s="new"]'); await page.waitForTimeout(300);
 await page.fill('.pa-sheet [data-f="name"]', "测试方案");
-check(/测试站/.test(await page.locator(".pa-sheet .pa-save-list").innerText()), "保存窗口列出将保存的 API");
+await page.click(".pa-sheet [data-part=api] summary");
 await page.selectOption('.pa-sheet [data-f="api"]', "__live");
+check(/测试站/.test(await page.locator(".pa-sheet [data-part=api] summary").innerText()), "保存窗口列出将保存的 API");
 await page.click(".pa-sheet-actions .pa-btn-primary"); await page.waitForTimeout(400);
 const sc = await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.schemes.find((s) => s.name === "测试方案"));
 check(sc?.siteId === site.id && sc.conn?.siteId === site.id && !!sc.conn.model, "方案记录了 API（站点和模型）");

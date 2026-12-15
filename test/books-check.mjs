@@ -171,6 +171,12 @@ await page.waitForTimeout(200);
 const g = await page.evaluate(async () => { const wi = await import("/test/site/scripts/world-info.js"); return { sel: [...wi.selected_world_info], lore: wi.world_info.charLore }; });
 assert.ok(g.sel.includes("城市设定"), "加进全局世界书");
 assert.deepStrictEqual(g.lore, [], "改成全局后不再留在角色附加世界书里");
+await page.evaluate(() => {
+  window.SillyTavern.getContext().extensionSettings.mcdonalds.schemes.push({
+    id: "ref", name: "引用", preset: window.__mock.names[0],
+    world: { global: ["城市设定", "雾港设定"], char: { extra: ["城市设定"] }, chat: "城市设定" }
+  });
+});
 // 改世界书名称：收进顶栏 ⋯ 菜单；全局列表跟着改，旧的删掉
 await page.click('.pa-bk-dhead [data-e="bookmenu"]');
 await page.locator('.pa-sheet-mask:not(.pa-out) .pa-pick-item', { hasText: '重命名世界书' }).click();
@@ -182,6 +188,8 @@ await page.fill(".pa-bk-dname .pa-inline-input", "雾港设定");
 await page.keyboard.press("Enter");
 await page.waitForTimeout(600);
 let rn = await page.evaluate(async () => { const wi = await import("/test/site/scripts/world-info.js"); return { names: [...wi.world_names], sel: [...wi.selected_world_info], has: !!globalThis.__wiStore["雾港设定"], old: !!globalThis.__wiStore["城市设定"] }; });
+assert.deepEqual(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.schemes.find(x => x.id === "ref").world),
+  { global: ["雾港设定"], char: { extra: ["雾港设定"] }, chat: "雾港设定" });
 assert.ok(rn.names.includes("雾港设定") && !rn.names.includes("城市设定"), "改名后列表里是新名字");
 assert.ok(rn.sel.includes("雾港设定") && !rn.sel.includes("城市设定"), "全局开着的跟着改名");
 assert.ok(rn.has && !rn.old, "新文件存在，旧文件删掉");

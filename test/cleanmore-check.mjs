@@ -93,6 +93,13 @@ await page.evaluate(async () => {
 await page.evaluate(() => { const s = globalThis.__wiStore; s["示例世界书-副本"] = structuredClone(s["示例世界书"]); s["空的"] = { entries: {} }; });
 await page.evaluate(async () => { const m = await import("/test/site/scripts/world-info.js"); m.world_names.push("示例世界书-副本", "空的", "Alice's Lorebook", "Julian's Lorebook", "旧卡世界书", "姜泰温世界书", "附加残留", "附加在用"); });
 // 总览里先快速检查，发现重复、空书后点「查看」
+await page.evaluate(async () => {
+  const wi = await import("/test/site/scripts/world-info.js");
+  const book = "Rose's Lorebook";
+  wi.world_names.push(book);
+  globalThis.__wiStore[book] = { entries: { 1: { uid: 1, comment: "Rose", content: "玫瑰", key: ["Rose"] } } };
+  window.SillyTavern.getContext().extensionSettings.mcdonalds.schemes.push({ id: "keep", name: "保留", preset: window.__mock.names[0], world: { char: { extra: [book] } } });
+});
 await page.click('[data-mc-act="check-world"]');
 await page.waitForSelector('[data-mc="world-btn"][data-mc-act="view-world"]:not([hidden])', { timeout: 10000 });
 assert.match(await page.$eval('[data-mc="world-note"]', (x) => x.textContent), /1 本重复[\s\S]*本空书/);
@@ -107,6 +114,8 @@ const leftNames = await page.$$eval(`${ks} .pa-ck-left input[data-k]`, (xs) => x
 assert.deepEqual(leftNames, ["Alice's Lorebook", "旧卡世界书", "附加残留"].sort(), "现有角色的、附加在现有角色上的不算");
 assert.match(await page.$eval(`${ks} .pa-ck-left`, (x) => x.innerText), /原角色「Alice」/);
 await page.click(`${ks} [data-x="pickleft"]`); await page.waitForTimeout(100);
+assert.match(txt, /方案「保留」/);
+assert.equal(await page.locator(`${ks} input[data-k="Rose's Lorebook"]`).isChecked(), false);
 assert.equal(await page.$$eval(`${ks} .pa-ck-left input:checked`, (xs) => xs.length), 3, "一键勾选残留");
 assert.equal(await page.$(`${ks} [data-x="pickleft"]`), null, "都勾上后按钮消失");
 for (const k of leftNames) await page.click(`${ks} .pa-ck-left input[data-k="${k}"]`);

@@ -40,6 +40,8 @@
  "ui/cotview.js",
  "ui/variableview.js",
  "ui/replyview.js",
+ "ui/scheme-layers.js",
+ "ui/batch-rename.js",
  "ui/schemes.js",
  "ui/apiview.js",
  "ui/auxview.js",

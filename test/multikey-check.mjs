@@ -150,6 +150,7 @@ try {
   await page.evaluate(() => window.__mcdonalds.open("schemes")); await page.waitForTimeout(300);
   await page.click("[data-s=new]"); await page.waitForTimeout(300);
   await page.fill(".pa-sheet [data-f=name]", "按量方案");
+  await page.click(".pa-sheet [data-part=api] summary");
   await page.selectOption(".pa-sheet [data-f=api]", "__live");
   await page.click(".pa-sheet-actions .pa-btn-primary"); await page.waitForTimeout(400);
   const sc = (await S()).schemes.find((x) => x.name === "按量方案");

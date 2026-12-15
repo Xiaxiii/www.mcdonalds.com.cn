@@ -388,7 +388,7 @@ function mountCleanKind(kind, box, hooks = {}) {
       return Array.isArray(lore) ? lore : [];
     };
     const usage = () => {
-      const out = {};
+      const out = Object.create(null);
       const add = (n, w) => n && (out[n] ||= []).push(w);
       for (const n of mods.wi?.selected_world_info || []) add(n, "全局启用");
       for (const ch of chars()) add(ch?.data?.extensions?.world, `角色「${ch.name}」绑定`);
@@ -398,6 +398,10 @@ function mountCleanKind(kind, box, hooks = {}) {
         if (ch) for (const n of l.extraBooks || []) add(n, `角色「${ch.name}」附加`);
       }
       add(ctx().chatMetadata?.world_info, "当前聊天绑定");
+      for (const { world, name } of settings().schemes || []) {
+        if (!world) continue;
+        for (const n of new Set([...(world.global || []), ...(world.char?.extra || []), world.chat])) add(n, "方案「" + name + "」");
+      }
       return out;
     };
     const leftoverOf = (name, data, use) => {
@@ -451,12 +455,16 @@ function mountCleanKind(kind, box, hooks = {}) {
         </div>`;
       if (res) {
         const row = (w, extra = "") => `<label class="pa-crow${S.sel.has(w.name) ? " on" : ""}">${chk(w.name, S.sel.has(w.name), false)}
-          <span class="pa-crow-main"><b>${esc(w.name)}</b><span class="pa-crow-tags"><span class="pa-chip pa-chip-dim">${w.n} 条</span>${extra}${(use[w.name] || []).slice(0, 2).map((u) => `<span class="pa-chip pa-ctag-use">${esc(u)}</span>`).join("")}</span></span>
+          <span class="pa-crow-main"><b>${esc(w.name)}</b><span class="pa-crow-tags"><span class="pa-chip pa-chip-dim">${w.n} 条</span>${extra}${(use[w.name] || []).map((u) => `<span class="pa-chip pa-ctag-use">${esc(u)}</span>`).join("")}</span></span>
           <span class="pa-crow-size"><em>${fmtSize(w.size)}</em></span></label>`;
         const leftTag = (w) => `<span class="pa-chip pa-ctag-old">${esc(w.from ? `原角色「${w.from}」· ${w.why}` : w.why)}</span>`;
         if (res.failed.length) html += `<p class="pa-warn">${res.failed.length} 本读取失败，没有参与比对：${esc(res.failed.slice(0, 4).join("、"))}${res.failed.length > 4 ? " 等" : ""}</p>`;
         html += groups.length ? `<h3 class="pa-h">条目完全相同（${groups.length} 组）</h3>${groups.map((g) => `<div class="pa-clist pa-ck-group">${g.map((w) => row(w)).join("")}</div>`).join("")}` : '<p class="pa-empty">没有条目完全相同的世界书。</p>';
         if (res.empty.length) html += `<h3 class="pa-h">没有条目的世界书（${res.empty.length}）</h3><div class="pa-clist">${res.empty.map((w) => row(w)).join("")}</div>`;
+        const byScheme = [...res.byHash.values()].flat().filter(w => use[w.name]?.some(tag => tag.startsWith("方案「")));
+        const shown = new Set(groups.flat().map(w => w.name));
+        const protectedBooks = byScheme.filter(w => !shown.has(w.name));
+        if (protectedBooks.length) html += `<h3 class="pa-h">方案在用（${protectedBooks.length}）</h3><div class="pa-clist">${protectedBooks.map(w => row(w)).join("")}</div>`;
         const leftOff = left.filter((w) => !S.sel.has(w.name));
         html += left.length ? `<div class="pa-hrow"><h3 class="pa-h">已删除角色卡留下的（${left.length}）</h3>${leftOff.length ? `<button type="button" class="pa-golink" data-x="pickleft">勾选 ${leftOff.length} 本</button>` : ""}</div><div class="pa-clist pa-ck-left">${left.map((w) => row(w, leftTag(w))).join("")}</div>` : '<p class="pa-empty">没有已删除角色卡留下的世界书。</p>';
       } else {

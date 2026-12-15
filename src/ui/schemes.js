@@ -1,16 +1,16 @@
 var META_KEY = "mcdonaldsScheme";
 var LIKELY = /文风|风格|人设|人物|角色|情感|基调|性格|题材|狗|daddy|年上|年下|nsfw|涩|色|play|玩法|关系|buff/i;
 function schemeStates(d, scheme) {
-  const ids = scheme.scope === "all" ? d.order.map((o) => o.identifier) : d.order.filter((o) => scheme.scope.includes(d.groupOf(o.identifier))).map((o) => o.identifier);
-  const states = {};
-  for (const id of ids) states[id] = d.order.find((o) => o.identifier === id)?.enabled !== false;
+  const scope = scheme.scope ?? "all";
+  const states = Object.fromEntries(d.order.filter(o => scope === "all" || scope.includes(d.groupOf(o.identifier))).map(o => [o.identifier, o.enabled !== false]));
   const groupStates = {};
-  for (const g of d.groups.groups) if (scheme.scope === "all" || scheme.scope.includes(g.id)) groupStates[g.id] = g.enabled !== false;
+  for (const g of d.groups.groups) if (scope === "all" || scope.includes(g.id)) groupStates[g.id] = g.enabled !== false;
   return { states, groupStates };
 }
 function schemeMatches(d, scheme) {
+  const byId = new Map(d.order.map(o => [o.identifier, o]));
   for (const [id, on] of Object.entries(scheme.states || {})) {
-    const o = d.order.find((x) => x.identifier === id);
+    const o = byId.get(id);
     if (o && o.enabled !== false !== on) return false;
   }
   for (const [gid, on] of Object.entries(scheme.groupStates || {})) {
@@ -111,6 +111,7 @@ function connPicker(init, keep = null) {
     const kn = keyId ? keyName(x, siteKey(x, keyId)) : "";
     btn.title = [model || "选择模型", kn].filter(Boolean).join(" · ");
     setModelBtn(btn, model, kn);
+    if (box.isConnected) box.dispatchEvent(new Event("change", { bubbles: true }));
   };
   // 换了来源就带出它记的模型；原来就是这个站点时用方案记的模型
   const reset = () => {
@@ -148,6 +149,7 @@ function connPicker(init, keep = null) {
   return { el: box, read, choice };
 }
 async function applyScheme(scheme, { quiet = false, why = "", silent = false } = {}) {
+  const target = { avatar: currentChar()?.avatar, chat: chatKeyNow() };
   // 1.5.0：预设已归档的，先从归档恢复
   if (!listPresets().includes(scheme.preset) && archiveList().some((x) => x.name === scheme.preset)) {
     try {
@@ -183,19 +185,32 @@ async function applyScheme(scheme, { quiet = false, why = "", silent = false } =
       await selectPreset(scheme.preset);
       dropDraft(scheme.preset);
     }
-    const d = getDraft(scheme.preset);
-    if (!schemeMatches(d, scheme)) {
+    const d = schemeDraft(scheme.preset);
+    const skipped = new Set();
+    const rules = schemeRules(d);
+    const changes = schemeRuleChanges(rules, scheme.regex?.preset?.states, skipped);
+    const promptsChanged = !schemeMatches(d, scheme);
+    if (promptsChanged || changes.length) {
       d.snapshot("套用方案");
       // 分组标记与单条选择分别恢复，分组开关不覆盖内部条目。
-      for (const [gid, on] of Object.entries(scheme.groupStates || {})) d.setGroupEnabled(gid, on);
-      for (const [id, on] of Object.entries(scheme.states || {})) d.setEnabled([id], on);
+      for (const [i, on] of changes) rules[i].disabled = !on;
+      if (promptsChanged) {
+        for (const [gid, on] of Object.entries(scheme.groupStates || {})) d.setGroupEnabled(gid, on);
+        const enabled = [], disabled = [];
+        for (const [id, on] of Object.entries(scheme.states || {})) (on ? enabled : disabled).push(id);
+        if (enabled.length) d.setEnabled(enabled, true);
+        if (disabled.length) d.setEnabled(disabled, false);
+      }
       try {
         await saveDraft(scheme.preset, `套用方案 ${scheme.name}`);
+        if (d.name === currentPresetName()) for (const [i] of changes) noteRegexDisplay(rules[i]);
       } catch (e) {
         handleSaveError(scheme.preset, e);
         return false;
       }
     }
+    await restoreSchemeLayers(scheme, skipped, target);
+    if (skipped.size) toast("已跳过：" + [...skipped].join("、"), "warning");
     if (scheme.persona) await setPersona(scheme.persona);
     if (site && siteDiffers(site)) {
       try {
@@ -260,7 +275,7 @@ function mountSchemes(page, { after } = {}) {
   const VIEWS = [["char", "角色卡"], ["preset", "预设"], ["persona", "人设"]];
   page.innerHTML = `
         <div class="pa-scheme-now" aria-live="polite"></div>
-        <div class="pa-scheme-bar"><div class="pa-seg pa-seg-s pa-sview" role="tablist" aria-label="方案按什么分组">${VIEWS.map(([k, l]) => `<button type="button" role="tab" data-s="view" data-v="${k}">${l}</button>`).join("")}</div>${tip("方案保存预设和条目开关，可选记下人设、API 和模型。<br>「切换」：恢复方案保存时的全部状态。<br>「自动套用」：绑定聊天或角色后，进入该聊天时切换一次。之后手动修改的内容保持不变。<br>换预设时 API 不变；切换方案时，方案记了 API 的才换 API。", "")}<span class="pa-scheme-pick"></span><button class="pa-btn pa-btn-primary pa-btn-s pa-head-btn" data-s="new">＋ 保存方案</button></div>
+        <div class="pa-scheme-bar"><div class="pa-seg pa-seg-s pa-sview" role="tablist" aria-label="方案按什么分组">${VIEWS.map(([k, l]) => `<button type="button" role="tab" data-s="view" data-v="${k}">${l}</button>`).join("")}</div>${tip("方案保存预设和条目开关，可选记下人设、API 和模型、世界书组合和正则开关。<br>「切换」：恢复方案保存时的全部状态。<br>「自动套用」：绑定聊天或角色后，进入该聊天时切换一次。之后手动修改的内容保持不变。<br>换预设时 API 不变；切换方案时，方案记了 API 的才换 API。", "")}<span class="pa-scheme-pick"></span><button class="pa-btn pa-btn-primary pa-btn-s pa-head-btn" data-s="new">＋ 保存方案</button></div>
         <div class="pa-scheme-nudge"></div>
         <div class="pa-schemes"></div>`;
   const box = page.querySelector(".pa-schemes");
@@ -284,11 +299,23 @@ function mountSchemes(page, { after } = {}) {
   const groupKey = (s) => view() === "preset" ? s.preset : view() === "persona" ? s.persona ? s.personaName || s.persona : "" : schemeCharKey(s);
   const groupName = (k) => view() === "char" ? charNameOf(k) : k || (view() === "persona" ? "没记人设" : "");
   // 「使用中」要和酒馆实际生效的一致：预设正在用、开关一致、人设和 API 站点也对得上
+  let layers, lastLayers;
+  // 只比较开关和连接标识，不在轮询时复制提示词正文。
+  function stateKey(name, source, snapshot) {
+    const preset = source?.preset;
+    const { source: api, url, model, secretId } = liveConnection();
+    return JSON.stringify([name, currentCharKey(), chatKeyNow(), currentPersona(), api, url, model, secretId,
+      preset?.prompt_order, preset?.extensions?.baibaiToolkit?.presetPromptGroups?.groups, snapshot]);
+  }
   function schemeState(s, d) {
-    const switchesOk = !!d && s.preset === d.name && schemeMatches(d, s);
+    if (!d || s.preset !== d.name || currentPresetName() !== s.preset) return { on: false, diff: [] };
+    const diff = [];
+    if (!schemeMatches(d, s)) diff.push("提示词条目开关");
+    if (s.persona && currentPersona() !== s.persona) diff.push("人设");
     const cs = connSite(schemeConn(s));
-    const on = switchesOk && currentPresetName() === s.preset && (!s.persona || currentPersona() === s.persona) && (!cs || !siteDiffers(cs, { ...liveConnection(), online: true }));
-    return { switchesOk, on };
+    if (cs && siteDiffers(cs, { ...liveConnection(), online: true })) diff.push("主 API 与模型");
+    diff.push(...schemeLayerDiff(s, layers));
+    return { on: !diff.length, diff };
   }
   // 2.7.3 页顶「当前状态」：酒馆现在的预设、人设、连接，以及和哪个方案一致、本聊天自动套用哪个
   function renderNow(d) {
@@ -304,7 +331,9 @@ function mountSchemes(page, { after } = {}) {
     const kv = [
       ["预设", esc(cur || "未选择")],
       ["人设", esc(persona || "未设置")],
-      ["连接", connHtml]
+      ["连接", connHtml],
+      ["世界书", esc(schemeWorldSummary(layers.world))],
+      ["正则", esc(schemeRxSummary(layers.regex))]
     ];
     page.querySelector(".pa-scheme-now").innerHTML = `<div class="pa-card pa-nowcard">
         <div class="pa-nowhead"><b>当前状态</b>${match ? `<span class="pa-badge pa-badge-ok">与「${esc(match.name)}」一致</span>` : all().length ? '<span class="pa-badge">没有一致的方案</span>' : ""}</div>
@@ -314,7 +343,7 @@ function mountSchemes(page, { after } = {}) {
   function row(s, d) {
     const bind = bindingNow();
     const bound = bind?.id === s.id ? bind.scope : null;
-    const { switchesOk, on } = schemeState(s, d);
+    const { diff, on } = schemeState(s, d);
     const conn = schemeConn(s);
     const archived = !listPresets().includes(s.preset) && archiveList().some((x) => x.name === s.preset);
     const meta = [
@@ -324,19 +353,24 @@ function mountSchemes(page, { after } = {}) {
       shortTime(Math.max(s.usedAt || 0, s.at || 0))
     ].filter(Boolean).join(" · ");
     const apiLine = conn ? `<small class="pa-srow-api">API：${esc(connLabel(conn))}</small>` : '<small class="pa-srow-api pa-srow-noapi">API：不切换</small>';
+    const world = schemeWorldSummary(s.world), regex = schemeRxSummary(s.regex);
+    const matchChip = diff.length && diff.every(x => x === "人设" || x === "主 API 与模型")
+      ? '<span class="pa-chip pa-chip-dim">条目开关一致</span>' : "";
+    const extra = [world && "世界书：" + world, regex && "正则：" + regex, diff.length && "未一致：" + diff.join("、")]
+      .filter(Boolean).map(line => `<small class="pa-sl-line">${esc(line)}</small>`).join("");
     if (picking) return `<label class="pa-srow pa-srow-pick" data-id="${esc(s.id)}"><input type="checkbox" data-a="pick" ${picked.has(s.id) ? "checked" : ""}>
-        <div class="pa-srow-main"><b>${esc(s.name)}</b>${bound ? `<span class="pa-chip pa-chip-cot pa-chip-ico">${ICON.link}${BIND_LABEL[bound]}</span>` : ""}<small>${meta}</small>${apiLine}</div></label>`;
+        <div class="pa-srow-main"><b>${esc(s.name)}</b>${matchChip}${bound ? `<span class="pa-chip pa-chip-cot pa-chip-ico">${ICON.link}${BIND_LABEL[bound]}</span>` : ""}<small>${meta}</small>${apiLine}${extra}</div></label>`;
     // 2.12.19 使用中的方案铺一层极淡的绿底，右边写「使用中」代替「切换」
     return `<div class="pa-srow${on ? " pa-srow-on pa-row-wash" : ""}" data-id="${esc(s.id)}">
-        <div class="pa-srow-main"><b>${esc(s.name)}</b>${!on && switchesOk ? '<span class="pa-chip pa-chip-dim" title="条目开关和方案一致，但预设、人设或 API 站点不是方案记录的">开关一致</span>' : ""}${bound ? `<span class="pa-chip pa-chip-cot pa-chip-ico" title="进入${bound === "chat" ? "这个聊天" : "这个角色的聊天"}时自动切换到它">${ICON.link}${BIND_LABEL[bound]}</span>` : ""}
-        <small>${meta}</small>${apiLine}</div>
-        ${on ? '<button class="pa-chip pa-scheme-onchip" type="button" data-a="apply" title="再切换一次：把预设、开关、人设、API 换回方案记的样子">使用中</button>' : '<button class="pa-swpill" type="button" data-a="apply" title="把预设、开关、人设、API 一次换成方案记的样子">切换</button>'}
+        <div class="pa-srow-main"><b>${esc(s.name)}</b>${matchChip}${bound ? `<span class="pa-chip pa-chip-cot pa-chip-ico" title="进入${bound === "chat" ? "这个聊天" : "这个角色的聊天"}时自动切换到它">${ICON.link}${BIND_LABEL[bound]}</span>` : ""}
+        <small>${meta}</small>${apiLine}${extra}</div>
+        ${on ? '<button class="pa-chip pa-scheme-onchip" type="button" data-a="apply" title="再次恢复方案记录的各项状态">使用中</button>' : '<button class="pa-swpill" type="button" data-a="apply" title="恢复方案记录的各项状态">切换</button>'}
         <button class="pa-icon-btn" data-a="edit" aria-label="编辑方案" title="编辑">${ICON.pencil}</button></div>`;
   }
   function render() {
     let d = null;
     try {
-      d = getDraft(currentPresetName());
+      d = schemeDraft(currentPresetName());
     } catch {
     }
     // 2.12.19 分组方式：就地三段滑动槽（角色卡 | 预设 | 人设），不再弹窗选
@@ -346,6 +380,8 @@ function mountSchemes(page, { after } = {}) {
       b.setAttribute("aria-selected", String(on));
     });
     page.querySelectorAll(".pa-sview").forEach((x) => { x.hidden = !all().length; });
+    layers = schemeLive(d);
+    lastLayers = stateKey(d?.name, d, layers);
     renderNow(d);
     for (const id of [...picked]) if (!all().some((x) => x.id === id)) picked.delete(id);
     if (picking && !all().length) picking = false;
@@ -389,147 +425,95 @@ function mountSchemes(page, { after } = {}) {
     }).join("");
     after?.();
   }
-  async function saveNew() {
+  async function saveNew() { return schemeForm(null); }
+  async function editMenu(s) { return schemeForm(s); }
+  async function schemeForm(s) {
     let d;
-    try { d = getDraft(currentPresetName()); } catch (e) { return toast(e.message, "error"); }
-    const groups = d.groups.groups;
-    const ck = hasChat() ? currentCharKey() : null;
-    const cname = ck ? currentCharName() : "";
-    const prevBound = hasChat() ? all().find((x) => x.id === chatMeta()[META_KEY]) : null;
-    // 1.9.8：保存时记下预设、开关、人设；2.3.5 起 API 默认不记，可选当前连接或某个站点，下次沿用这次的选择
-    const picker = connPicker(settings().schemeApiPick || "__none");
-    // 2.3.6 人设默认记当前人设；上次选了不记录就沿用
-    const pp = personaPicker(settings().schemePersonaPick === "__none" ? "__none" : currentPersona() || "__none");
-    picker.el.prepend(pp.el);
-    const body = el(`<div class="pa-form">
-            <label class="pa-field"><span>方案名称</span><input class="pa-input" data-f="name" value="${esc(d.name)}" placeholder="例如：纯爱、年上"></label>
-            <div class="pa-card pa-save-list"><p class="pa-hint">将保存：</p>
-              <div class="pa-kv"><span>预设</span><b>${esc(d.name)}</b>
-              <span>条目开关</span><b class="pa-save-scope">${groups.length ? "勾选的分组" : "全部条目"}</b></div>
-              <div class="pa-conn-slot"></div></div>
-            ${ck ? `<label class="pa-inline-check"><input type="checkbox" data-f="char" checked> 归到角色「${esc(cname)}」</label>
-            <label class="pa-inline-check"><input type="checkbox" data-f="bind"> 进入这个聊天时自动切换到它${prevBound ? `（替换「${esc(prevBound.name)}」）` : ""}</label>` : '<p class="pa-hint">当前不在聊天中，方案归入「未分角色」。</p>'}
-            <details class="pa-tip pa-tip-fold"><summary>条目开关的保存范围</summary><div class="pa-tip-body">
-                <label class="pa-inline-check"><input type="radio" name="pa-scope" value="groups" ${groups.length ? "checked" : "disabled"}> 只保存勾选的分组（其他条目不受影响）</label>
-                <div class="pa-groups-pick">${groups.map((g) => `<label class="pa-inline-check"><input type="checkbox" data-g="${esc(g.id)}" ${LIKELY.test(g.name) ? "checked" : ""}> ${esc(g.name)}</label>`).join("") || '<p class="pa-hint">此预设没有分组</p>'}</div>
-                <label class="pa-inline-check"><input type="radio" name="pa-scope" value="all" ${groups.length ? "" : "checked"}> 保存全部条目（整个预设每条的开关都按方案恢复）</label></div></details>
-        </div>`);
-    body.querySelector(".pa-conn-slot").replaceWith(picker.el);
-    body.addEventListener("change", () => {
-      const all2 = body.querySelector("input[name=pa-scope]:checked")?.value === "all";
-      body.querySelector(".pa-save-scope").textContent = all2 ? "全部条目" : "勾选的分组";
-    });
-    const r = await sheet({
-      title: "保存为方案", body, guardDirty: true,
-      actions: [{ label: "取消", value: null }, {
-        label: "保存", kind: "primary",
-        validate: (w) => {
-          if (!w.querySelector("[data-f=name]").value.trim()) { toast("请填写方案名称"); return false; }
-          return true;
-        },
-        value: (w) => ({
-          name: w.querySelector("[data-f=name]").value.trim(),
-          scope: w.querySelector("input[name=pa-scope]:checked")?.value === "all" ? "all" : [...w.querySelectorAll("[data-g]:checked")].map((x) => x.dataset.g),
-          char: !!w.querySelector("[data-f=char]")?.checked,
-          bind: !!w.querySelector("[data-f=bind]")?.checked,
-          conn: picker.read(),
-          ...pp.read()
-        })
-      }]
-    });
-    if (!r) return;
-    if (Array.isArray(r.scope) && !r.scope.length) return toast("请至少勾选一个分组，或选择保存全部条目", "warning");
-    settings().schemeApiPick = picker.choice();
-    settings().schemePersonaPick = r.persona ? "current" : "__none";
-    const conn = r.conn;
-    const s = { id: uid(), name: r.name, preset: d.name, scope: r.scope, persona: r.persona, personaName: r.personaName, conn, siteId: conn?.siteId || null, charKey: r.char && ck ? ck : "", at: Date.now(), usedAt: Date.now() };
-    Object.assign(s, schemeStates(d, s));
-    all().push(s);
-    if (r.bind && hasChat()) {
-      chatMeta()[META_KEY] = s.id;
-      await saveChatMeta();
-      markChatHandled();
-    }
-    saveSettings();
-    foldSet("schemes", view() + "|" + groupKey(s), true);
-    toast(`已保存方案「${s.name}」${r.bind ? "。进入这个聊天时将自动切换到它" : ""}`, "success");
-    render();
-  }
-  // 2.12.17 ✏️ 编辑方案：一个窗口里改名称、归属角色、人设、API 和模型、自动套用、条目开关的范围，可用现在的状态刷新；保存一次就关。
-  // 左下角「删除方案」在关窗前确认
-  async function editMenu(s) {
-    let d = null;
-    try { d = getDraft(s.preset); } catch {}
-    const gs = d ? d.groups.groups : [];
-    const pp = personaPicker(s.persona || "__none", s.personaName);
-    const cur = schemeConn(s);
-    const cp = connPicker(!cur ? "__none" : cur.siteId && settings().sites.some((x) => x.id === cur.siteId) ? cur.siteId : "__keep", cur);
-    const chars = (ctx().characters || []).filter((x) => x?.avatar);
-    const ck0 = schemeCharKey(s);
-    const chat = hasChat();
-    const ckNow = chat ? currentCharKey() : null;
-    const bindNow = chat && chatMeta()[META_KEY] === s.id ? "chat" : ckNow && settings().schemeCharBind?.[ckNow] === s.id ? "char" : "none";
+    try { d = schemeDraft(s?.preset || currentPresetName()); }
+    catch (e) { if (!s) return toast(e.message, "error"); }
+    const chat = hasChat(), ckNow = chat ? currentCharKey() : null, chatId = chatKeyNow();
+    const ck0 = s ? schemeCharKey(s) : ckNow;
+    const bindNow = s && chat && chatMeta()[META_KEY] === s.id ? "chat" : s && ckNow && settings().schemeCharBind?.[ckNow] === s.id ? "char" : "none";
+    const chars = (ctx().characters || []).filter(x => x?.avatar);
+    const pp = personaPicker(s ? s.persona || "__none" : settings().schemePersonaPick === "__none" ? "__none" : currentPersona() || "__none", s?.personaName);
+    const cur = s && schemeConn(s);
+    const cp = connPicker(!s ? settings().schemeApiPick || "__none" : !cur ? "__none" : settings().sites.some(x => x.id === cur.siteId) ? cur.siteId : "__keep", cur);
+    const sections = schemeSections(d, s, pp, cp);
+    const active = currentPresetName();
     const body = el(`<div class="pa-form pa-scheme-edit">
-        <label class="pa-field"><span>名称</span><input class="pa-input" data-f="name" value="${esc(s.name)}" autocomplete="off"></label>
-        <label class="pa-field"><span>归属角色</span><select class="pa-select" data-f="char"><option value="">未分角色</option>${chars.map((x) => `<option value="${esc(x.avatar)}"${x.avatar === ck0 ? " selected" : ""}>${esc(x.name)}</option>`).join("")}${ck0 && !chars.some((x) => x.avatar === ck0) ? `<option value="${esc(ck0)}" selected>${esc(charNameOf(ck0))}</option>` : ""}</select></label>
-        <div class="pa-pp-slot"></div><div class="pa-cp-slot"></div>
-        ${chat ? `<label class="pa-field"><span>自动套用</span><select class="pa-select" data-f="bind"><option value="none"${bindNow === "none" ? " selected" : ""}>不自动套用（点「切换」时才换）</option><option value="chat"${bindNow === "chat" ? " selected" : ""}>进入这个聊天时</option>${ckNow ? `<option value="char"${bindNow === "char" ? " selected" : ""}>进入「${esc(currentCharName())}」的任何聊天时</option>` : ""}</select></label>` : '<p class="pa-hint">打开聊天后可设置自动套用。</p>'}
-        <fieldset class="pa-scope-set"><legend>条目开关的范围</legend>
-          <label class="pa-inline-check"><input type="radio" name="pa-scope3" value="groups" ${s.scope !== "all" ? "checked" : ""} ${gs.length ? "" : "disabled"}> 只保存勾选的分组</label>
-          <div class="pa-groups-pick">${gs.map((g) => `<label class="pa-inline-check"><input type="checkbox" data-g="${esc(g.id)}" ${s.scope !== "all" && s.scope.includes(g.id) ? "checked" : ""}> ${esc(g.name)}</label>`).join("")}</div>
-          <label class="pa-inline-check"><input type="radio" name="pa-scope3" value="all" ${s.scope === "all" ? "checked" : ""}> 全部条目</label>
-        </fieldset>
-        <label class="pa-inline-check"><input type="checkbox" data-f="refresh"> 用「${esc(s.preset)}」现在的条目开关刷新方案</label>
-        ${d ? "" : `<p class="pa-warn">读不到预设「${esc(s.preset)}」，范围和开关不能改。</p>`}
-      </div>`);
-    body.querySelector(".pa-pp-slot").replaceWith(pp.el);
-    body.querySelector(".pa-cp-slot").replaceWith(cp.el);
-    if (!d) body.querySelectorAll(".pa-scope-set input, [data-f=refresh]").forEach((x) => { x.disabled = true; });
-    const readScope = (w) => w.querySelector("input[name=pa-scope3]:checked")?.value === "all" ? "all" : [...w.querySelectorAll("[data-g]:checked")].map((x) => x.dataset.g);
+      ${s ? `<div class="pa-card pa-sl-refresh"><div><b>用现在的状态覆盖</b><small>${active !== s.preset ? "将替换为当前预设「" + esc(active) + "」，按全部条目和已选层记录" : "更新条目开关和已勾选的世界书、正则"}</small></div><button class="pa-btn pa-btn-s" data-f="refresh" type="button">用现在的覆盖</button></div>` : ""}
+      <label class="pa-field"><span>方案名称</span><input class="pa-input" data-f="name" value="${esc(s ? s.name : d.name)}" autocomplete="off"></label>
+      <small>预设 · ${esc(s ? s.preset : d.name)}${d ? "" : "（无法读取，保留原记录）"}</small>
+      ${s ? `<label class="pa-field"><span>归属角色</span><select class="pa-select" data-f="char"><option value="">未分角色</option>${chars.map(x => `<option value="${esc(x.avatar)}"${x.avatar === ck0 ? " selected" : ""}>${esc(x.name)}</option>`).join("")}${ck0 && !chars.some(x => x.avatar === ck0) ? `<option value="${esc(ck0)}" selected>${esc(charNameOf(ck0))}</option>` : ""}</select></label>
+      ${chat ? `<label class="pa-field"><span>自动套用</span><select class="pa-select" data-f="bind"><option value="none">不自动套用</option><option value="chat">进入这个聊天时</option>${ckNow ? `<option value="char">进入「${esc(currentCharName())}」的任何聊天时</option>` : ""}</select></label>` : ""}` :
+      ckNow ? `<label class="pa-inline-check"><input type="checkbox" data-f="char" checked> 归到角色「${esc(currentCharName())}」</label>
+      <label class="pa-inline-check"><input type="checkbox" data-f="bind"> 进入这个聊天时自动切换到它${chatMeta()[META_KEY] ? "（替换当前绑定）" : ""}</label>` : ""}
+    </div>`);
+    body.append(sections.body);
+    const field = key => body.querySelector('[data-f="' + key + '"]');
+    if (s && chat) field("bind").value = bindNow;
+    const collect = overwrite => {
+      const name = field("name").value.trim();
+      if (!name) { toast("请填写方案名称"); return null; }
+      let source = d;
+      if (overwrite) {
+        try { source = schemeDraft(currentPresetName()); }
+        catch (e) { toast(e.message, "error"); return null; }
+      }
+      if (overwrite && source.name !== active) {
+        toast("活动预设已更换，请重新打开方案再覆盖", "warning");
+        return null;
+      }
+      if (chatId !== chatKeyNow() || ckNow !== (hasChat() ? currentCharKey() : null)) {
+        toast("聊天已切换，请重新打开方案", "warning");
+        return null;
+      }
+      const data = sections.read(source, overwrite);
+      if (!source) data.scope = s.scope ?? "all";
+      if (!data.scope.length || data.regex?.preset?.scope?.length === 0) {
+        toast("请至少勾选一个分组，或选择全部", "warning"); return null;
+      }
+      const conn = cp.read();
+      const record = { name, ...data, ...pp.read(), conn, siteId: conn?.siteId || null,
+        charKey: s ? field("char").value : field("char")?.checked ? ckNow : "",
+        preset: source?.name || s.preset, at: Date.now() };
+      if (source && (!s || overwrite || JSON.stringify(data.scope) !== JSON.stringify(s.scope ?? "all"))) Object.assign(record, schemeStates(source, record));
+      return record;
+    };
+    let saved;
     const r = await sheet({
-      title: "编辑方案", body, noFocus: true, guardDirty: true,
+      title: s ? "编辑方案" : "保存为方案", body, noFocus: true, guardDirty: true, cls: "pa-sheet-scheme",
+      onMount(wrap) {
+        field("refresh")?.addEventListener("click", () => {
+          const result = collect(true);
+          if (result) wrap._close(result);
+        });
+      },
       actions: [
-        { label: "删除方案", kind: "danger-soft", value: "del", holdDelete: true },
+        ...(s ? [{ label: "删除方案", kind: "danger-soft", value: "del", holdDelete: true }] : []),
         { label: "取消", value: null },
-        { label: "保存", kind: "primary", validate: (w) => {
-          if (!w.querySelector("[data-f=name]").value.trim()) { toast("请填写方案名称"); return false; }
-          const sc = readScope(w);
-          if (d && Array.isArray(sc) && !sc.length) { toast("请至少勾选一个分组，或选择全部条目", "warning"); return false; }
-          return true;
-        }, value: (w) => ({
-          name: w.querySelector("[data-f=name]").value.trim(),
-          char: w.querySelector("[data-f=char]").value,
-          bind: w.querySelector("[data-f=bind]")?.value || null,
-          scope: readScope(w),
-          refresh: w.querySelector("[data-f=refresh]").checked,
-          conn: cp.read(),
-          ...pp.read()
-        }) }
+        { label: "保存", kind: "primary", validate: () => !!(saved = collect(false)), value: () => saved }
       ]
     });
+    if (!r || s && !all().includes(s)) return;
     if (r === "del") {
       await removeSchemes([s.id]);
       toast(`已删除方案「${s.name}」，可在「清理 → 最近删除」恢复`, "success");
-      return render();
+    } else if (s) {
+      Object.assign(s, r);
+      if (chat && field("bind").value !== bindNow) await setBind(s, field("bind").value);
+      saveSettings();
+      toast("方案已保存", "success");
+    } else {
+      settings().schemeApiPick = cp.choice();
+      settings().schemePersonaPick = r.persona ? "current" : "__none";
+      const added = { ...r, id: uid(), usedAt: Date.now() };
+      all().push(added);
+      if (field("bind")?.checked && hasChat()) await setBind(added, "chat");
+      saveSettings();
+      foldSet("schemes", view() + "|" + groupKey(added), true);
+      toast(`已保存方案「${r.name}」`, "success");
     }
-    if (!r || !all().includes(s)) return render();
-    s.name = r.name;
-    s.charKey = r.char;
-    s.persona = r.persona;
-    s.personaName = r.personaName;
-    s.conn = r.conn;
-    s.siteId = r.conn?.siteId || null;
-    if (d) {
-      const scopeChanged = JSON.stringify(r.scope) !== JSON.stringify(s.scope);
-      if (scopeChanged || r.refresh) {
-        s.scope = r.scope;
-        Object.assign(s, schemeStates(d, s));
-        s.at = Date.now();
-      }
-    }
-    if (r.bind && r.bind !== bindNow) await setBind(s, r.bind);
-    saveSettings();
-    toast("方案已保存", "success");
     render();
   }
   async function removeSchemes(ids) {
@@ -634,5 +618,13 @@ function mountSchemes(page, { after } = {}) {
   const off = onDraftChange((name, kind) => {
     if (kind !== "status" && draftViewVisible(page)) render();
   });
-  return { render, destroy: off };
+  // 宿主原生正则和世界书开关不一定发送事件，只在方案页可见时检查轻量状态。
+  const timer = setInterval(() => {
+    if (!draftViewVisible(page) || document.hidden || !page.getClientRects().length) return;
+    const name = currentPresetName(), d = drafts.get(name);
+    let source = d;
+    if (!d?.dirty && name) try { source = { preset: presetView(name) }; } catch {}
+    if (stateKey(source && name, source, schemeLive(source)) !== lastLayers) render();
+  }, 900);
+  return { render, destroy() { clearInterval(timer); off(); } };
 }
