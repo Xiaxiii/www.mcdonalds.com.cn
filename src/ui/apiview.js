@@ -362,9 +362,9 @@ function pickKeyModel(site, cur, { title = "选择模型" } = {}) {
   return modelPicker({ site, keys: site.keys, cur: cur?.model || "", curKey: cur?.keyId || null, title });
 }
 // 2.8.8 中转站的模型名常带标签：「爱琴海」按次vt-gemini-3.1-pro[0.086]。拆成模型名和标签两行显示：
-// 首尾的括号段（[] 【】 () （） 「」 『』）、紧贴在英文模型名前的中文（按次、按量）算标签；拆完没剩下模型名时整名照旧
-const TAG_OPEN = "[【(（「『<《";
-const TAG_CLOSE = { "[": "]", "【": "】", "(": ")", "（": "）", "「": "」", "『": "』", "<": ">", "《": "》" };
+// 首尾的括号段（[] 【】 () （） 「」 『』 {}）、紧贴在英文模型名前的中文（按次、按量）算标签；拆完没剩下模型名时整名照旧
+const TAG_OPEN = "[【(（「『<《{";
+const TAG_CLOSE = { "[": "]", "【": "】", "(": ")", "（": "）", "「": "」", "『": "』", "<": ">", "《": "》", "{": "}" };
 function splitModelName(m) {
   let s = String(m || "").trim();
   const head = [], tail = [];

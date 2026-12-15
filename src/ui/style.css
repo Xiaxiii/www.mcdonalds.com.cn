@@ -11560,9 +11560,26 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-sl > label { font-weight: 600; }
 #mcd-root [data-layer-body] { padding-left: 18px; }
 #mcd-root .pa-sl-tools { display: flex; gap: 14px; }
-#mcd-root .pa-sheet-scheme .pa-scheme-edit > .pa-field,
-#mcd-root .pa-sheet-scheme .pa-conn-pick .pa-field { grid-template-columns: 5em minmax(0,1fr); align-items: center; }
+#mcd-root .pa-sheet-scheme .pa-scheme-edit > .pa-field { grid-template-columns: 5em minmax(0,1fr); align-items: center; }
+#mcd-root .pa-sheet-scheme .pa-conn-pick .pa-field { grid-template-columns: 3em minmax(0,1fr); align-items: center; }
 #mcd-root .pa-sheet-scheme .pa-conn-pick { display: grid; grid-template-columns: minmax(0,1fr); gap: 6px; }
+#mcd-root .pa-sl-fold[data-part="api"] > summary > small {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#mcd-root#mcd-root .pa-sheet-scheme .pa-conn-pick .pa-model-btn {
+  min-height: 38px;
+  padding-inline: 10px;
+  border-radius: 10px;
+}
+#mcd-root .pa-sheet-scheme .pa-model-btn .pa-mn {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#mcd-root .pa-sheet-scheme .pa-model-btn .pa-mtags { display: none; }
 #mcd-root .pa-sheet-scheme .pa-scheme-edit > small { overflow-wrap: anywhere; color: var(--pa-dim); }
 @media (max-width: 600px) {
   #mcd-root#mcd-root .pa-sheet.pa-sheet-scheme { height: min(760px, calc(var(--pa-vh, 100dvh) * .9)); }
@@ -11571,8 +11588,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-sl-fold > summary { list-style: none; }
 #mcd-root .pa-sl-fold .pa-conn-pick { margin: 0; padding: 0; border: 0; }
 @media (max-width: 759px) {
-  #mcd-root .pa-sheet-scheme .pa-conn-pick { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  #mcd-root .pa-sheet-scheme .pa-conn-pick .pa-field { grid-template-columns: minmax(0,1fr); }
   #mcd-root#mcd-root .pa-mask-full-m:has(> .pa-sheet-scheme) { padding-top: max(var(--pa-sat, 0px), 14px) !important; }
   #mcd-root#mcd-root .pa-sheet.pa-sheet-scheme > .pa-sheet-body > .pa-scheme-edit {
     display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); align-content: start; gap: 7px;
