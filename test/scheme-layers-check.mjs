@@ -132,6 +132,45 @@ try {
   await page.waitForFunction(() => hostTest.extensionSettings.mcdonalds.schemes.at(-1).name === "新名称");
   assert.equal((await get()).preset,"替换预设");
   assert.equal((await get()).states.a,false);
+  const plainModel = "gemini-4-argon-普按次1-0.22";
+  const rawModel = "[0.22/次]【{抗截断}gemini】{抗截断}" + plainModel;
+  await page.evaluate(model => {
+    const st = hostTest.extensionSettings.mcdonalds;
+    st.sites = [{ id: "six", name: "six", source: "custom", url: "https://example.test/v1", keyId: "all",
+      keys: [
+        { id: "all", name: "All", model, models: [model] },
+        { id: "other", name: "备用", model: "other", models: ["other"] }
+      ] }];
+    Object.assign(st.schemes.at(-1), { siteId: "six", conn: {
+      source: "custom", url: "https://example.test/v1", siteId: "six", keyId: "all", model
+    } });
+  }, rawModel);
+  await row("新名称").locator("[data-a=edit]").click();
+  const api = dialog.locator('[data-part="api"]');
+  const summary = api.locator("summary small");
+  assert.equal(await summary.textContent(), "six · " + plainModel);
+  assert.equal(await summary.evaluate(el => getComputedStyle(el).whiteSpace), "nowrap");
+  await api.locator("summary").click();
+  await width();
+  const modelBtn = api.locator('[data-f="apimodelbtn"]');
+  const siteBtn = api.locator('[data-f="api"]').locator("..");
+  assert.ok((await modelBtn.boundingBox()).y > (await siteBtn.boundingBox()).y, "站点和模型分行");
+  assert.equal(await modelBtn.locator(".pa-mn").textContent(), plainModel);
+  assert.equal(await modelBtn.locator(".pa-model-key").textContent(), "All");
+  assert.equal(await modelBtn.locator(".pa-mtags").isVisible(), false);
+  assert.equal(await modelBtn.getAttribute("title"), rawModel + " · All");
+  await page.screenshot({ path: "test/shots/scheme-api-compact.png" });
+  await modelBtn.click();
+  const picked = page.locator(".pa-pop-rare [data-m][title]").filter({ hasText: plainModel }).first();
+  await picked.waitFor();
+  assert.equal(await picked.getAttribute("title"), rawModel);
+  assert.match(await picked.locator(".pa-mtags").innerText(), /0\.22\/次/);
+  await page.keyboard.press("Escape");
+  await page.locator(".pa-pop-rare").waitFor({ state: "hidden" });
+  await save();
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal((await get()).conn.model, rawModel);
+  assert.equal((await get()).conn.keyId, "all");
   assert.deepEqual(errors, []);
   console.log("旧方案、六层记录、差异、单次写入、未选正则分组、实时覆盖和窄屏检查通过");
 } catch (e) {

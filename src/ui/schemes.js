@@ -38,11 +38,11 @@ function connSite(conn) {
   }
   return { name: connLabel(conn, { model: false }), source: conn.source, url: conn.url || "", model: conn.model || "", secretId: conn.secretId || null };
 }
-function connLabel(conn, { model = true } = {}) {
+function connLabel(conn, { model = true, group = true } = {}) {
   if (!conn) return "";
   const site = conn.siteId ? settings().sites.find((x) => x.id === conn.siteId) : null;
   let where = site?.name || "";
-  if (site && siteMulti(site) && conn.keyId) where += ` · ${keyName(site, siteKey(site, conn.keyId))}`;
+  if (group && site && siteMulti(site) && conn.keyId) where += ` · ${keyName(site, siteKey(site, conn.keyId))}`;
   if (!where) {
     try { where = conn.source === "custom" && conn.url ? new URL(conn.url).host : SOURCES[conn.source]?.label || conn.source; } catch { where = conn.url || conn.source; }
   }
