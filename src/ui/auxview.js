@@ -217,9 +217,11 @@ function mountAux(page) {
       const r = await pickKeyModel(site, { keyId: cur?.keyId || site.keyId, model: cur?.model || siteKey(site).model }, { title: `选择模型 · ${site.name}` });
       return r ? { keyId: r.keyId, model: r.model } : null;
     }
-    const models = [...new Set([...site.models || [], site.model].filter(Boolean))];
+    const models = [...new Set(site.models || [])];
     const was = cur?.model || site.model || "";
-    const m = models.length > 1 ? await pickModel(models, was, { title: `选择模型 · ${site.name}`, site }) : models[0] || await promptBox(`「${site.name}」的模型名`, was, "如 deepseek-v4-flash");
+    let m = models[0];
+    if (models.length > 1 || !m && site.modelsFetched) m = await pickModel(models, was, { title: `选择模型 · ${site.name}`, site });
+    else if (!m) m = site.model || await promptBox(`「${site.name}」的模型名`, was, "如 deepseek-v4-flash");
     return m ? { model: String(m).trim() } : null;
   }
   // 编辑渠道；ch 为 null 时新建（只在副 API 里用的渠道）。返回保存后的渠道，取消、删除返回 null
@@ -241,6 +243,8 @@ function mountAux(page) {
     f("name").value = d.name || "";
     f("model").value = d.model || "";
     if (!fromSite) f("url").value = d.url || "";
+    const inEditor = () => !!body.closest(".pa-sheet-mask:not(.pa-out)");
+    const matchesFetch = (result) => result && result.url === f("url").value.trim() && result.key === f("key").value.trim();
     const label = () => `麦当劳副 API · ${f("name").value.trim() || hostOf(f("url")?.value) || "渠道"}`;
     f("fetch").addEventListener("click", async (e) => {
       const btn = e.currentTarget;
@@ -270,7 +274,6 @@ function mountAux(page) {
         }
         if (!secretId) throw new Error("先填密钥");
         list = await withSiteKey({ source: "custom", secretId, name: f("name").value.trim() || "渠道" }, () => fetchModelList({ source: "custom", url }));
-        if (!list.length) throw new Error("站点没有返回模型");
       } catch (err) {
         toast(`获取模型列表失败：${err.message}`, "warning");
         return;
@@ -278,12 +281,15 @@ function mountAux(page) {
         btn.disabled = false;
         btn.textContent = was;
       }
-      if (!body.closest(".pa-sheet-mask:not(.pa-out)") || f("url").value.trim() !== url || f("key").value.trim() !== key) return;
-      fetched = list;
-      const model = await pickModel(list, f("model").value.trim());
-      if (model) f("model").value = model;
+      const result = { url, key, models: list };
+      if (!inEditor() || !matchesFetch(result)) return;
+      fetched = result;
+      if (!list.length) return toast("站点未返回模型，可手动输入模型名称", "warning");
+      const model = await pickModel(list, f("model").value.trim(), { fetched: true });
+      if (model && inEditor() && fetched === result && matchesFetch(result)) f("model").value = model;
     });
     const check = () => {
+      if (f("fetch").disabled) { toast("正在拉取模型，请稍候", "warning"); return false; }
       if (!fromSite && !/^https?:\/\//i.test(f("url").value.trim())) { toast("网址要以 http:// 或 https:// 开头", "warning"); return false; }
       if (!f("model").value.trim()) { toast("填写模型", "warning"); return false; }
       return true;
@@ -310,10 +316,12 @@ function mountAux(page) {
       d.name = f("name").value.trim() || site?.name || "站点";
       if (pickedKey) d.keyId = pickedKey;
     } else {
-      d.url = f("url").value.trim();
-      d.name = f("name").value.trim() || hostOf(d.url);
-      if (fetched) d.models = fetched;
+      const url = f("url").value.trim();
       const key = f("key").value.trim();
+      if (matchesFetch(fetched)) d.models = fetched.models;
+      else if (d.url !== url || key) d.models = [];
+      d.url = url;
+      d.name = f("name").value.trim() || hostOf(d.url);
       if (key) {
         try {
           let id = tempId && tempKey === key ? tempId : null;

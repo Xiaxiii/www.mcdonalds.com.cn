@@ -53,11 +53,11 @@ const UPDOWN_SVG = '<svg viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m
 // 「按模型」平铺；「按分类」自建分类在前，没分进去的按系列（Claude、Gemini…）自动分段；「按分组」（多密钥）一个分组一段。
 // 自建分类记在站点上（site.modelCats），一个模型可以同时在几个分类里。点「多选」勾选模型，新建分类或加入已有分类。
 // 多密钥站点每个模型后面标出哪些分组有它，点模型名用排在上面的分组，点标签换；超过 2 个收成「+N」。
-async function modelPicker({ site = null, keys = null, list = [], cur = "", curKey = null, title = "选择模型" }) {
+async function modelPicker({ site = null, keys = null, list = [], fetched = false, cur = "", curKey = null, title = "选择模型" }) {
   const multi = Array.isArray(keys) && keys.length > 1;
   const kname = (k) => keyName(site, k);
-  // 2.6.1 当前模型不在这个站点的列表里时不混进列表（换站点后上一个站点的模型）；列表为空时才列出当前模型
-  const all = multi ? [...new Set(keys.flatMap((k) => k.models || []))] : [...new Set((list.length ? list : [cur]).filter(Boolean))];
+  // 刷新结果为空也是一份有效名单。当前模型可以手动使用，但不算站点返回的选项。
+  const all = multi ? [...new Set(keys.flatMap((k) => k.models || []))] : [...new Set((list.length || fetched ? list : [cur]).filter(Boolean))];
   const allSet = new Set(all);
   const ownersOf = new Map(all.map((m) => [m, []]));
   if (multi) for (const k of keys) for (const m of new Set(k.models || [])) ownersOf.get(m).push(k);
@@ -90,7 +90,7 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
       <div class="pa-mfind pa-mfind-ghost"><div class="pa-mfind-box"><svg class="pa-mfind-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-mfind-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="搜索或输入模型名" autocapitalize="off" autocomplete="off"></div>${site ? '<button type="button" class="pa-swpill pa-edit-pill pa-selbtn">多选</button>' : ""}</div>
       <div class="pa-mseltools" hidden><span class="pa-selcnt"></span><button type="button" class="pa-link pa-selall"></button><button type="button" class="pa-link pa-selnone">清空</button><span class="pa-selacts"></span>
         <div class="pa-newcat" hidden><input class="pa-input" placeholder="分类名，如 Gemini 逆向、0.07/次" maxlength="60" aria-label="新分类名"><button type="button" class="pa-swpill pa-edit-pill" data-act="newcancel">取消</button><button type="button" class="pa-swpill" data-act="newok">确定</button></div></div>
-      ${!multi && cur && list.length && !allSet.has(cur) ? `<p class="pa-hint pa-mcur-miss">当前模型「${esc(cur)}」不在此站点的列表中</p>` : ""}
+      ${cur && (list.length || fetched || multi && keys.some((k) => k.modelsFetched)) && !allSet.has(cur) ? `<p class="pa-hint pa-mcur-miss">当前模型「${esc(cur)}」不在此站点的列表中</p>` : ""}
       <div class="pa-mpick-list" style="${LIST_STYLE}" role="listbox"></div></div>`);
   const input = body.querySelector("input");
   const box = body.querySelector(".pa-mpick-list");
@@ -354,8 +354,8 @@ async function modelPicker({ site = null, keys = null, list = [], cur = "", curK
   return picked;
 }
 // site：传了就能建分类（分类记在站点上）
-function pickModel(list, cur, { title = "选择模型", site = null } = {}) {
-  return modelPicker({ site, list, cur, title });
+function pickModel(list, cur, { title = "选择模型", site = null, fetched = site?.modelsFetched } = {}) {
+  return modelPicker({ site, list, fetched, cur, title });
 }
 // 多密钥站点：选模型时一并选分组。cur：{ keyId, model }，返回 { model, keyId }
 function pickKeyModel(site, cur, { title = "选择模型" } = {}) {
@@ -645,8 +645,6 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   const sites = () => settings().sites;
   // 2.4.0 底部选项行、2.5.0 多密钥站点点开的：2.6.6 起记住最后一次的展开、收起（foldGet / foldSet）
   const shortLabel = (source) => (SOURCES[source]?.label || source || "—").split("（")[0];
-  // 2.4.1：当前连接还没存成站点时，拉取到的模型列表先记在这里（面板打开期间）
-  let liveFetched = null;
   // 2.5.0 测试结果：写在模型那一行下面；换了模型就不显示
   let liveTest = null;
   let sitesEditing = false;
@@ -657,12 +655,9 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const c = ctx();
     return (typeof c.getChatCompletionModel === "function" ? c.getChatCompletionModel() : "") || live.model || "";
   };
-  const isSame = (site, live) => !!site && site.source === live.source && (site.source !== "custom" || (site.url || "") === (live.url || ""));
-  // 当前连接可选的模型：酒馆下拉框里的、站点记的、刚拉取到的
-  function liveModelList(live = liveConnection()) {
-    const active = sites().find((x) => x.id === settings().activeSiteId);
-    const fetched = liveFetched && liveFetched.source === live.source && liveFetched.url === (live.url || "") ? liveFetched.models : [];
-    return [...new Set([...liveModelOptions(), ...isSame(active, live) ? siteKey(active).models || [] : [], ...fetched])];
+  function legacyModelList(site, live) {
+    const key = siteKey(site);
+    return key && !key.modelsFetched && (!key.secretId || key.secretId === live.secretId) ? key.models || [] : [];
   }
   // 2.8.0 余额：总余额、上一轮、近 24 / 48 小时用量。只在有余额接口的连接类型显示
   const hm = (t) => {
@@ -730,9 +725,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const s = settings();
     const active = sites().find((x) => x.id === s.activeSiteId);
     const src = SOURCES[live.source];
-    const liveModels = liveModelOptions();
-    // 使用中的站点只同步可选的模型列表；在酒馆里临时换的模型不悄悄写进站点，由用户决定要不要记下
-    const sameSite = isSame(active, live);
+    const sameSite = sameModelEndpoint(active, live);
     // 2.5.0 多密钥站点：在酒馆里换了密钥、正好是这个站点的另一个分组，跟着记过去
     if (sameSite && siteMulti(active) && live.secretId && siteKey(active).secretId !== live.secretId) {
       const k = active.keys.find((x) => x.secretId === live.secretId);
@@ -742,8 +735,11 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       }
     }
     const ak = sameSite ? siteKey(active) : null;
-    // 多密钥站点不从酒馆下拉框同步：刚换密钥时下拉框里可能还是上一个分组的列表，各分组的模型以「拉取」为准
-    if (ak && !siteMulti(active) && liveModels.length && JSON.stringify(ak.models || []) !== JSON.stringify(liveModels)) {
+    const refreshed = refreshedLiveModelOptions(live);
+    const liveModels = refreshed || liveModelOptions(live);
+    if (refreshed && live.source === "custom" && !connApplying) replaceCustomModelOptions(refreshed, live.model);
+    // 尚未明确拉取的单密钥旧站点仍可从酒馆同步已加载的列表。
+    if (!refreshed && !connApplying && ak && !siteMulti(active) && !ak.modelsFetched && (!ak.secretId || ak.secretId === live.secretId) && liveModels.length && JSON.stringify(ak.models || []) !== JSON.stringify(liveModels)) {
       ak.models = liveModels;
       saveSettings();
     }
@@ -764,7 +760,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
               <button class="pa-icon-btn pa-live-test has-morph" data-a="testmodel" type="button" aria-label="发送测试消息" title="发一句 Hi 测试，看选中的模型能不能用"${testSt === "busy" ? " disabled" : ""}>${icoMorph(ICON.bolt, testSt)}</button>
               ${active ? `<button class="pa-icon-btn pa-live-edit" data-a="edit" type="button" aria-label="编辑站点" title="编辑站点（网址、密钥、备注、删除）">${ICON.pencil}</button>` : ""}</span></header>
             ${sub && sub !== src?.label ? `<p class="pa-live-url pa-mono" title="${esc(sub)}">${esc(sub)}</p>` : ""}
-            <div class="pa-live-model model-box">${modelBtn(live.model, 'data-a="livemodel"', liveModelList(live).length > 0 || !!ak && siteMulti(active), ak ? keyName(active, ak) : "")}</div>
+            <div class="pa-live-model model-box">${modelBtn(live.model, 'data-a="livemodel"', !!refreshed || liveModels.length > 0 || sameSite && (siteMulti(active) || legacyModelList(active, live).length > 0), ak ? keyName(active, ak) : "")}</div>
           </div>
           ${balSupported(live.source) ? `<div class="pa-acc pa-bal-acc${bal ? " open" : ""}">${bal}</div>` : ""}
           ${(() => { const st = streamRow(); return st ? `<div class="pa-live-kv pa-live-stream">${st}</div>` : ""; })()}
@@ -952,18 +948,19 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   }
   // 2.5.0 多密钥站点：每个分组各拉一次模型列表。返回 { ok, bad: [失败的分组名] }
   async function fetchAllKeys(site, keys = site.keys) {
-    const bad = [];
-    let ok = 0;
+    const failed = [];
+    const results = new Map();
     for (const k of keys) {
       try {
-        k.models = await getModels(keyView(site, k.id));
-        ok++;
+        results.set(k, await getModels(keyView(site, k.id)));
       } catch (e) {
-        bad.push(keyName(site, k));
+        failed.push(k);
         console.warn("[麦当劳] 拉取模型失败", keyName(site, k), e);
       }
     }
-    return { ok, bad };
+    // 部分成功时，失败分组的旧名单不能混进本次结果。全部失败时保留上次的名单。
+    if (results.size) for (const k of keys) Object.assign(k, { models: results.get(k) || [], modelsFetched: true });
+    return { ok: results.size, bad: failed.map((k) => keyName(site, k)) };
   }
   const failMsg = (site, k) => `「${keyName(site, k)}」密钥请求失败（额度用完或已失效）`;
   // 编辑窗口里的一个密钥：已有的带着密钥库编号、模型；新加的只有编号
@@ -979,7 +976,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const isNew = !site;
     const s = site ? structuredClone(site) : { id: uid(), name: "", source: "custom", url: "", model: "", models: [], secretId: null, keyMask: "", note: "" };
     // 单密钥站点的密钥就是站点自己；进窗口时统一成一组，保存时一个就写回站点上
-    let ks = siteMulti(s) ? s.keys : [{ id: uid(), name: "", secretId: s.secretId || null, keyMask: s.keyMask || "", localKey: !!s.localKey, localId: s.localId || (s.localKey || s.legacyKey ? s.id : undefined), legacyKey: s.legacyKey, model: s.model || "", models: s.models || [] }];
+    let ks = siteMulti(s) ? s.keys : [{ id: uid(), name: "", secretId: s.secretId || null, keyMask: s.keyMask || "", localKey: !!s.localKey, localId: s.localId || (s.localKey || s.legacyKey ? s.id : undefined), legacyKey: s.legacyKey, model: s.model || "", models: s.models || [], modelsFetched: s.modelsFetched }];
     let curKey = siteMulti(s) ? siteKey(s).id : ks[0].id;
     const body = el(`<div class="pa-form">
             <label class="pa-field"><span>名称</span><input class="pa-input" data-f="name" value="${esc(s.name)}" placeholder="例如：某中转站"></label>
@@ -1088,7 +1085,16 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
         delete k.legacyKey;
       }
       k.keyMask = keyMaskOf(text);
+      k.models = [];
+      delete k.modelsFetched;
       typed.delete(k.id);
+    };
+    const clearChangedEndpointModels = (v) => {
+      if (sameModelEndpoint(s, v)) return;
+      for (const k of ks) {
+        k.models = [];
+        delete k.modelsFetched;
+      }
     };
     // 多个密钥时，新加了却没填的行不算
     const liveKeys = () => {
@@ -1210,7 +1216,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
             if (m) setModel(w, m.model, m.keyId);
             return;
           }
-          const m = await pickModel(ks[0].models || [], readModel(w), { site: s });
+          const m = await pickModel(ks[0].models || [], readModel(w), { site: s, fetched: !!ks[0].modelsFetched });
           if (m) setModel(w, m);
         });
         w.querySelector("[data-f=fetch]").addEventListener("click", async (ev) => {
@@ -1222,6 +1228,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
           try {
             const use = liveKeys();
             for (const k of use) await persistKey(k, v);
+            clearChangedEndpointModels(v);
             Object.assign(s, { source: v.source, url: v.url, name: v.name || s.name });
             if (use.length > 1) {
               const view = { ...viewSite(), keys: use };
@@ -1235,7 +1242,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
             } else {
               const k = use[0];
               const models = await getModels({ ...s, secretId: k.secretId, localId: k.localId, localKey: k.localKey, legacyKey: k.legacyKey });
-              k.models = models;
+              Object.assign(k, { models, modelsFetched: true });
               paintKeys();
               if (models.length) {
                 toast(`已获取 ${models.length} 个模型，可在上方「模型」中选用`, "success");
@@ -1286,6 +1293,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       return;
     }
     const final = liveKeys();
+    clearChangedEndpointModels(r);
     try {
       for (const k of final) await persistKey(k, r);
     } catch (e) {
@@ -1313,10 +1321,11 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const balWas = s.manualBalance ? fmtMoney(s.manualBalance.amount, s.manualBalance.cur) : "";
     const balNew = r.bal !== balWas;
     if (balNew) balSetManual(s, r.bal);
-    for (const f of ["secretId", "keyMask", "localKey", "localId", "legacyKey", "model", "models", "keys", "keyId"]) delete s[f];
+    for (const f of ["secretId", "keyMask", "localKey", "localId", "legacyKey", "model", "models", "modelsFetched", "keys", "keyId"]) delete s[f];
     if (final.length > 1) {
       s.keys = final.map((k) => {
         const out = { id: k.id, name: k.name, secretId: k.secretId || null, keyMask: k.keyMask || "", model: k.model || "", models: k.models || [] };
+        if (k.modelsFetched) out.modelsFetched = true;
         if (k.localKey) Object.assign(out, { localKey: true, localId: localIdOf(k) });
         return out;
       });
@@ -1325,6 +1334,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       // 一个密钥：照旧记在站点上
       const k = final[0];
       Object.assign(s, { secretId: k.secretId || null, keyMask: k.keyMask || "", model: k.model || r.model || "", models: k.models || [] });
+      if (k.modelsFetched) s.modelsFetched = true;
       if (k.localKey) {
         s.localKey = true;
         if (localIdOf(k) !== s.id) s.localId = localIdOf(k);
@@ -1545,7 +1555,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
         else mine.push({ id: uid(), name: c.name, models: [...c.models] });
       }
     }
-    for (const x of ["secretId", "keyMask", "localKey", "localId", "legacyKey", "model", "models", "keys", "keyId"]) delete s[x];
+    for (const x of ["secretId", "keyMask", "localKey", "localId", "legacyKey", "model", "models", "modelsFetched", "keys", "keyId"]) delete s[x];
     if (many) {
       s.keys = keys.map((k) => {
         const o = { id: k.id, name: k.name, secretId: k.secretId, keyMask: k.keyMask, model: k.model, models: k.models };
@@ -1705,7 +1715,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const model = usingModel(live);
     if (!model) return toast("还没有选模型", "warning");
     const active = sites().find((x) => x.id === settings().activeSiteId);
-    const k = siteMulti(active) && isSame(active, live) ? siteKey(active) : null;
+    const k = siteMulti(active) && sameModelEndpoint(active, live) ? siteKey(active) : null;
     liveBusy = "test";
     renderLive();
     const controller = new AbortController();
@@ -1738,6 +1748,9 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   }
   // btn：点的按钮（连接、获取时显示进度）；from：点的位置（找推理格式那一行）
   async function act(a, site, btn = null, from = null) {
+    if (liveBusy === "fetch" && ["use", "reconnect", "livemodel", "sitemodel", "edit", "testmodel"].includes(a)) {
+      return toast("正在拉取模型，请稍候");
+    }
     // 图标按钮（测试的闪电）忙时闪动，文字按钮换成提示文字
     const busy = (t) => {
       if (!btn) return;
@@ -1799,7 +1812,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     if (a === "livemodel") {
       const live = liveConnection();
       const active = sites().find((x) => x.id === settings().activeSiteId);
-      if (siteMulti(active) && isSame(active, live)) {
+      if (siteMulti(active) && sameModelEndpoint(active, live)) {
         const k0 = siteKey(active);
         const r = await pickKeyModel(active, { keyId: k0.id, model: live.model });
         if (!r) return render();
@@ -1817,9 +1830,12 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     }
     if (a === "livemodel" || a === "sitemodel") {
       const live = liveConnection();
-      const target = a === "sitemodel" ? site : sites().find((x) => x.id === settings().activeSiteId);
-      const list = a === "livemodel" ? liveModelList(live) : target?.models || [];
-      const m = await pickModel(list, a === "livemodel" ? live.model : target?.model, { site: target || null });
+      const active = sites().find((x) => x.id === settings().activeSiteId);
+      const target = a === "sitemodel" ? site : sameModelEndpoint(active, live) ? active : null;
+      const refreshed = a === "livemodel" ? refreshedLiveModelOptions(live) : null;
+      const liveModels = a === "livemodel" ? liveModelOptions(live) : [];
+      const models = a === "sitemodel" ? target?.models || [] : refreshed || (liveModels.length ? liveModels : legacyModelList(target, live));
+      const m = await pickModel(models, a === "livemodel" ? live.model : target?.model, { site: target || null, fetched: a === "livemodel" ? !!refreshed : target?.modelsFetched });
       if (!m) return;
       if (target) siteKey(target).model = m;
       // 2.12.30 只换模型：模型框里的新名字会滚进来，整张卡不再一起模糊闪一下
@@ -1829,9 +1845,10 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       return render();
     }
     if (a === "livefetch") {
+      if (liveBusy) return;
       const live = liveConnection();
       const active = sites().find((x) => x.id === settings().activeSiteId);
-      const same = isSame(active, live);
+      const same = sameModelEndpoint(active, live);
       if (live.source === "custom" && !live.url) return toast("当前连接没有网址", "warning");
       liveBusy = "fetch";
       renderLive();
@@ -1847,12 +1864,12 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
         return render();
       }
       try {
-        const models = await getModels(same ? active : { name: "当前连接", source: live.source, url: live.url || "", secretId: live.secretId });
-        liveFetched = { source: live.source, url: live.url || "", models };
-        if (same) {
-          active.models = models;
+        const models = await getModels({ ...live, name: "当前连接" });
+        if (same && (!active.secretId || active.secretId === live.secretId) && sites().includes(active)) {
+          Object.assign(active, { models, modelsFetched: true });
           saveSettings();
         }
+        if (sameModelConnection(live, liveConnection())) liveModelRefresh = { ...live, models };
         toast(models.length ? `已拉取 ${models.length} 个模型，点模型框的 ▾ 选择` : "站点未返回模型，可点模型框手动填写", models.length ? "success" : "warning");
         flash("fetch");
       } catch (err) {
@@ -1995,7 +2012,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       await readSecretState();
       const live = liveConnection();
       if (!SOURCES[live.source]) return toast("暂不支持保存当前连接类型", "warning");
-      const s = { id: uid(), name: `${SOURCES[live.source].label.split("（")[0]}${live.url ? " " + hostOf(live.url) : ""}`, source: live.source, url: live.url || "", model: live.model || "", models: customModelOptions(), secretId: live.secretId, keyMask: live.secretMask, note: "" };
+      const s = { id: uid(), name: `${SOURCES[live.source].label.split("（")[0]}${live.url ? " " + hostOf(live.url) : ""}`, source: live.source, url: live.url || "", model: live.model || "", models: liveModelOptions(live), secretId: live.secretId, keyMask: live.secretMask, note: "" };
+      if (refreshedLiveModelOptions(live)) s.modelsFetched = true;
       sites().push(s);
       settings().activeSiteId = s.id;
       saveSettings();

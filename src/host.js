@@ -356,6 +356,13 @@ function liveConnection() {
     online: !!ctx().onlineStatus && ctx().onlineStatus !== "no_connection"
   };
 }
+function sameModelEndpoint(a, b) {
+  const url = (x) => String(x.url || "").trim().replace(/\/+$/, "");
+  return !!a && a.source === b.source && (b.source !== "custom" || url(a) === url(b));
+}
+function sameModelConnection(a, b) {
+  return sameModelEndpoint(a, b) && (a.secretId || null) === (b.secretId || null);
+}
 // 当前连接和站点记录的是否不一致（类型、网址、模型、密钥，或者没连上）
 function siteDiffers(site, live = liveConnection()) {
   return live.source !== site.source
@@ -382,7 +389,7 @@ function keyName(site, k) {
 function keyView(site, keyId) {
   if (!siteMulti(site)) return site;
   const k = siteKey(site, keyId);
-  const v = { ...site, keyId: k.id, secretId: k.secretId || null, keyMask: k.keyMask || "", localKey: !!k.localKey, localId: k.localId, model: k.model || "", models: k.models || [], name: `${site.name}·${keyName(site, k)}` };
+  const v = { ...site, keyId: k.id, secretId: k.secretId || null, keyMask: k.keyMask || "", localKey: !!k.localKey, localId: k.localId, model: k.model || "", models: k.models || [], modelsFetched: k.modelsFetched, name: `${site.name}·${keyName(site, k)}` };
   delete v.keys;
   return v;
 }
@@ -661,11 +668,42 @@ async function applyConnectionNow(site, { connect = true } = {}) {
       setSelect("#model_custom_select", site.model);
     }
   }
-  return liveConnection();
+  const live = liveConnection();
+  if (site.modelsFetched && site.source === "custom" && sameModelConnection(site, live)) {
+    replaceCustomModelOptions(site.models, live.model);
+  }
+  return live;
 }
-// 1.3.7：当前连接能选的模型（酒馆连上后自己拉到的列表）
-function liveModelOptions() {
-  const src = SOURCES[mods.openai?.oai_settings?.chat_completion_source];
+// 未保存的连接只在本次页面会话记下拉取结果。
+var liveModelRefresh = null;
+function refreshedLiveModelOptions(live) {
+  const s = settings();
+  const site = s.sites?.find((x) => x.id === s.activeSiteId);
+  if (sameModelEndpoint(site, live)) {
+    const key = siteMulti(site) && live.secretId ? site.keys.find((k) => k.secretId === live.secretId) : siteKey(site);
+    if (key?.modelsFetched && (key.secretId || null) === live.secretId) return key.models;
+  }
+  return sameModelConnection(liveModelRefresh, live) ? liveModelRefresh.models : null;
+}
+// 酒馆的下拉框和模型输入框分开。刷新只换选项，保留用户输入和当前使用的模型。
+function replaceCustomModelOptions(models, model) {
+  const select = document.querySelector(SOURCES.custom.modelList);
+  if (!select) return;
+  const old = Array.from(select.options, (o) => o.value).filter(Boolean);
+  const selected = models.includes(model) ? model : "";
+  const changed = old.length !== models.length || old.some((m, i) => m !== models[i]);
+  if (!changed && select.value === selected) return;
+  if (changed || !select.options.length) {
+    const empty = Array.from(select.options).find((o) => o.value === "") || new Option("None", "");
+    select.replaceChildren(empty, ...models.map((m) => new Option(m, m)));
+  }
+  select.value = selected;
+  $(select).trigger("change.select2");
+}
+function liveModelOptions(live = liveConnection()) {
+  const refreshed = refreshedLiveModelOptions(live);
+  if (refreshed) return refreshed;
+  const src = SOURCES[live.source];
   if (!src) return [];
   return $(`${src.modelList || src.model} option`).map((_, o) => o.value).toArray().filter(Boolean);
 }
@@ -677,11 +715,10 @@ function setLiveModel(model) {
   if (!src || !model) return;
   if (source === "custom") {
     $("#custom_model_id").val(model).trigger("input");
-    setSelect("#model_custom_select", model);
+    const refreshed = refreshedLiveModelOptions(liveConnection());
+    if (refreshed) replaceCustomModelOptions(refreshed, model);
+    else setSelect("#model_custom_select", model);
   } else setSelect(src.model, model);
-}
-function customModelOptions() {
-  return $("#model_custom_select option").map((_, o) => o.value).toArray().filter(Boolean);
 }
 // 1.3.9：已经连着的时候点「连接」，状态一开始就是在线，只看在线会抢在新请求回来之前返回。
 // 先等酒馆的连接按钮进入忙碌状态，再等它结束。
@@ -707,14 +744,20 @@ async function fetchModelList(site) {
     cache: "no-cache"
   });
   if (!r.ok) throw new Error(`酒馆返回 ${r.status}`);
-  const data = await r.json().catch(() => ({}));
-  const raw = Array.isArray(data?.data) ? data.data : Array.isArray(data?.data?.data) ? data.data.data : Array.isArray(data?.models) ? data.models : Array.isArray(data) ? data : [];
-  const list = [...new Set(raw.map((m) => typeof m === "string" ? m : m?.id || m?.name).filter(Boolean))];
-  if (data?.error && !list.length) throw new Error("站点未返回模型列表，请检查网址和密钥");
+  const data = await r.json().catch(() => null);
+  const raw = [data?.data, data?.data?.data, data?.models, data].find(Array.isArray);
+  const list = [...new Set((raw || []).map((m) => typeof m === "string" ? m : m?.id || m?.name).filter((m) => typeof m === "string" && m.trim()))];
+  if (!raw || data?.error && !list.length) throw new Error("站点未返回模型列表，请检查网址和密钥");
   return list;
 }
-// 用这个站点保存的密钥做一件事，做完换回原来在用的密钥
-async function withSiteKey(site, fn) {
+// 同一时间只切换一次酒馆的密钥，避免两次拉取读到彼此的分组。
+var siteKeyRequest = Promise.resolve();
+function withSiteKey(site, fn) {
+  const next = siteKeyRequest.then(() => withSiteKeyNow(site, fn));
+  siteKeyRequest = next.catch(() => {});
+  return next;
+}
+async function withSiteKeyNow(site, fn) {
   const src = SOURCES[site.source];
   let restore = null;
   if (site.secretId && mods.secrets?.rotateSecret && src) {
@@ -733,7 +776,9 @@ async function withSiteKey(site, fn) {
   } finally {
     if (restore) {
       try {
-        await activateSecret(src.secret, restore);
+        const list = (await readSecretState())[src.secret];
+        const current = Array.isArray(list) ? list.find((x) => x.active)?.id : null;
+        if (current === site.secretId) await activateSecret(src.secret, restore);
       } catch (e) {
         toast(`没能切回原来在用的密钥，请到酒馆的 API 设置里检查：${e.message}`, "error");
       }
