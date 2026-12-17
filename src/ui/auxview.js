@@ -257,6 +257,7 @@ function mountAux(page) {
       btn.disabled = true;
       const was = btn.textContent;
       btn.textContent = "获取中…";
+      let list;
       try {
         if (key) {
           if (!multiKeySupported()) throw new Error("这个酒馆版本不能用这里的密钥获取列表，请直接填模型名");
@@ -268,17 +269,19 @@ function mountAux(page) {
           secretId = tempId;
         }
         if (!secretId) throw new Error("先填密钥");
-        const list = await withSiteKey({ source: "custom", secretId, name: f("name").value.trim() || "渠道" }, () => fetchModelList({ source: "custom", url }));
+        list = await withSiteKey({ source: "custom", secretId, name: f("name").value.trim() || "渠道" }, () => fetchModelList({ source: "custom", url }));
         if (!list.length) throw new Error("站点没有返回模型");
-        fetched = list;
-        if (!f("model").value.trim()) f("model").value = list[0];
-        toast(`已获取 ${list.length} 个模型`, "success");
       } catch (err) {
         toast(`获取模型列表失败：${err.message}`, "warning");
+        return;
       } finally {
         btn.disabled = false;
         btn.textContent = was;
       }
+      if (!body.closest(".pa-sheet-mask:not(.pa-out)") || f("url").value.trim() !== url || f("key").value.trim() !== key) return;
+      fetched = list;
+      const model = await pickModel(list, f("model").value.trim());
+      if (model) f("model").value = model;
     });
     const check = () => {
       if (!fromSite && !/^https?:\/\//i.test(f("url").value.trim())) { toast("网址要以 http:// 或 https:// 开头", "warning"); return false; }
