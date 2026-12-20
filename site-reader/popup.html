@@ -1,38 +1,46 @@
 <!doctype html>
 <html lang="zh-CN"><meta charset="utf-8"><title>站点读取助手</title>
 <style>
-*{box-sizing:border-box}body{margin:0;width:346px;background:#fafaf8;color:#182320;font:14px/1.5 system-ui,sans-serif;padding:16px}
-h1{font-size:17px;margin:0}p{margin:5px 0 10px;color:#53605a;overflow-wrap:anywhere;font-size:13px}
-button,select,input{font:inherit;border:1px solid #cbd2ce;background:white;color:inherit;border-radius:8px;padding:7px}
-button{cursor:pointer}button:hover{border-color:#237055}button:disabled{opacity:.5;cursor:auto}
-button.main{background:#155e48;color:white;border:0;width:100%;padding:10px;font-weight:600;margin-top:10px}
-select,input[type=text]{width:100%;margin:5px 0}label{display:block;margin-top:9px}input[type=checkbox]{accent-color:#155e48}
-section{padding:10px 0;border-top:1px solid #d9ded9}summary{cursor:pointer}#message{margin-top:10px;color:#15624c;white-space:pre-wrap}
-button.link{background:none;border:0;text-decoration:underline;padding:4px}#preview{font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+*{box-sizing:border-box}body{margin:0;width:346px;background:#f5f7fa;color:#24364b;font:14px/1.5 system-ui,sans-serif;padding:14px;--accent:#42658e;--card:white;--line:#d9e1ea;--dim:#5d6e80;--soft:#edf3fa}
+header,.line{display:flex;align-items:center;gap:8px}header svg{background:var(--accent);border-radius:10px;color:white;padding:5px}h1{font-size:16px;margin:0}header small{margin-left:auto;color:var(--dim)}
+p{margin:6px 0;color:var(--dim);overflow-wrap:anywhere;font-size:12px}#where{font-size:12px;margin:6px 0 10px}
+button,select,input{font:inherit;border:1px solid var(--line);background:var(--card);color:inherit;border-radius:9px;padding:7px}
+button,summary{cursor:pointer}button:hover{border-color:var(--accent)}button:disabled{opacity:.52;cursor:auto}
+button.main{background:var(--accent);color:white;border:0;width:100%;padding:10px;font-weight:600;margin-top:9px}
+select,input[type=text]{width:100%;margin:4px 0}label{display:flex;align-items:center;gap:7px;padding:4px 0;font-size:13px}label.field{display:block}
+input[type=checkbox]{accent-color:var(--accent);height:15px;width:15px;margin:0}section{background:var(--card);padding:9px 12px;border:1px solid var(--line);border-radius:14px}
+details{font-size:13px;border-top:1px solid var(--line);margin:4px 0}summary{padding:7px 0;color:var(--accent);font-weight:500}
+#message{font-size:13px;color:var(--accent);overflow-wrap:anywhere}#message:not(:empty){background:var(--soft);padding:9px;border-radius:9px;margin:0 0 10px}
+button.link{background:none;border:0;color:var(--accent);font-size:12px;padding:6px 0}
+#preview{font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+#sample{padding:9px;background:var(--soft);border-radius:9px;margin:3px 0 7px}#sample .line{justify-content:space-between}
+#count{font-size:13px;color:var(--accent)}#rows{white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font-size:13px}
+#stop,#disconnect{padding:9px 4px}#disconnect{float:right}
+@media(prefers-color-scheme:dark){body{background:#191f27;color:#e6edf6;--card:#242e3a;--line:#425263;--dim:#bbc9d9;--soft:#303f52;--accent:#a9cbfe}button.main,header svg{background:#436994}}
 </style>
-<h1>站点读取助手</h1><p id="where"></p>
+<header><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M2 13h5l3-9 4 16 3-7h5"/></svg><h1>站点读取助手</h1><small>1.0.1</small></header>
+<p id="where"></p>
+<div role="status" id="message"></div>
 <section id="tavern" hidden>
-<p>只把已确认的数据发送给这个酒馆标签页。刷新酒馆后请重新连接。</p>
+<p>连接后，在模型广场或钱包页再次点开助手。刷新酒馆后需重新连接。</p>
 <button class="main" id="bind">连接当前酒馆</button>
 </section>
 <section id="source" hidden>
-<label>发送到<select id="target"></select></label>
-<div id="preview"></div>
-<details id="review" hidden><summary>核对全部模型数据</summary><div id="rows" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font-size:13px"></div></details>
+<label class="field">发送到<select id="target"></select></label>
+<div id="sample"><div class="line"><b id="count">正在读取页面…</b><button class="link" id="retry">重新扫描</button></div><div id="preview"></div></div>
+<details id="review" hidden><summary>核对全部模型数据</summary><div id="rows"></div></details>
 <label><input type="checkbox" id="models"> 发送模型状态</label>
 <label><input type="checkbox" id="money"> 发送网页余额</label>
-<details><summary>识别不对？手动指定位置</summary>
-<p>点选后，再打开本助手确认预览。</p>
+<details id="manual"><summary>识别不对？手动指定位置</summary>
+<p>点选后，再打开助手确认预览。</p>
 <button id="pickTable">点选表格</button> <button id="pickMoney">点选金额</button>
-<label>表格列号，从 1 开始，空项留空<input type="text" id="mapping" placeholder="模型,成功率,耗时,最后调用,价格"></label>
-<label>无符号金额的币种<select id="currency"><option value="">忽略无符号金额</option><option>$</option><option>¥</option></select></label>
+<label class="field">列号顺序为模型、成功率、耗时、最后调用、价格<input type="text" id="mapping" placeholder="从 1 开始，例如 1,3,2,4"></label>
+<label class="field">无符号金额的币种<select id="currency"><option value="">忽略无符号金额</option><option>$</option><option>¥</option></select></label>
 <button id="rescan">重新识别</button> <button class="link" id="reset">清除本页规则</button></details>
 <label><input type="checkbox" id="watch" checked> 保持本页打开时跟随数据变化</label>
 <label><input type="checkbox" id="refresh"> 每 5 分钟点一次表格的「刷新」</label>
-<p>只在表格附近有唯一的刷新按钮时可用。发送前请核对站点和金额。</p>
-<button id="send" class="main">确认并发送</button>
-<button id="stop" class="link">停止跟随本页</button>
+<button id="send" class="main" disabled>确认并发送</button>
 </section>
-<div role="status" id="message"></div>
+<button id="stop" class="link" hidden>停止跟随本页</button>
 <button id="disconnect" class="link" hidden>断开酒馆</button>
 <script src="popup.js"></script></html>

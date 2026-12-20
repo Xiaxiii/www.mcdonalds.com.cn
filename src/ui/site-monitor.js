@@ -4,6 +4,7 @@ function monitorSheet(initial=balSiteOf()) {
   const body=el(`<div class="pa-six-panel">
     <select class="pa-input" aria-label="查看站点">${sites.map((s,i)=>`<option value="${i}">${esc(s.name || "未命名")}</option>`).join("")}<option value="all">跨站对比</option></select>
     <div class="pa-six-top"><span class="pa-hint" data-summary></span><a class="pa-link" target="_blank" rel="noopener noreferrer">打开监控页 ↗</a></div>
+    <div data-arrived hidden></div>
     <div data-single>
       <details><summary>粘贴状态表</summary><p class="pa-hint">复制表头和数据。至少包含模型名和成功率（%），可带耗时、最后调用和价格。</p>
         <textarea class="pa-input" rows="3" maxlength="500000" aria-label="状态表"></textarea>
@@ -35,6 +36,17 @@ function monitorSheet(initial=balSiteOf()) {
       table ? [table.group,table.rows.length+" 条",monitorTime(table.t)+(monitorStale(table)?" 已过期":"")].filter(Boolean).join(" · ") : "等待状态表",
       balShown()?monitorWallet(balance):""
     ].filter(Boolean).join(" ｜ ");
+    const arrived=q("[data-arrived]");
+    const others=[];
+    if (site && !table) sites.forEach((other,i)=>{
+      if (other===site) return;
+      const report=monitorGet(other).table;
+      if (report) others.push({i,name:other.name,report});
+    });
+    others.sort((a,b)=>b.report.t-a.report.t);
+    arrived.hidden=!others.length;
+    arrived.innerHTML=others.length ? '<p class="pa-hint">已收到其他站点的状态</p>'+others.slice(0,3).map(({i,name,report})=>
+      `<button type="button" class="pa-monitor-jump" data-jump="${i}"><b>${esc(name || "未命名")}</b><span>${report.rows.length} 个模型 · ${monitorTime(report.t)}${monitorStale(report)?" 已过期":""} ›</span></button>`).join("") : "";
     const query=search.value.trim().toLowerCase();
     const items=[];
     for (const s of site?[site]:sites) {
@@ -45,8 +57,9 @@ function monitorSheet(initial=balSiteOf()) {
       }
     }
     items.sort((a,b)=>b.row.rate-a.row.rate || (a.row.seconds??Infinity)-(b.row.seconds??Infinity));
+    search.hidden=!items.length && !query;
     if (!items.length) {
-      list.innerHTML=`<p class="pa-hint">${query?"没有匹配的渠道":site?"在酒馆点读取助手连接，再到监控或钱包页面预览并发送。也可以粘贴状态表。":"请先导入有效状态表。"}</p>`;
+      list.innerHTML=`<p class="pa-hint">${query?"没有匹配的渠道":site?"在对应站点的模型广场点开读取助手，确认发送到本站。":"请先导入有效状态表。"}</p>`;
       return;
     }
     list.innerHTML=`<p class="pa-hint">${site?"成功率 · 平均耗时 · 最后调用":"按成功率排列。请核对各站点统计窗口与价格单位。"}</p>` +
@@ -86,10 +99,14 @@ function monitorSheet(initial=balSiteOf()) {
   q("[data-clear]").onclick=()=>{
     if (monitorSave(chosen(),{clear:Date.now()})) note.textContent="已清除。若助手仍在跟随，请同时停止跟随。";
   };
+  q("[data-arrived]").onclick=e=>{
+    const button=e.target.closest("[data-jump]");
+    if (button) {select.value=button.dataset.jump;change();}
+  };
   select.onchange=change;
   search.oninput=paint;
   change();
   const off=onBalance(paint);
   const timer=setInterval(paint,30000);
-  return sheet({title:"站点监控",body,actions:[]}).finally(()=>{off();clearInterval(timer);});
+  return sheet({title:"站点监控",cls:"pa-monitor-sheet",place:"center",body,actions:[]}).finally(()=>{off();clearInterval(timer);});
 }

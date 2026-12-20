@@ -6,6 +6,53 @@
     e.getClientRects().length && getComputedStyle(e).visibility === "visible";
   const text = e => visible(e) ? (e.innerText || "").trim() : "";
   const tables = 'table,[role="table"],[role="grid"]';
+  // 普通 div 排列的表格可能将表头、行列表分别包在几个容器里。
+  function gridHeader(label) {
+    let row=label;
+    for (let depth=0; row && row!==document.body && depth<5; depth++,row=row.parentElement) {
+      if (row.children.length<2 || row.children.length>40) continue;
+      const [name,rate]=monitorColumns([...row.children].map(text));
+      if (name>=0 && rate>=0 && name!==rate) return row;
+    }
+    return null;
+  }
+  function gridRows(header, container, mapping) {
+    const columns=[...header.children].map(text);
+    const width=columns.length;
+    const rows=[columns];
+    const rate=(mapping || monitorColumns(columns))[1];
+    const visit=(node,depth)=>{
+      if (rows.length>500 || !depth || !visible(node) || node===header) return;
+      if (node.children.length===width && !node.contains(header)) {
+        const cells=[...node.children].map(text);
+        if (/^[0-9.]+\s*[%％]$/.test(cells[rate])) {
+          rows.push(cells);
+          return;
+        }
+      }
+      for (const child of node.children) if (child.childElementCount) visit(child,depth-1);
+    };
+    visit(container,6);
+    return monitorTable(rows,mapping);
+  }
+  function findGrids(scope, mapping) {
+    const found=[];
+    const seen=new Set();
+    for (const label of scope.querySelectorAll('div,span,th,b,strong,p,li,[role="columnheader"]')) {
+      if (label.closest("table") || label.textContent.length>45 || monitorColumns([label.textContent])[1]<0 || !visible(label)) continue;
+      const header=gridHeader(label);
+      if (!header || seen.has(header)) continue;
+      seen.add(header);
+      let el=header.parentElement;
+      for (let level=0; el && el!==document.body && level<3 && scope.contains(el); level++,el=el.parentElement) {
+        if (el.querySelector("table")) break;
+        const table=gridRows(header,el,mapping);
+        if (table) { found.push({el,table}); break; }
+      }
+      if (found.length>1) break;
+    }
+    return found;
+  }
   function readTable(el, mapping) {
     if (!visible(el)) return null;
     const rows = Array.from(el.querySelectorAll('tr,[role="row"]')).filter(visible);
@@ -13,11 +60,15 @@
       : Array.from(el.children).slice(0,510).filter(visible).map(row => Array.from(row.children).map(text));
     const data = monitorTable(grid, mapping);
     if (data) return data;
+    if (!el.matches("table")) {
+      const grids=findGrids(el,mapping);
+      if (grids.length===1) return grids[0].table;
+    }
     return !mapping ? monitorPaste(text(el)) : null;
   }
   function statusBlock(el) {
     for (let parent=el; parent && parent!==document.body; parent=parent.parentElement) {
-      if (/模型运行状态/.test(parent.innerText) && /最后调用/.test(parent.innerText) && parent.querySelectorAll(tables).length<=1) return parent;
+      if (/模型运行状态/.test(parent.innerText) && /(?:最后|最近)调用/.test(parent.innerText) && parent.querySelectorAll(tables).length<=1) return parent;
     }
     return el;
   }
@@ -31,22 +82,28 @@
     return null;
   }
   function findTable(rules) {
-    const candidates = rules.table ? [document.querySelector(rules.table)] : [...document.querySelectorAll(tables)].slice(0,25);
+    const candidates = (rules.table ? [document.querySelector(rules.table)] : [...document.querySelectorAll(tables)].slice(0,25)).map(el=>({el}));
     if (!rules.table) {
-      for (const title of document.querySelectorAll("h1,h2,h3,h4,h5,b,strong,span,div")) {
-        if (!title.childElementCount && title.textContent.trim()==="模型运行状态" && visible(title)) {
-          const block = statusBlock(title);
-          if (!block.querySelector(tables)) candidates.push(block);
-          break;
-        }
+      const grids=findGrids(document,rules.map);
+      for (const grid of grids) if (!grid.el.closest(tables)) candidates.push(grid);
+      // 标题中常有状态图标或分段文字，按可见标题及其所在区块定位。
+      for (const title of document.querySelectorAll("h1,h2,h3,h4,h5,b,strong,span,div,p")) {
+        if (title.textContent.length>40 || !/模型运行状态/.test(title.textContent) || !visible(title)) continue;
+        const block=statusBlock(title);
+        if (block.querySelector(tables) || candidates.some(c=>block.contains(c.el))) continue;
+        if (/(?:最后|最近)调用/.test(text(block))) candidates.push({el:block});
       }
     }
     const found=[];
-    for (const el of candidates) {
+    for (const candidate of candidates) {
+      const {el}=candidate;
       if (!visible(el)) continue;
-      const block = statusBlock(el);
-      const special = !rules.map && /模型运行状态/.test(text(block)) && sixParse(text(block));
-      let table = special?.group ? special : readTable(el,rules.map);
+      const block=statusBlock(el);
+      let table=candidate.table || readTable(el,rules.map);
+      if (!rules.map && /模型运行状态/.test(text(block))) {
+        const special=sixParse(text(block),Date.now(),table?.rows);
+        if (special?.group) table=special;
+      }
       if (table) {
         const rows=table.rows.map(monitorRow).filter(Boolean);
         table=rows.length ? {t:table.t,group:monitorName(table.group).slice(0,50),rows} : null;
@@ -116,7 +173,8 @@
   }
   function scan(rules) {
     const {table,button,multiple}=findTable(rules);
-    return {table:table||null,balance:wallet(rules),canRefresh:!!button,multiple:!!multiple};
+    const loading=!table && document.body.innerText.includes("正在同步模型状态");
+    return {table:table||null,balance:wallet(rules),loading,canRefresh:!!button,multiple:!!multiple};
   }
   async function start(config) {
     cancelPick?.();

@@ -3,7 +3,7 @@ import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-const read=name=>execFileSync('unzip',['-p','dist/site-reader-1.0.0.zip',name],{encoding:'utf8'});
+const read=name=>execFileSync('unzip',['-p','dist/site-reader-1.0.1.zip',name],{encoding:'utf8'});
 const manifest=JSON.parse(read('manifest.json'));
 assert.deepEqual(manifest.permissions,['activeTab','scripting','storage']);
 assert(!manifest.host_permissions);
@@ -140,6 +140,7 @@ try {
   assert.equal(await forward({...msg,key:'invalid'},sender),false);
   assert.equal(await forward({...msg,id:session.receiver.sites[2].id},sender),false);
   assert.equal(await forward(msg,{...sender,frameId:3}),false);
+  await pop.locator('#manual summary').click();
   await pop.check('#money');
   await pop.screenshot({path:'test/shots/reader-popup.png'});
   await pop.click('#send');
@@ -190,7 +191,15 @@ try {
   await phone.waitForTimeout(800);
   assert.match(await phone.locator('.pa-six-row').first().innerText(),/99%/);
   await phone.screenshot({path:'test/shots/monitor-compare.png'});
-  await phone.selectOption('.pa-six-panel select','0');
+  await phone.selectOption('.pa-six-panel select','2');
+  await phone.locator('[data-jump="0"]').waitFor();
+  assert(await phone.locator('.pa-six-panel [type=search]').isHidden());
+  await phone.evaluate(()=>document.querySelector('#mcd-root').dataset.theme='mist');
+  await phone.waitForTimeout(350);
+  await phone.screenshot({path:'test/shots/monitor-empty.png'});
+  await phone.click('[data-jump="0"]');
+  assert.equal(await phone.inputValue('.pa-six-panel select'),'0');
+  await phone.screenshot({path:'test/shots/monitor-data.png'});
   await phone.click('[data-config] summary');
   await phone.click('[data-clear]');
   await phone.locator('.pa-six-row').waitFor({state:'detached'});
@@ -212,7 +221,7 @@ try {
     history.replaceState(null,'','/#/wallet');
   });
   const wallet=await popup(src,2);
-  await wallet.getByText(/网页余额/).waitFor();
+  await wallet.locator('#preview',{hasText:'网页余额'}).waitFor();
   await wallet.selectOption('#target',{label:'三号站'});
   assert(await wallet.isDisabled('#models'));
   assert(!await wallet.isChecked('#money'));
@@ -225,6 +234,27 @@ try {
   await src.evaluate(()=>{location.hash='#/other';return window.tick()});
   assert(await src.evaluate(()=>!window.tick));
   assert.equal(messages.length,count);
+  // 模型广场先显示同步提示，随后渲染带图标的标题和分层 div 行。
+  await src.evaluate(()=>{
+    history.replaceState(null,'','/pricing/new');
+    document.body.innerHTML='<section><h3><i></i>模型运行状态</h3><div>default 分组 · 成功率近60分钟</div><div id="status">正在同步模型状态...</div></section>';
+  });
+  const grid=await popup(src,2);
+  await grid.locator('#count',{hasText:'正在同步'}).waitFor();
+  await src.evaluate(()=>{
+    const stamp=new Date().toTimeString().slice(0,5);
+    document.querySelector('h3+div').textContent+=' · '+stamp+' 更新';
+    document.querySelector('#status').innerHTML='<div><b>模型</b><b>平均耗时</b><b>成功率</b><b>最近调用</b></div><div><div><span>[0.065/次]【抗截断】gemini-4-hydrogen</span><span>20.7s</span><span><i></i>100%</span><span>12/20 10:27</span></div><div><span>[0.65x]【Gemini | 4A &amp; 4C】gemini-4-carbon</span><span>50s</span><span>99%</span><span>12/20 10:57</span></div></div>';
+  });
+  await grid.locator('#count',{hasText:'识别到 2 个模型'}).waitFor();
+  await grid.selectOption('#target',{label:'一号站'});
+  await grid.screenshot({path:'test/shots/reader-grid.png'});
+  const parsed=await src.evaluate(()=>window.mcdPage.scan({}).table);
+  assert.equal(parsed.group,'default');
+  assert.deepEqual(parsed.rows.map(r=>[r.rate,r.seconds,r.last]),[[100,20.7,'12/20 10:27'],[99,50,'12/20 10:57']]);
+  await grid.click('#retry');
+  await grid.locator('#count',{hasText:'识别到 2 个模型'}).waitFor();
+  console.log('✓ 已打开弹窗自动等到状态表，识别最近调用、图标标题和分层网格，跨站切换成功');
   assert.deepEqual(errors,[]);
   console.log('✓ 通用助手打包、解析、弹窗与转发、点选、断开、多站对比、手填隔离、手机同步与清除');
 } finally {await b.close()}

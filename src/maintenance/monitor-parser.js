@@ -28,7 +28,7 @@ function monitorColumns(header) {
   const index = r => cells.findIndex(c => r.test(c));
   return [index(/^(模型名?称?|模型id|渠道名?|model(name|id)?|name)$/), index(/^(成功率|可用率|请求成功率|success(rate)?|uptime|availability)$/),
     index(/^(平均)?(耗时|响应时间|延迟|时延|用时|latency|(avg|average)(time|latency|responsetime)|responsetime)(ms|s|秒|毫秒)?$/),
-    index(/^(最后调用|上次调用|最后请求|最近调用|last(call|used|request))$/),index(/^(价格|单价|调用价格|按次价格|price|cost)$/)];
+    index(/^(最后调用|最近调用|上次调用|最后请求|最近调用|last(call|used|request))$/),index(/^(价格|单价|调用价格|按次价格|price|cost)$/)];
 }
 function monitorTable(lines, mapping = null, now = Date.now()) {
   if (!Array.isArray(lines) || !lines.length) return null;

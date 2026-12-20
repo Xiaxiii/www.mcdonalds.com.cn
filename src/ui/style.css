@@ -11647,3 +11647,38 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-six-panel [hidden] { display:none !important; }
 #mcd-root .pa-six-row small { text-wrap:pretty; }
 #mcd-root .pa-six-link > span { min-width:0; overflow-wrap:anywhere; }
+
+/* 监控弹窗沿用酒馆主题，避免宿主面板的实色底覆盖水彩。 */
+#mcd-root#mcd-root .pa-sheet.pa-monitor-sheet {
+  width: min(100%, 540px); max-width:540px; height:auto !important; min-height:0;
+}
+#mcd-root#mcd-root .pa-monitor-sheet .pa-six-panel {
+  display:grid; grid-template-columns:minmax(0,1fr); gap:12px;
+  background:transparent !important; color:var(--pa-text); border:0; box-shadow:none;
+}
+#mcd-root#mcd-root .pa-monitor-sheet .pa-six-panel :is(select,input,textarea).pa-input {
+  width:100%; max-width:100%; margin:0; border-radius:12px;
+  background:var(--pa-input-bg) !important; color:var(--pa-text) !important;
+  border:1px solid var(--pa-line) !important; padding:9px 12px;
+}
+#mcd-root .pa-monitor-sheet .pa-six-top { flex-wrap:wrap; gap:6px; }
+#mcd-root .pa-monitor-sheet .pa-six-top [data-summary] { display:flex; align-items:center; gap:7px; margin:0; color:var(--pa-text); }
+#mcd-root .pa-monitor-sheet .pa-six-top [data-summary]::before { content:""; width:7px; height:7px; background:var(--pa-thread); border-radius:50%; flex:none; }
+#mcd-root .pa-monitor-sheet :is([data-single],[data-arrived]) { border:1px solid var(--pa-line); border-radius:14px; background:var(--pa-card); padding:0 13px; }
+#mcd-root .pa-monitor-sheet .pa-six-panel details { margin:0; padding:0; background:transparent; border:0; }
+#mcd-root .pa-monitor-sheet .pa-six-panel details + details { border-top:1px solid var(--pa-line); }
+#mcd-root .pa-monitor-sheet .pa-six-panel details[open] { padding-bottom:12px; }
+#mcd-root .pa-monitor-sheet .pa-six-panel summary { display:flex; align-items:center; justify-content:space-between; padding:11px 0; list-style:none; font-weight:500; }
+#mcd-root .pa-monitor-sheet summary::-webkit-details-marker { display:none; }
+#mcd-root .pa-monitor-sheet summary::after { content:""; width:7px; height:7px; margin:0 4px; border:solid var(--pa-dim); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+#mcd-root .pa-monitor-sheet details[open] summary::after { transform:rotate(225deg); }
+#mcd-root .pa-monitor-sheet [data-import] { margin-top:9px; }
+#mcd-root .pa-monitor-sheet [role=status]:not(:empty) { display:block; margin:6px 0 10px; }
+#mcd-root .pa-monitor-sheet .pa-monitor-jump { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; min-height:38px; background:none; color:var(--pa-thread); border:0; padding:4px 0; cursor:pointer; }
+#mcd-root .pa-monitor-sheet .pa-monitor-jump b { text-overflow:ellipsis; white-space:nowrap; overflow:hidden; }
+#mcd-root .pa-monitor-sheet .pa-monitor-jump span { font-size:var(--pa-fs-s); flex:none; }
+#mcd-root .pa-monitor-sheet [data-arrived] p { margin:10px 0 0; }
+#mcd-root .pa-monitor-sheet [data-rows] > p { margin:0 0 4px; line-height:1.6; }
+#mcd-root .pa-monitor-sheet .pa-six-row:last-child { border-bottom:0; }
+#mcd-root .pa-monitor-sheet .pa-six-row > span:last-child { color:var(--pa-thread); font-weight:600; max-width:42%; overflow-wrap:anywhere; }
+#mcd-root .pa-monitor-sheet .pa-six-row small { font-weight:400; }
