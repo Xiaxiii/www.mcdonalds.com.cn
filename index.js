@@ -1,6 +1,6 @@
-// 麦当劳 2.15.39（扩展版）— 由 build.mjs 生成，请改 src/ 里的源码
+// 麦当劳 2.15.40（扩展版）— 由 build.mjs 生成，请改 src/ 里的源码
 var BUILD_KIND = "extension";
-var VERSION = "2.15.39";
+var VERSION = "2.15.40";
 var CHANGELOG = "";
 
 // src/ui/dom.js
