@@ -109,8 +109,9 @@ function renderIndexedList(draft, o) {
     html += `<div class="pa-qsum">${nameHits ? `名称、标签、分组名匹配 <b>${nameHits}</b> 条` : "名称、标签、分组名里没有"}${more ? " · " + more : ""}</div>`;
     if (!nameHits && !(o.searchBody && bodyHits)) return html + (bodyHits ? "" : '<p class="pa-empty">没有匹配的条目</p>');
   }
-  if (place) html += m?.at === "top" ? mark : `<button class="pa-slot" data-act="top">↑ 最前面</button>`;
+  if (place && !o.onlyGroup) html += m?.at === "top" ? mark : `<button class="pa-slot" data-act="top">↑ 最前面</button>`;
   for (const b of draft.blocks()) {
+    if (o.onlyGroup && b.groupId !== o.onlyGroup) continue;
     if (b.empty && (q || o.mode === "source")) continue;
     if (!b.groupId) {
       const rows = b.ids.map(row).filter(Boolean);

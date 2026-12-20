@@ -154,10 +154,11 @@ async function writePreset(name, data, reason = "保存", { backup = true } = {}
   }
   if (name === currentPresetName()) {
     const s = mods.openai.oai_settings;
-    s.prompts = structuredClone(data.prompts);
-    s.prompt_order = structuredClone(data.prompt_order);
-    if (s.extensions && typeof s.extensions === "object" && !Array.isArray(s.extensions)) replaceInPlace(s.extensions, structuredClone(data.extensions || {}));
-    else s.extensions = structuredClone(data.extensions || {});
+    const live = structuredClone({ prompts: data.prompts, prompt_order: data.prompt_order, extensions: data.extensions || {} });
+    s.prompts = live.prompts;
+    s.prompt_order = live.prompt_order;
+    if (s.extensions && typeof s.extensions === "object" && !Array.isArray(s.extensions)) replaceInPlace(s.extensions, live.extensions);
+    else s.extensions = live.extensions;
     ctx().saveSettingsDebounced();
     const et2 = ctx().eventTypes || ctx().event_types;
     // 不清缓存时，柏宝箱下一次保存会把旧分组写回来。以前借用导入事件清缓存，

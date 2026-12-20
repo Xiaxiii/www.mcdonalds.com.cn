@@ -256,8 +256,8 @@ function mountOrganize(page) {
     }
     return out;
   }
-  function setOpen(d, gid, on) {
-    const k = orgFoldKeys(d).get(gid);
+  function setOpen(d, gid, on, keys = orgFoldKeys(d)) {
+    const k = keys.get(gid);
     if (k) foldSet("org", k, on, 600);
   }
   function ensureCollapsed(d) {
@@ -266,7 +266,7 @@ function mountOrganize(page) {
     st.collapsed = new Set(d.groups.groups.filter((g) => !foldGet("org", keys.get(g.id), !g.collapsed)).map((g) => g.id));
   }
   const allFolded = (d) => d.groups.groups.length > 0 && d.groups.groups.every((g) => st.collapsed.has(g.id));
-  function render() {
+  function render(foldGroup) {
     // 2.15.0 进出移动、新建模式时，列表里新出现的插槽、勾选圈弹入（只在模式变化的那次重画播，不随每次勾选重播）
     const modeFlip = (st.mode || "") !== (st._rMode ?? "");
     st._rMode = st.mode || "";
@@ -280,7 +280,10 @@ function mountOrganize(page) {
     }
     ensureCollapsed(d);
     picker.set(d.name);
-    for (const id of [...st.selected]) if (!d.order.some((o) => o.identifier === id)) st.selected.delete(id);
+    if (st.selected.size) {
+      const ids = new Set(d.order.map((o) => o.identifier));
+      for (const id of st.selected) if (!ids.has(id)) st.selected.delete(id);
+    }
     const placing = !!st.mode;
     const top = list.scrollTop;
     // 1.7.5 双层分组提示
@@ -290,12 +293,25 @@ function mountOrganize(page) {
     const repairBanner = fragments.length ? `<div class="pa-card pa-group-repair"><p><b>检测到 ${fragments.length} 个分组被拆成多段</b></p><small>${esc(fragments.slice(0, 4).map((g) => `${g.name}（${g.parts} 段）`).join("、"))}${fragments.length > 4 ? " 等" : ""}。可以按已有归属收拢到各组首段，先预览再应用。</small><div class="pa-card-act"><button class="pa-btn pa-btn-s" data-repair-groups>归整分组</button></div></div>` : "";
     const tk = tkSync() && tkEach();
     // 2.12.15 切回这一页、草稿和显示条件都没变时不重建列表（大预设整列表重建要几十到上百毫秒，切页就卡一下）
-    const sig = JSON.stringify([draftId(d), d.rev, currentPresetName(), placing, st.mode, st.query, st.searchBody, [...st.selected], [...(st.collapsed || [])], [...st.highlight], tk, dupBanner.length, repairBanner.length, settings()]);
+    const sig = JSON.stringify([draftId(d), d.rev, currentPresetName(), placing, st.mode, st.query, st.searchBody, [...st.selected], [...(st.collapsed || [])], [...st.highlight], tk, dupBanner.length, repairBanner.length, settings().mirrorIgnore?.[d.name], d.cotManual, d.groupGate]);
     if (sig !== st.listSig || !list.firstElementChild) {
       st.listSig = sig;
-      list.innerHTML = dupBanner + repairBanner + renderList(d, { mode: "organize", place: placing, inside: st.mode !== "newgroup", selected: (st.mode === "newgroup" || st.mode === "newentry") ? void 0 : st.selected, collapsed: st.collapsed, query: st.query, searchBody: st.searchBody, highlight: st.highlight, tk });
+      const opts = { mode: "organize", place: placing, inside: st.mode !== "newgroup", selected: (st.mode === "newgroup" || st.mode === "newentry") ? void 0 : st.selected, collapsed: st.collapsed, query: st.query, searchBody: st.searchBody, highlight: st.highlight, tk };
+      const sections = typeof foldGroup === "string" && !st.query && list.querySelectorAll(`.pa-group[data-gid="${CSS.escape(foldGroup)}"]`);
+      if (sections?.length) {
+        // 同一组可能拆成多段，按原顺序只替换这些段。
+        const tmp = document.createElement("div");
+        tmp.innerHTML = renderList(d, { ...opts, onlyGroup: foldGroup });
+        for (const section of sections) {
+          const next = tmp.firstElementChild;
+          section.replaceWith(next);
+          readyTris(next);
+        }
+      } else {
+        list.innerHTML = dupBanner + repairBanner + renderList(d, opts);
+        readyTris(list);
+      }
       list.scrollTop = top;
-      readyTris(list);
     }
     list.classList.toggle("pa-tk-on", tk);
     paintTkTotal(d);
@@ -335,10 +351,14 @@ function mountOrganize(page) {
   function paintSel() {
     const d = draft();
     list.querySelectorAll(".pa-row[data-id]").forEach((r) => r.classList.toggle("pa-sel", st.selected.has(r.dataset.id)));
+    const counts = new Map();
+    for (const { identifier } of d.order) {
+      const gid = d.groupOf(identifier);
+      if (gid) counts.set(gid, (counts.get(gid) ?? true) && st.selected.has(identifier));
+    }
     list.querySelectorAll(".pa-group[data-gid]:not(.pa-gempty-box)").forEach((sec) => {
       const gid = sec.dataset.gid;
-      const ids = d.order.filter((o) => d.groupOf(o.identifier) === gid).map((o) => o.identifier);
-      const all = ids.length > 0 && ids.every((i) => st.selected.has(i));
+      const all = !!counts.get(gid);
       sec.classList.toggle("pa-gsel", all);
       sec.querySelector(":scope > .pa-ghead [data-act=gselect]")?.setAttribute("aria-pressed", String(all));
     });
@@ -489,7 +509,7 @@ function mountOrganize(page) {
     if (target) {
       const p = placeOf(d, target);
       where = p.where;
-      gid = p.groupId ?? (p.where.after ? d.groupOf(p.where.after) : null);
+      gid = p.gid ?? null;
     }
     const blank = { name: finalName, content: "", role: "system", injection_position: 0, injection_depth: 4, injection_order: 100 };
     let id = null;
@@ -604,7 +624,7 @@ function mountOrganize(page) {
     }
     if (st.mode && act === "collapse" && head) {
       const gid = head.dataset.gid, opening = st.collapsed.has(gid);
-      return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
+      return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(gid); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
     }
     if (st.mode) {
       const m = placeFromClick(d, e, st.mode !== "newgroup");
@@ -623,7 +643,7 @@ function mountOrganize(page) {
       const gid = head.dataset.gid;
       if (act === "collapse" || !act) {
         const opening = st.collapsed.has(gid);
-        return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
+        return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(gid); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
       }
       if (act === "gtoggle") return applyGroupTri(gid, triNext(d, gid));
       if (act === "gmenu") return groupMenu(d, gid);
@@ -712,7 +732,8 @@ function mountOrganize(page) {
     }
     if (t === "fold") {
       const openAll = allFolded(d);
-      d.groups.groups.forEach((g) => setOpen(d, g.id, openAll));
+      const keys = orgFoldKeys(d);
+      d.groups.groups.forEach((g) => setOpen(d, g.id, openAll, keys));
       render();
     }
     if (t === "smart") smartGroups(d);

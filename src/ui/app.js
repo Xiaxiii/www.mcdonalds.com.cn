@@ -1356,7 +1356,7 @@ async function start() {
   await initHost();
   migrateApiRule();
   watchMirrorWrites();
-  const checkpointAll = () => { for (const d of dirtyDrafts()) checkpoint(d); };
+  const checkpointAll = () => { tkFlushDisk(); for (const d of dirtyDrafts()) checkpoint(d); };
   window.addEventListener("pagehide", checkpointAll);
   const hiddenCheckpoint = () => { if (document.hidden) { checkpointAll(); flushPresetNotice(); } };
   document.addEventListener("visibilitychange", hiddenCheckpoint);

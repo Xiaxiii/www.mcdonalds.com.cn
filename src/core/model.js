@@ -1,6 +1,10 @@
 var GLOBAL_ORDER_ID = 100001;
 function clone(v) {
-  return v == null ? v : JSON.parse(JSON.stringify(v));
+  if (v == null) return v;
+  if (typeof structuredClone === "function") {
+    try { return structuredClone(v); } catch { /* 宿主代理对象可能无法克隆 */ }
+  }
+  return JSON.parse(JSON.stringify(v));
 }
 function uid() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -142,16 +146,19 @@ var Draft = class {
   snapshot(label) {
     // 除条目外，预设的其他设置（温度等参数、各角色的条目顺序）和分组格式也记下：恢复备份这类整份替换的操作才能完整撤销
     const { prompts: _p, extensions: _e, ...rest } = this.preset;
+    // 正文等字符串不可变，保留原值。隔离所有可变字段，后续直接编辑也不会污染撤销记录。
+    const prompts = _p.map((p) => {
+      const copy = { ...p };
+      for (const k of Object.keys(copy)) if (copy[k] && typeof copy[k] === "object") copy[k] = clone(copy[k]);
+      return copy;
+    });
     const h = {
-      label, prompts: clone(this.preset.prompts), groups: clone(this.groups), extensions: clone(this.preset.extensions), rest: clone(rest),
+      label, prompts, groups: clone(this.groups), extensions: clone(this.preset.extensions), rest: clone(rest),
       flags: { hadBaibai: this.hadBaibai, hadEntryGrouping: this.hadEntryGrouping, loadedGroupIds: [...(this.loadedGroupIds || [])] },
       groupSnap: [...(this._groupSnap || new Map()).entries()].map(([k, v]) => [k, { ...v }])
     };
     this.history.push(h);
-    // 每份快照都是整份预设。大预设少留几份，免得手机内存吃紧整页重载
-    if (!this._snapSize) {
-      try { this._snapSize = JSON.stringify(h.prompts).length; } catch { this._snapSize = 0; }
-    }
+    this._snapSize = prompts.reduce((n, p) => n + (p.content?.length || 0), 0);
     const cap = this._snapSize > 1e6 ? 15 : this._snapSize > 3e5 ? 30 : 60;
     while (this.history.length > cap) this.history.shift();
     this.dirty = true;

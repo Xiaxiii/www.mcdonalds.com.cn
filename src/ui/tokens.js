@@ -41,20 +41,31 @@ function tkDisk() {
   }
   return tkS.disk;
 }
+const tkSizes = new WeakMap();
+function tkFlushDisk() {
+  if (!tkS.diskDirty) return;
+  clearTimeout(tkS.saveT);
+  try {
+    localStorage.setItem(TK_KEY, JSON.stringify(tkS.disk));
+    tkS.diskDirty = false;
+  } catch {}
+}
 function tkDiskPut(model, h, n) {
   const all = tkDisk();
   const box = all[model] && typeof all[model] === "object" ? all[model] : {};
-  delete all[model];
+  let size = tkSizes.get(box) ?? Object.keys(box).length;
+  if (!(h in box)) size++;
   box[h] = n;
-  const keys = Object.keys(box);
-  for (const k of keys.slice(0, Math.max(0, keys.length - TK_PER_MODEL))) delete box[k];
+  if (size > TK_PER_MODEL + 200) {
+    for (const k of Object.keys(box).slice(0, size - TK_PER_MODEL)) delete box[k];
+    size = TK_PER_MODEL;
+  }
+  tkSizes.set(box, size);
+  delete all[model];
   all[model] = box;
-  // 最近用的模型排在最后；只留最近几个
-  for (const k of Object.keys(all).slice(0, Math.max(0, Object.keys(all).length - TK_MODELS))) delete all[k];
-  clearTimeout(tkS.saveT);
-  tkS.saveT = setTimeout(() => {
-    try { localStorage.setItem(TK_KEY, JSON.stringify(tkS.disk)); } catch {}
-  }, 800);
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - TK_MODELS))) delete all[k];
+  tkS.diskDirty = true;
 }
 /** 一段正文的 token 数：数过的直接给；没数过的排队，先返回 undefined；数失败返回 NaN。空正文是 0 */
 function tkGet(text) {
@@ -91,10 +102,14 @@ function tkPump() {
       console.warn("[麦当劳] 数 token 失败", e);
     }).finally(() => {
       tkS.running--;
-      tkS.queued.delete(t);
+      if (model === tkS.model) tkS.queued.delete(t);
       tkS.lastDone = Date.now();
       tkNotify();
       tkPump();
+      if (!tkS.running && !tkS.queue.length && tkS.diskDirty) {
+        clearTimeout(tkS.saveT);
+        tkS.saveT = setTimeout(() => { if (!tkS.running && !tkS.queue.length) tkFlushDisk(); }, 2000);
+      }
     });
   }
 }
@@ -159,24 +174,24 @@ function tkOfEntry(d, id) {
 }
 /** 几条条目的合计（on 筛选算哪些）；有没数完的返回 undefined，数失败的不计 */
 function tkSumOf(d, ids, on) {
-  let sum = 0;
+  let sum = 0, missing = false;
   for (const id of ids) {
     if (on && !on(id)) continue;
     const n = tkOfEntry(d, id);
-    if (n === void 0) return void 0;
+    if (n === void 0) { missing = true; continue; }
     if (n !== null && !Number.isNaN(n)) sum += n;
   }
-  return sum;
+  return missing ? void 0 : sum;
 }
 /** 几段正文的合计（世界书用）；有没数完的返回 undefined */
 function tkSumTexts(texts) {
-  let sum = 0;
+  let sum = 0, missing = false;
   for (const t of texts) {
     const n = tkGet(t);
-    if (n === void 0) return void 0;
+    if (n === void 0) { missing = true; continue; }
     if (!Number.isNaN(n)) sum += n;
   }
-  return sum;
+  return missing ? void 0 : sum;
 }
 /** 预设里生效的条目（自己开着、所在分组没被挡住）合计；没数完时 sum 为 undefined */
 function tkPresetTotal(d) {

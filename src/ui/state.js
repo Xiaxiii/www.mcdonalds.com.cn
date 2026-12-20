@@ -240,7 +240,7 @@ function memoByDraft(d, key, fn) {
   return value;
 }
 function notifyDraft(name, kind = "status") {
-  draftEpochs.set(name, draftEpoch(name) + 1);
+  if (kind === "content") draftEpochs.set(name, draftEpoch(name) + 1);
   jankTime("改动后刷新页面", () => { for (const fn of listeners) { try { fn(name, kind); } catch (e) { console.error(e); } } });
 }
 // 本地草稿不再每改一下就整份写进 localStorage（大预设每次要整份序列化，手机上明显卡）。
@@ -252,13 +252,19 @@ function emitChange(name) {
   if (d?.dirty) queueAutoSave(name);
   notifyDraft(name, "content");
 }
-function presetSig(p) {
-  try { return JSON.stringify({ prompts: p?.prompts, prompt_order: p?.prompt_order, extensions: p?.extensions }); }
-  catch { return null; }
+// 只在同一轮核对与写入间复用不可变正文的摘要，不保留大段 JSON。
+function presetSig(p, texts = new Map()) {
+  try {
+    const json = JSON.stringify({ prompts: p?.prompts, prompt_order: p?.prompt_order, extensions: p?.extensions }, (key, value) => {
+      if (key !== "content" || typeof value !== "string") return value;
+      if (!texts.has(value)) texts.set(value, value.length + ":" + hashStr(value));
+      return texts.get(value);
+    });
+    return json.length + ":" + hashStr(json);
+  } catch { return null; }
 }
-// 只核对是否一致时不必先复制整份预设
-function livePresetSig(name) {
-  return presetSig(presetView(name));
+function livePresetSig(name, texts) {
+  return presetSig(presetView(name), texts);
 }
 // 让核心逻辑（缝合、接入思维链）也认得「思维链」页里手动指定的思维链
 function attachCotManual(d) {
@@ -279,7 +285,7 @@ function getDraft(name, { fresh = false } = {}) {
           if (presetSig(cached.preset) === d.savedSig) {
             // 草稿和服务器上的一样：上次其实已经存好了
             removeRecovery(name);
-          } else if (cached.baseSig && cached.baseSig === d.savedSig) {
+          } else if (cached.baseSig && (cached.baseSig.startsWith("{") ? presetSig(JSON.parse(cached.baseSig)) : cached.baseSig) === d.savedSig) {
             // 服务器上的预设没被别处改过：可以放心接着保存
             const base = d.savedSig;
             d = new Draft(name, cached.preset);
@@ -371,9 +377,10 @@ async function saveDraft(name, reason = "保存") {
   const task = (async () => {
     while (d.dirty && drafts.get(name) === d) {
       // 写之前核对：酒馆里的预设和上次读到/存进去的是否一样。不一样说明别处改过，不能直接盖
+      const texts = new Map();
       if (!d.forceOnce && d.savedSig) {
         let live = null;
-        try { live = livePresetSig(name); } catch { live = null; }
+        try { live = livePresetSig(name, texts); } catch { live = null; }
         if (live !== null && live !== d.savedSig) {
           checkpoint(d);
           throw Object.assign(new Error("预设在别处被修改过"), { kind: "conflict" });
@@ -385,12 +392,13 @@ async function saveDraft(name, reason = "保存") {
       const rev = d.rev;
       const data = d.toPreset();
       // 1.4.0：每批修改（从上次「完成」或打开之后）只在第一次保存前备份一次修改前的版本
+      const writtenSig = presetSig(data, texts);
       const first = !d.batchSaved && !d.skipBackupOnce;
       await writePreset(name, data, first ? `修改前${d.history[0]?.label ? `（之后：${d.history[0].label}）` : ""}` : reason, { backup: first });
       d.skipBackupOnce = false;
       d.batchSaved = true;
       // 每次写完都记下新的基准，下一轮核对才不会把自己刚写的当成「别处改过」
-      try { d.savedSig = livePresetSig(name); } catch { d.savedSig = presetSig(data); }
+      d.savedSig = writtenSig;
       if (drafts.get(name) !== d) break;
       if (d.rev === rev) {
         d.dirty = false;

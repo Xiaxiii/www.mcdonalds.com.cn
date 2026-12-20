@@ -2309,10 +2309,11 @@ async function writePreset(name, data, reason = "保存", { backup = true } = {}
   }
   if (name === currentPresetName()) {
     const s = mods.openai.oai_settings;
-    s.prompts = structuredClone(data.prompts);
-    s.prompt_order = structuredClone(data.prompt_order);
-    if (s.extensions && typeof s.extensions === "object" && !Array.isArray(s.extensions)) replaceInPlace(s.extensions, structuredClone(data.extensions || {}));
-    else s.extensions = structuredClone(data.extensions || {});
+    const live = structuredClone({ prompts: data.prompts, prompt_order: data.prompt_order, extensions: data.extensions || {} });
+    s.prompts = live.prompts;
+    s.prompt_order = live.prompt_order;
+    if (s.extensions && typeof s.extensions === "object" && !Array.isArray(s.extensions)) replaceInPlace(s.extensions, live.extensions);
+    else s.extensions = live.extensions;
     ctx().saveSettingsDebounced();
     const et2 = ctx().eventTypes || ctx().event_types;
     // 不清缓存时，柏宝箱下一次保存会把旧分组写回来。以前借用导入事件清缓存，
@@ -4029,7 +4030,11 @@ function mountCompatCard(box, { openHealth } = {}) {
 // src/core/model.js
 var GLOBAL_ORDER_ID = 100001;
 function clone(v) {
-  return v == null ? v : JSON.parse(JSON.stringify(v));
+  if (v == null) return v;
+  if (typeof structuredClone === "function") {
+    try { return structuredClone(v); } catch { /* 宿主代理对象可能无法克隆 */ }
+  }
+  return JSON.parse(JSON.stringify(v));
 }
 function uid() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
@@ -4171,16 +4176,19 @@ var Draft = class {
   snapshot(label) {
     // 除条目外，预设的其他设置（温度等参数、各角色的条目顺序）和分组格式也记下：恢复备份这类整份替换的操作才能完整撤销
     const { prompts: _p, extensions: _e, ...rest } = this.preset;
+    // 正文等字符串不可变，保留原值。隔离所有可变字段，后续直接编辑也不会污染撤销记录。
+    const prompts = _p.map((p) => {
+      const copy = { ...p };
+      for (const k of Object.keys(copy)) if (copy[k] && typeof copy[k] === "object") copy[k] = clone(copy[k]);
+      return copy;
+    });
     const h = {
-      label, prompts: clone(this.preset.prompts), groups: clone(this.groups), extensions: clone(this.preset.extensions), rest: clone(rest),
+      label, prompts, groups: clone(this.groups), extensions: clone(this.preset.extensions), rest: clone(rest),
       flags: { hadBaibai: this.hadBaibai, hadEntryGrouping: this.hadEntryGrouping, loadedGroupIds: [...(this.loadedGroupIds || [])] },
       groupSnap: [...(this._groupSnap || new Map()).entries()].map(([k, v]) => [k, { ...v }])
     };
     this.history.push(h);
-    // 每份快照都是整份预设。大预设少留几份，免得手机内存吃紧整页重载
-    if (!this._snapSize) {
-      try { this._snapSize = JSON.stringify(h.prompts).length; } catch { this._snapSize = 0; }
-    }
+    this._snapSize = prompts.reduce((n, p) => n + (p.content?.length || 0), 0);
     const cap = this._snapSize > 1e6 ? 15 : this._snapSize > 3e5 ? 30 : 60;
     while (this.history.length > cap) this.history.shift();
     this.dirty = true;
@@ -5846,7 +5854,7 @@ function memoByDraft(d, key, fn) {
   return value;
 }
 function notifyDraft(name, kind = "status") {
-  draftEpochs.set(name, draftEpoch(name) + 1);
+  if (kind === "content") draftEpochs.set(name, draftEpoch(name) + 1);
   jankTime("改动后刷新页面", () => { for (const fn of listeners) { try { fn(name, kind); } catch (e) { console.error(e); } } });
 }
 // 本地草稿不再每改一下就整份写进 localStorage（大预设每次要整份序列化，手机上明显卡）。
@@ -5858,13 +5866,19 @@ function emitChange(name) {
   if (d?.dirty) queueAutoSave(name);
   notifyDraft(name, "content");
 }
-function presetSig(p) {
-  try { return JSON.stringify({ prompts: p?.prompts, prompt_order: p?.prompt_order, extensions: p?.extensions }); }
-  catch { return null; }
+// 只在同一轮核对与写入间复用不可变正文的摘要，不保留大段 JSON。
+function presetSig(p, texts = new Map()) {
+  try {
+    const json = JSON.stringify({ prompts: p?.prompts, prompt_order: p?.prompt_order, extensions: p?.extensions }, (key, value) => {
+      if (key !== "content" || typeof value !== "string") return value;
+      if (!texts.has(value)) texts.set(value, value.length + ":" + hashStr(value));
+      return texts.get(value);
+    });
+    return json.length + ":" + hashStr(json);
+  } catch { return null; }
 }
-// 只核对是否一致时不必先复制整份预设
-function livePresetSig(name) {
-  return presetSig(presetView(name));
+function livePresetSig(name, texts) {
+  return presetSig(presetView(name), texts);
 }
 // 让核心逻辑（缝合、接入思维链）也认得「思维链」页里手动指定的思维链
 function attachCotManual(d) {
@@ -5885,7 +5899,7 @@ function getDraft(name, { fresh = false } = {}) {
           if (presetSig(cached.preset) === d.savedSig) {
             // 草稿和服务器上的一样：上次其实已经存好了
             removeRecovery(name);
-          } else if (cached.baseSig && cached.baseSig === d.savedSig) {
+          } else if (cached.baseSig && (cached.baseSig.startsWith("{") ? presetSig(JSON.parse(cached.baseSig)) : cached.baseSig) === d.savedSig) {
             // 服务器上的预设没被别处改过：可以放心接着保存
             const base = d.savedSig;
             d = new Draft(name, cached.preset);
@@ -5977,9 +5991,10 @@ async function saveDraft(name, reason = "保存") {
   const task = (async () => {
     while (d.dirty && drafts.get(name) === d) {
       // 写之前核对：酒馆里的预设和上次读到/存进去的是否一样。不一样说明别处改过，不能直接盖
+      const texts = new Map();
       if (!d.forceOnce && d.savedSig) {
         let live = null;
-        try { live = livePresetSig(name); } catch { live = null; }
+        try { live = livePresetSig(name, texts); } catch { live = null; }
         if (live !== null && live !== d.savedSig) {
           checkpoint(d);
           throw Object.assign(new Error("预设在别处被修改过"), { kind: "conflict" });
@@ -5991,12 +6006,13 @@ async function saveDraft(name, reason = "保存") {
       const rev = d.rev;
       const data = d.toPreset();
       // 1.4.0：每批修改（从上次「完成」或打开之后）只在第一次保存前备份一次修改前的版本
+      const writtenSig = presetSig(data, texts);
       const first = !d.batchSaved && !d.skipBackupOnce;
       await writePreset(name, data, first ? `修改前${d.history[0]?.label ? `（之后：${d.history[0].label}）` : ""}` : reason, { backup: first });
       d.skipBackupOnce = false;
       d.batchSaved = true;
       // 每次写完都记下新的基准，下一轮核对才不会把自己刚写的当成「别处改过」
-      try { d.savedSig = livePresetSig(name); } catch { d.savedSig = presetSig(data); }
+      d.savedSig = writtenSig;
       if (drafts.get(name) !== d) break;
       if (d.rev === rev) {
         d.dirty = false;
@@ -10323,8 +10339,9 @@ function renderIndexedList(draft, o) {
     html += `<div class="pa-qsum">${nameHits ? `名称、标签、分组名匹配 <b>${nameHits}</b> 条` : "名称、标签、分组名里没有"}${more ? " · " + more : ""}</div>`;
     if (!nameHits && !(o.searchBody && bodyHits)) return html + (bodyHits ? "" : '<p class="pa-empty">没有匹配的条目</p>');
   }
-  if (place) html += m?.at === "top" ? mark : `<button class="pa-slot" data-act="top">↑ 最前面</button>`;
+  if (place && !o.onlyGroup) html += m?.at === "top" ? mark : `<button class="pa-slot" data-act="top">↑ 最前面</button>`;
   for (const b of draft.blocks()) {
+    if (o.onlyGroup && b.groupId !== o.onlyGroup) continue;
     if (b.empty && (q || o.mode === "source")) continue;
     if (!b.groupId) {
       const rows = b.ids.map(row).filter(Boolean);
@@ -10518,20 +10535,31 @@ function tkDisk() {
   }
   return tkS.disk;
 }
+const tkSizes = new WeakMap();
+function tkFlushDisk() {
+  if (!tkS.diskDirty) return;
+  clearTimeout(tkS.saveT);
+  try {
+    localStorage.setItem(TK_KEY, JSON.stringify(tkS.disk));
+    tkS.diskDirty = false;
+  } catch {}
+}
 function tkDiskPut(model, h, n) {
   const all = tkDisk();
   const box = all[model] && typeof all[model] === "object" ? all[model] : {};
-  delete all[model];
+  let size = tkSizes.get(box) ?? Object.keys(box).length;
+  if (!(h in box)) size++;
   box[h] = n;
-  const keys = Object.keys(box);
-  for (const k of keys.slice(0, Math.max(0, keys.length - TK_PER_MODEL))) delete box[k];
+  if (size > TK_PER_MODEL + 200) {
+    for (const k of Object.keys(box).slice(0, size - TK_PER_MODEL)) delete box[k];
+    size = TK_PER_MODEL;
+  }
+  tkSizes.set(box, size);
+  delete all[model];
   all[model] = box;
-  // 最近用的模型排在最后；只留最近几个
-  for (const k of Object.keys(all).slice(0, Math.max(0, Object.keys(all).length - TK_MODELS))) delete all[k];
-  clearTimeout(tkS.saveT);
-  tkS.saveT = setTimeout(() => {
-    try { localStorage.setItem(TK_KEY, JSON.stringify(tkS.disk)); } catch {}
-  }, 800);
+  const keys = Object.keys(all);
+  for (const k of keys.slice(0, Math.max(0, keys.length - TK_MODELS))) delete all[k];
+  tkS.diskDirty = true;
 }
 /** 一段正文的 token 数：数过的直接给；没数过的排队，先返回 undefined；数失败返回 NaN。空正文是 0 */
 function tkGet(text) {
@@ -10568,10 +10596,14 @@ function tkPump() {
       console.warn("[麦当劳] 数 token 失败", e);
     }).finally(() => {
       tkS.running--;
-      tkS.queued.delete(t);
+      if (model === tkS.model) tkS.queued.delete(t);
       tkS.lastDone = Date.now();
       tkNotify();
       tkPump();
+      if (!tkS.running && !tkS.queue.length && tkS.diskDirty) {
+        clearTimeout(tkS.saveT);
+        tkS.saveT = setTimeout(() => { if (!tkS.running && !tkS.queue.length) tkFlushDisk(); }, 2000);
+      }
     });
   }
 }
@@ -10636,24 +10668,24 @@ function tkOfEntry(d, id) {
 }
 /** 几条条目的合计（on 筛选算哪些）；有没数完的返回 undefined，数失败的不计 */
 function tkSumOf(d, ids, on) {
-  let sum = 0;
+  let sum = 0, missing = false;
   for (const id of ids) {
     if (on && !on(id)) continue;
     const n = tkOfEntry(d, id);
-    if (n === void 0) return void 0;
+    if (n === void 0) { missing = true; continue; }
     if (n !== null && !Number.isNaN(n)) sum += n;
   }
-  return sum;
+  return missing ? void 0 : sum;
 }
 /** 几段正文的合计（世界书用）；有没数完的返回 undefined */
 function tkSumTexts(texts) {
-  let sum = 0;
+  let sum = 0, missing = false;
   for (const t of texts) {
     const n = tkGet(t);
-    if (n === void 0) return void 0;
+    if (n === void 0) { missing = true; continue; }
     if (!Number.isNaN(n)) sum += n;
   }
-  return sum;
+  return missing ? void 0 : sum;
 }
 /** 预设里生效的条目（自己开着、所在分组没被挡住）合计；没数完时 sum 为 undefined */
 function tkPresetTotal(d) {
@@ -12143,8 +12175,8 @@ function mountOrganize(page) {
     }
     return out;
   }
-  function setOpen(d, gid, on) {
-    const k = orgFoldKeys(d).get(gid);
+  function setOpen(d, gid, on, keys = orgFoldKeys(d)) {
+    const k = keys.get(gid);
     if (k) foldSet("org", k, on, 600);
   }
   function ensureCollapsed(d) {
@@ -12153,7 +12185,7 @@ function mountOrganize(page) {
     st.collapsed = new Set(d.groups.groups.filter((g) => !foldGet("org", keys.get(g.id), !g.collapsed)).map((g) => g.id));
   }
   const allFolded = (d) => d.groups.groups.length > 0 && d.groups.groups.every((g) => st.collapsed.has(g.id));
-  function render() {
+  function render(foldGroup) {
     // 2.15.0 进出移动、新建模式时，列表里新出现的插槽、勾选圈弹入（只在模式变化的那次重画播，不随每次勾选重播）
     const modeFlip = (st.mode || "") !== (st._rMode ?? "");
     st._rMode = st.mode || "";
@@ -12167,7 +12199,10 @@ function mountOrganize(page) {
     }
     ensureCollapsed(d);
     picker.set(d.name);
-    for (const id of [...st.selected]) if (!d.order.some((o) => o.identifier === id)) st.selected.delete(id);
+    if (st.selected.size) {
+      const ids = new Set(d.order.map((o) => o.identifier));
+      for (const id of st.selected) if (!ids.has(id)) st.selected.delete(id);
+    }
     const placing = !!st.mode;
     const top = list.scrollTop;
     // 1.7.5 双层分组提示
@@ -12177,12 +12212,25 @@ function mountOrganize(page) {
     const repairBanner = fragments.length ? `<div class="pa-card pa-group-repair"><p><b>检测到 ${fragments.length} 个分组被拆成多段</b></p><small>${esc(fragments.slice(0, 4).map((g) => `${g.name}（${g.parts} 段）`).join("、"))}${fragments.length > 4 ? " 等" : ""}。可以按已有归属收拢到各组首段，先预览再应用。</small><div class="pa-card-act"><button class="pa-btn pa-btn-s" data-repair-groups>归整分组</button></div></div>` : "";
     const tk = tkSync() && tkEach();
     // 2.12.15 切回这一页、草稿和显示条件都没变时不重建列表（大预设整列表重建要几十到上百毫秒，切页就卡一下）
-    const sig = JSON.stringify([draftId(d), d.rev, currentPresetName(), placing, st.mode, st.query, st.searchBody, [...st.selected], [...(st.collapsed || [])], [...st.highlight], tk, dupBanner.length, repairBanner.length, settings()]);
+    const sig = JSON.stringify([draftId(d), d.rev, currentPresetName(), placing, st.mode, st.query, st.searchBody, [...st.selected], [...(st.collapsed || [])], [...st.highlight], tk, dupBanner.length, repairBanner.length, settings().mirrorIgnore?.[d.name], d.cotManual, d.groupGate]);
     if (sig !== st.listSig || !list.firstElementChild) {
       st.listSig = sig;
-      list.innerHTML = dupBanner + repairBanner + renderList(d, { mode: "organize", place: placing, inside: st.mode !== "newgroup", selected: (st.mode === "newgroup" || st.mode === "newentry") ? void 0 : st.selected, collapsed: st.collapsed, query: st.query, searchBody: st.searchBody, highlight: st.highlight, tk });
+      const opts = { mode: "organize", place: placing, inside: st.mode !== "newgroup", selected: (st.mode === "newgroup" || st.mode === "newentry") ? void 0 : st.selected, collapsed: st.collapsed, query: st.query, searchBody: st.searchBody, highlight: st.highlight, tk };
+      const sections = typeof foldGroup === "string" && !st.query && list.querySelectorAll(`.pa-group[data-gid="${CSS.escape(foldGroup)}"]`);
+      if (sections?.length) {
+        // 同一组可能拆成多段，按原顺序只替换这些段。
+        const tmp = document.createElement("div");
+        tmp.innerHTML = renderList(d, { ...opts, onlyGroup: foldGroup });
+        for (const section of sections) {
+          const next = tmp.firstElementChild;
+          section.replaceWith(next);
+          readyTris(next);
+        }
+      } else {
+        list.innerHTML = dupBanner + repairBanner + renderList(d, opts);
+        readyTris(list);
+      }
       list.scrollTop = top;
-      readyTris(list);
     }
     list.classList.toggle("pa-tk-on", tk);
     paintTkTotal(d);
@@ -12222,10 +12270,14 @@ function mountOrganize(page) {
   function paintSel() {
     const d = draft();
     list.querySelectorAll(".pa-row[data-id]").forEach((r) => r.classList.toggle("pa-sel", st.selected.has(r.dataset.id)));
+    const counts = new Map();
+    for (const { identifier } of d.order) {
+      const gid = d.groupOf(identifier);
+      if (gid) counts.set(gid, (counts.get(gid) ?? true) && st.selected.has(identifier));
+    }
     list.querySelectorAll(".pa-group[data-gid]:not(.pa-gempty-box)").forEach((sec) => {
       const gid = sec.dataset.gid;
-      const ids = d.order.filter((o) => d.groupOf(o.identifier) === gid).map((o) => o.identifier);
-      const all = ids.length > 0 && ids.every((i) => st.selected.has(i));
+      const all = !!counts.get(gid);
       sec.classList.toggle("pa-gsel", all);
       sec.querySelector(":scope > .pa-ghead [data-act=gselect]")?.setAttribute("aria-pressed", String(all));
     });
@@ -12376,7 +12428,7 @@ function mountOrganize(page) {
     if (target) {
       const p = placeOf(d, target);
       where = p.where;
-      gid = p.groupId ?? (p.where.after ? d.groupOf(p.where.after) : null);
+      gid = p.gid ?? null;
     }
     const blank = { name: finalName, content: "", role: "system", injection_position: 0, injection_depth: 4, injection_order: 100 };
     let id = null;
@@ -12491,7 +12543,7 @@ function mountOrganize(page) {
     }
     if (st.mode && act === "collapse" && head) {
       const gid = head.dataset.gid, opening = st.collapsed.has(gid);
-      return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
+      return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(gid); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
     }
     if (st.mode) {
       const m = placeFromClick(d, e, st.mode !== "newgroup");
@@ -12510,7 +12562,7 @@ function mountOrganize(page) {
       const gid = head.dataset.gid;
       if (act === "collapse" || !act) {
         const opening = st.collapsed.has(gid);
-        return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
+        return foldMotion(head.closest(".pa-group"), opening, () => { setOpen(d, gid, opening); render(gid); }, () => list.querySelector(`.pa-group[data-gid="${CSS.escape(gid)}"]`));
       }
       if (act === "gtoggle") return applyGroupTri(gid, triNext(d, gid));
       if (act === "gmenu") return groupMenu(d, gid);
@@ -12599,7 +12651,8 @@ function mountOrganize(page) {
     }
     if (t === "fold") {
       const openAll = allFolded(d);
-      d.groups.groups.forEach((g) => setOpen(d, g.id, openAll));
+      const keys = orgFoldKeys(d);
+      d.groups.groups.forEach((g) => setOpen(d, g.id, openAll, keys));
       render();
     }
     if (t === "smart") smartGroups(d);
@@ -26960,7 +27013,8 @@ function mountRegexPage(page) {
     const at = await insertRule(kind, next);
     if (at == null) return;
     toast(`已新建「${presetRegexRuleName(next)}」`, "success");
-    if (kind === "char" && !charRegexAllowed(ci)) toast("酒馆还没允许这张角色卡的正则，在列表里点「允许」后生效", "warning");
+    const ci = kind === "char" ? currentChar() : null;
+    if (ci && !charRegexAllowed(ci)) toast("酒馆还没允许这张角色卡的正则，在列表里点「允许」后生效", "warning");
   }
   async function peek(kind, i) {
     const r = ruleOf(kind, i);
@@ -28732,7 +28786,7 @@ async function start() {
   await initHost();
   migrateApiRule();
   watchMirrorWrites();
-  const checkpointAll = () => { for (const d of dirtyDrafts()) checkpoint(d); };
+  const checkpointAll = () => { tkFlushDisk(); for (const d of dirtyDrafts()) checkpoint(d); };
   window.addEventListener("pagehide", checkpointAll);
   const hiddenCheckpoint = () => { if (document.hidden) { checkpointAll(); flushPresetNotice(); } };
   document.addEventListener("visibilitychange", hiddenCheckpoint);

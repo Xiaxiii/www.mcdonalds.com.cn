@@ -451,7 +451,8 @@ function mountRegexPage(page) {
     const at = await insertRule(kind, next);
     if (at == null) return;
     toast(`已新建「${presetRegexRuleName(next)}」`, "success");
-    if (kind === "char" && !charRegexAllowed(ci)) toast("酒馆还没允许这张角色卡的正则，在列表里点「允许」后生效", "warning");
+    const ci = kind === "char" ? currentChar() : null;
+    if (ci && !charRegexAllowed(ci)) toast("酒馆还没允许这张角色卡的正则，在列表里点「允许」后生效", "warning");
   }
   async function peek(kind, i) {
     const r = ruleOf(kind, i);
