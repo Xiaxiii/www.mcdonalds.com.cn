@@ -128,7 +128,10 @@ async function editEntrySheet(p, { marker = false, promptOnly = false, hint = ""
   return sheet({
     title, body: f.body, wide: true, noFocus: true, guardDirty: true,
     onMount: (w) => {
-      if (!marker) w.querySelector(".pa-sheet").classList.add("pa-sheet-edit");
+      if (!marker) {
+        w.querySelector(".pa-sheet").classList.add("pa-sheet-edit");
+        keepEntryTextVisible(w);
+      }
       if (focusName) setTimeout(() => { const n = w.querySelector("[data-f=name]"); if (softFocus(n)) n.select(); }, 60);
     },
     actions: [

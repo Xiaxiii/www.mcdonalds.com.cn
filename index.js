@@ -1,6 +1,6 @@
-// 麦当劳 2.15.40（扩展版）— 由 build.mjs 生成，请改 src/ 里的源码
+// 麦当劳 2.15.41（扩展版）— 由 build.mjs 生成，请改 src/ 里的源码
 var BUILD_KIND = "extension";
-var VERSION = "2.15.40";
+var VERSION = "2.15.41";
 var CHANGELOG = "";
 
 // src/ui/dom.js
@@ -1162,6 +1162,50 @@ function scrollHint(box, host = box?.parentElement) {
   box.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => paint()); }, { passive: true });
   return (hold = 900) => requestAnimationFrame(() => paint(hold));
 }
+// 键盘弹出前浏览器可能已经判定正文可见。等弹窗实际变矮，再把上面的设置滚出视野。
+// 只滚表单，保留手动滚动和长文中的编辑位置，不改变展开状态或焦点。
+function keepEntryTextVisible(wrap) {
+  const ta = wrap.querySelector(".pa-edit-text");
+  if (!ta || !window.matchMedia?.("(pointer: coarse)").matches) return;
+  const box = ta.closest(".pa-sheet-body");
+  let frame = 0, original = 0, adjusted = null;
+  const align = () => {
+    if (!wrap.isConnected) return;
+    const height = window.visualViewport?.height || window.innerHeight;
+    const keyboard = Math.max(window.innerHeight, rootEl?._paBaseVh || 0) - height >= 100;
+    if (!keyboard) {
+      // 用户在输入期间滚动过，就留在当前位置。
+      if (adjusted !== null && Math.abs(box.scrollTop - adjusted) <= 1) box.scrollTop = original;
+      adjusted = null;
+      return;
+    }
+    if (document.activeElement !== ta) return;
+    const delta = ta.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+    if (delta <= 1) return;
+    const before = box.scrollTop;
+    if (adjusted === null || Math.abs(before - adjusted) > 1) original = before;
+    adjusted = Math.min(before + delta, box.scrollHeight - box.clientHeight);
+    box.scrollTop = adjusted;
+  };
+  // 从名称切回正文时键盘高度可能不变。
+  const onFocus = () => {
+    if (!frame) frame = requestAnimationFrame(() => { frame = 0; align(); });
+  };
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(align) : null;
+  if (ro) ro.observe(box);
+  else window.visualViewport?.addEventListener("resize", onFocus);
+  ta.addEventListener("focus", onFocus);
+  const stop = () => {
+    ro?.disconnect();
+    if (!ro) window.visualViewport?.removeEventListener("resize", onFocus);
+    cancelAnimationFrame(frame);
+    ta.removeEventListener("focus", onFocus);
+    panelObservers.delete(stop);
+  };
+  panelObservers.add(stop);
+  wrap.addEventListener("pa-closed", stop, { once: true });
+}
+
 // 2.15.9 正文框随内容增高，整个窗口一起滚，框里不单独滚。打开时量一次不够：网络字体（中文字体按字分片下载）晚到，
 // 或框变宽变窄（转屏、出现滚动条、展开全屏）后字会重新折行，框比内容矮，末尾几行被裁掉又滚不到。这些时候都重量一次
 function autoGrow(ta, minH = () => 0) {
@@ -12209,7 +12253,10 @@ async function editEntrySheet(p, { marker = false, promptOnly = false, hint = ""
   return sheet({
     title, body: f.body, wide: true, noFocus: true, guardDirty: true,
     onMount: (w) => {
-      if (!marker) w.querySelector(".pa-sheet").classList.add("pa-sheet-edit");
+      if (!marker) {
+        w.querySelector(".pa-sheet").classList.add("pa-sheet-edit");
+        keepEntryTextVisible(w);
+      }
       if (focusName) setTimeout(() => { const n = w.querySelector("[data-f=name]"); if (softFocus(n)) n.select(); }, 60);
     },
     actions: [
@@ -25774,6 +25821,7 @@ async function wbEntrySheet(e, { title = "编辑条目", hint = "", onDelete = n
     onMount: (w) => {
       const sh = w.querySelector(".pa-sheet");
       sh.classList.add("pa-sheet-edit", "pa-sheet-wbentry");
+      keepEntryTextVisible(w);
       scrollHint(w.querySelector(".pa-sheet-body"), sh);
     }
   });

@@ -149,6 +149,7 @@ async function wbEntrySheet(e, { title = "编辑条目", hint = "", onDelete = n
     onMount: (w) => {
       const sh = w.querySelector(".pa-sheet");
       sh.classList.add("pa-sheet-edit", "pa-sheet-wbentry");
+      keepEntryTextVisible(w);
       scrollHint(w.querySelector(".pa-sheet-body"), sh);
     }
   });

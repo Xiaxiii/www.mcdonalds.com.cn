@@ -50,13 +50,29 @@ const viewport = async (height, offsetTop) => {
   }, [height, offsetTop]);
   await page.waitForTimeout(350);
 };
-for (const top of [0, 90]) {
-  await viewport(414, top);
+const visibleTextHeight = () => page.locator(".pa-sheet-edit .pa-edit-text").evaluate(t => {
+  const text = t.getBoundingClientRect(), body = t.closest(".pa-sheet-body").getBoundingClientRect();
+  return Math.min(text.bottom, body.bottom) - Math.max(text.top, body.top);
+});
+// 浏览器聚焦时正文还在视野内，键盘升起后名称和位置两行曾把正文挤到仅剩一行。
+await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => { b.scrollTop = 0; });
+for (const [height, top] of [[333, 0], [414, 0], [414, 90]]) {
+  await viewport(height, top);
   assert.equal((await box("#mcd-root")).height, 844);
   const save = await box(".pa-sheet-edit .pa-sheet-actions .pa-btn-primary");
-  assert.ok(save.y >= top && save.y + save.height <= top + 414, JSON.stringify(save));
+  assert.ok(save.y >= top && save.y + save.height <= top + height, JSON.stringify(save));
+  assert.ok(await visibleTextHeight() >= 160, "键盘弹出或平移后能看到多行正文");
   assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => b.scrollHeight > b.clientHeight), "键盘打开时可滚动编辑窗");
 }
+// 名称和正文之间切换，键盘不一定再次触发 resize。
+await page.focus(".pa-sheet-edit [data-f=name]");
+await page.locator(".pa-sheet-edit .pa-edit-text").evaluate(t => {
+  t.closest(".pa-sheet-body").scrollTop = 0;
+  t.focus({ preventScroll: true });
+});
+await page.waitForTimeout(150);
+assert.ok(await visibleTextHeight() >= 160, "从名称切回正文时重新露出正文");
+assert.equal(await page.inputValue(".pa-sheet [data-f=content]"), "改过的正文");
 await page.evaluate(() => document.activeElement.blur());
 await viewport(844, 0);
 assert.ok((await box(".pa-sheet-edit")).height > 414);
