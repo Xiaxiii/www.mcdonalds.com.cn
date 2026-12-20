@@ -1,6 +1,7 @@
 // 隔离世界中的站点端。只读取可见文本，不调用站点接口。
 (() => {
-  if (globalThis.mcdPage) return;
+  if (globalThis.mcdPage?.sixFull) return;
+  globalThis.mcdPage?.stop();
   const path = () => location.origin + location.pathname;
   const visible = e => e && !e.closest('input,textarea,select,[contenteditable],[hidden],[aria-hidden="true"],script,style') &&
     e.getClientRects().length && getComputedStyle(e).visibility === "visible";
@@ -81,6 +82,7 @@
     }
     return null;
   }
+  const expanded=new WeakSet();
   function findTable(rules) {
     const candidates = (rules.table ? [document.querySelector(rules.table)] : [...document.querySelectorAll(tables)].slice(0,25)).map(el=>({el}));
     if (!rules.table) {
@@ -111,9 +113,30 @@
       if (table) found.push({ table, button:refreshButton(el) });
       if (found.length>1) return { multiple:true };
     }
+    // SixAI renders the status panel inside an open shadow root.
+    if (!found.length && location.hostname==="api.sixai.cc" && location.pathname==="/pricing") {
+      for (const host of document.querySelectorAll("div")) {
+        const root=host.shadowRoot;
+        if(!root || !root.textContent.includes("模型运行状态")) continue;
+        for(const el of root.children) {
+          const raw=text(el).split("指标说明")[0];
+          if(!raw.includes("模型运行状态") || !raw.includes("成功率")) continue;
+          const all=[...el.querySelectorAll("button,[role=button],a,span,div")].find(b=>/^查看全部\s*\d+\s*个模型$/.test(text(b)));
+          if(all && !expanded.has(all)) { expanded.add(all); all.click(); return {}; }
+          const result=sixParse(raw);
+          if(!result) continue;
+          const rows=result.rows.map(monitorRow).filter(Boolean);
+          if(rows.length) return {table:{...result,rows},button:refreshButton(el),total:Number(raw.match(/(\d+)\s*个模型/)?.[1])||0};
+        }
+      }
+    }
     return found[0] || {};
   }
   function wallet(rules) {
+    if(location.hostname==="api.sixai.cc" && location.pathname==="/wallet") {
+      const match=/总可用额度\s*(?:隐藏\s*)?([¥￥$]\s*[\d,]+(?:\.\d+)?)\s*充值余额/.exec(document.body.innerText);
+      if(match) return monitorMoney(match[1]);
+    }
     if (rules.amount) return monitorMoney(text(document.querySelector(rules.amount)),rules.unit);
     const hits=[];
     for (const label of document.querySelectorAll("span,b,strong,p,dt,div,h2,h3,h4,h5,small")) {
@@ -159,7 +182,7 @@
         while (target && target!==document.body && !monitorMoney(text(target),rules.unit)) target=target.parentElement;
       }
       if (!target || target===document.body || !selector(target)) {
-        banner.textContent="未识别，请核对列号或币种再点选 · Esc 取消"; return;
+        banner.textContent="未识别，请核对列号或余额位置再点选 · Esc 取消"; return;
       }
       const sel=selector(target);
       cancelPick();
@@ -172,9 +195,9 @@
     document.addEventListener("click",click,true);
   }
   function scan(rules) {
-    const {table,button,multiple}=findTable(rules);
-    const loading=!table && document.body.innerText.includes("正在同步模型状态");
-    return {table:table||null,balance:wallet(rules),loading,canRefresh:!!button,multiple:!!multiple};
+    const {table,button,multiple,total}=findTable(rules);
+    const loading=!table && (document.body.innerText.includes("正在同步模型状态") || (location.hostname==="api.sixai.cc" && location.pathname==="/pricing"));
+    return {total,table:table||null,balance:wallet(rules),loading,canRefresh:!!button,multiple:!!multiple};
   }
   async function start(config) {
     cancelPick?.();
@@ -219,5 +242,5 @@
     }
     return true;
   }
-  globalThis.mcdPage={scan,start,stop,pick};
+  globalThis.mcdPage={sixFull:true,scan,start,stop,pick};
 })();

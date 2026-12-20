@@ -30,14 +30,14 @@ try {
   await page.locator('.pa-sheet input').fill('$20');
   await page.click('.pa-sheet .pa-btn-primary');
   // 填写后自动查一次作为起点（用量 $5.30），再查一次（$6.00），扣 $0.70
-  await page.waitForFunction(() => /\$20\.00/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
+  await page.waitForFunction(() => /20\.00/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
   await page.waitForFunction(() => !document.querySelector('.pa-live .pa-bal-q')?.disabled);
   await page.locator('.pa-live [data-a=balq]').click();
-  await page.waitForFunction(() => /\$19\.30/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''), null, { timeout: 10000 });
-  assert.match(await page.locator('.pa-plan-sites .pa-site').first().innerText(), /余额 \$19\.30/, '站点列表跟着变');
+  await page.waitForFunction(() => /19\.30/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''), null, { timeout: 10000 });
+  assert.match(await page.locator('.pa-plan-sites .pa-site').first().innerText(), /余额 19\.30/, '站点列表跟着变');
   ok('填余额后按查到的用量扣减，站点列表同步');
   await page.locator('.pa-live [data-a=edit]').click();
-  assert.equal(await page.inputValue('.pa-sheet [data-f=bal]'), '$19.30', '编辑窗口显示扣减后的余额');
+  assert.equal(await page.inputValue('.pa-sheet [data-f=bal]'), '19.30', '编辑窗口显示扣减后的余额');
   await page.fill('.pa-sheet [data-f=bal]', '五十');
   await page.click('.pa-sheet-actions .pa-btn-primary');
   assert.equal(await page.locator('.pa-sheet [data-f=bal]').count(), 1, '格式不对不保存');
@@ -46,15 +46,15 @@ try {
   const mb = await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.sites[0].manualBalance);
   assert.deepEqual([mb.amount, mb.cur], [300, '¥']);
   ok('编辑窗口显示当前余额；充值后改成新余额重新计算');
-  await bal.getByText("币种不同，已暂停扣减").waitFor({ timeout: 5000 });
+  assert.doesNotMatch(await bal.innerText(), /币种不同/);
   await page.route('https://example.com/**', r => r.abort());
   await page.route('**/api/backends/chat-completions/status', r => r.fulfill({ json: { error: true } }));
   await page.route('**/proxy/**', r => r.fulfill({ status: 404 }));
   await bal.locator('[data-a=balq]').click();
   await bal.getByText("查询失败，手填余额未更新").waitFor({ timeout: 5000 });
-  assert.match(await bal.innerText(), /¥300.00/);
+  assert.match(await bal.innerText(), /300\.00/);
   assert.doesNotMatch(await bal.innerText(), /上一轮/);
-  ok('币种不同暂停扣减，直连及转发失败保留手填金额，不显示过期的单轮用量');
+  ok('不按币种拦截，直连及转发失败保留手填金额，不显示过期的单轮用量');
   assert.deepEqual(errors, []);
   console.log('手填余额检查通过');
 } finally {

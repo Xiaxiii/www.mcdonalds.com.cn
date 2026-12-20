@@ -38,12 +38,12 @@ try {
   await card.waitFor();
   assert.match(await card.innerText(), /尚未查询/);
   await card.locator('[data-a=balq]').click();
-  await page.waitForFunction(() => /\$15\.00/.test(document.querySelector('.pa-bal-total')?.textContent || ''));
+  await page.waitForFunction(() => /15\.00/.test(document.querySelector('.pa-bal-total')?.textContent || ''));
   await page.locator('.pa-bal [data-a=balq]').click();
-  await page.waitForFunction(() => /\$14\.88/.test(document.querySelector('.pa-bal-total')?.textContent || ''));
+  await page.waitForFunction(() => /14\.88/.test(document.querySelector('.pa-bal-total')?.textContent || ''));
   let txt = await page.locator('.pa-bal').innerText();
-  assert.match(txt, /距上次查询\s*\$0\.120/, '手动查询时，标为「距上次查询」');
-  assert.match(txt, /24h\s*\$0\.120/);
+  assert.match(txt, /距上次查询\s*0\.120/, '手动查询时，标为「距上次查询」');
+  assert.match(txt, /24h\s*0\.120/);
   // 打开「每轮生成后自动查询」后，生成结束自动再查一次，标为「上一轮」
   await page.locator('.pa-bal [data-o=balauto]').check({ force: true });
   assert.equal(await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.balanceAuto), true);
@@ -56,10 +56,10 @@ try {
     const c = window.SillyTavern.getContext();
     await c.eventSource.emit(c.eventTypes.GENERATION_ENDED);
   });
-  await page.waitForFunction(() => /\$14\.70/.test(document.querySelector('.pa-bal-total')?.textContent || ''), null, { timeout: 15000 });
+  await page.waitForFunction(() => /14\.70/.test(document.querySelector('.pa-bal-total')?.textContent || ''), null, { timeout: 15000 });
   txt = await page.locator('.pa-bal').innerText();
-  assert.match(txt, /上一轮\s*\$0\.180/);
-  assert.match(txt, /24h\s*\$0\.300/);
+  assert.match(txt, /上一轮\s*0\.180/);
+  assert.match(txt, /24h\s*0\.300/);
   assert.doesNotMatch(txt, /48 小时/, '只列上一轮和近 24 小时');
   await page.screenshot({ path: new URL('./shots/v280-balance.png', import.meta.url).pathname });
   ok('余额：当前余额、上一轮、近 24 小时用量；生成结束自动查询');
@@ -76,7 +76,7 @@ try {
   relay = (u) => /subscription#$/.test(u) ? { hard_limit_usd: 20 } : { total_usage: 600 };
   relayed.length = 0;
   await page.locator('.pa-bal [data-a=balq]').click();
-  await page.waitForFunction(() => /\$14\.00/.test(document.querySelector('.pa-bal-total')?.textContent || ''));
+  await page.waitForFunction(() => /14\.00/.test(document.querySelector('.pa-bal-total')?.textContent || ''));
   assert.equal(relayed[0].secret_id, 'k1');
   assert.equal(relayed[0].custom_url, 'https://example.com/v1/dashboard/billing/subscription#');
   assert.doesNotMatch(await page.locator('.pa-bal').innerText(), /跨域/);

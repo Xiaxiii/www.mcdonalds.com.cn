@@ -1,3 +1,8 @@
+function monitorFamily(raw) {
+  const model=splitModelName(raw).name.trim().toLowerCase().split("/").pop();
+  const m=/^(?:gemini[-_ ]*)?4[-_ ]*(carbon|argon|hydrogen|neon|c|a|h|n)(?:$|[-_ .:])/.exec(model);
+  return m ? "4"+m[1][0].toUpperCase() : model;
+}
 function monitorSheet(initial=balSiteOf()) {
   const sites=monitorSites();
   if (!sites.length) return toast("先保存一个自定义站点","info");
@@ -17,12 +22,30 @@ function monitorSheet(initial=balSiteOf()) {
         <button type="button" class="pa-link" data-clear>清除本站网页记录</button>
       </details><span role="status" class="pa-hint"></span>
     </div>
+    <div data-models role="group" aria-label="模型分类" style="display:flex;max-height:120px;overflow:auto;flex-wrap:wrap;align-items:center;gap:6px"></div>
     <input class="pa-input" type="search" aria-label="搜索渠道" placeholder="搜索模型、渠道或站点">
     <div data-rows></div></div>`);
   const q=sel=>body.querySelector(sel);
   const select=q("select"), search=q("input[type=search]"), note=q("[role=status]");
   select.value=initial && sites.includes(initial)?String(sites.indexOf(initial)):"all";
   const chosen=()=>sites[Number(select.value)];
+  const filters=q("[data-models]");
+  const pref="mcd.monitor.models.v1";
+  let selected=new Set();
+  try {
+    const saved=JSON.parse(localStorage.getItem(pref));
+    if (Array.isArray(saved)) selected=new Set(saved.filter(x=>typeof x==="string"));
+  } catch {}
+  filters.onclick=e=>{
+    const button=e.target.closest("[data-family]");
+    if (!button) return;
+    const key=button.dataset.family;
+    if (!key) selected.clear();
+    else if (selected.has(key)) selected.delete(key);
+    else selected.add(key);
+    try { localStorage.setItem(pref,JSON.stringify([...selected])); } catch {}
+    paint();
+  };
   function paint() {
     const site=chosen(), summary=q("[data-summary]"), list=q("[data-rows]"), link=q("a");
     const data=monitorGet(site);
@@ -48,18 +71,34 @@ function monitorSheet(initial=balSiteOf()) {
     arrived.innerHTML=others.length ? '<p class="pa-hint">已收到其他站点的状态</p>'+others.slice(0,3).map(({i,name,report})=>
       `<button type="button" class="pa-monitor-jump" data-jump="${i}"><b>${esc(name || "未命名")}</b><span>${report.rows.length} 个模型 · ${monitorTime(report.t)}${monitorStale(report)?" 已过期":""} ›</span></button>`).join("") : "";
     const query=search.value.trim().toLowerCase();
+    const counts=new Map([["4C",0],["4A",0]]);
+    for (const key of selected) counts.set(key,0);
     const items=[];
+    let total=0;
     for (const s of site?[site]:sites) {
       const snapshot=site?data:monitorGet(s);
       if (!snapshot.table || (!site && monitorStale(snapshot.table))) continue;
       for (const row of snapshot.table.rows) {
+        total++;
+        const key=monitorFamily(row.name);
+        counts.set(key,(counts.get(key)||0)+1);
+        if (selected.size && !selected.has(key)) continue;
         if ((s.name+" "+row.name).toLowerCase().includes(query)) items.push({s,row,snapshot});
       }
     }
     items.sort((a,b)=>b.row.rate-a.row.rate || (a.row.seconds??Infinity)-(b.row.seconds??Infinity));
-    search.hidden=!items.length && !query;
+    function chip(key,n) {
+      const on=key?selected.has(key):!selected.size;
+      return `<button type="button" data-family="${esc(key)}" aria-pressed="${on}" class="pa-btn pa-btn-s${on?" pa-btn-primary":""}" style="max-width:100%;overflow-wrap:anywhere;white-space:normal">${esc(key||"全部")} · ${n}</button>`;
+    }
+    const chips=chip("",total)+[...counts].map(([key,n])=>chip(key,n)).join("");
+    if (filters.dataset.render!==chips) {
+      filters.innerHTML=chips;
+      filters.dataset.render=chips;
+    }
+    search.hidden=!total && !query;
     if (!items.length) {
-      list.innerHTML=`<p class="pa-hint">${query?"没有匹配的渠道":site?"在对应站点的模型广场点开读取助手，确认发送到本站。":"请先导入有效状态表。"}</p>`;
+      list.innerHTML=`<p class="pa-hint">${query?"没有匹配的渠道":total?"所选分类暂无状态，点「全部」查看其他模型":site?"在对应站点的模型广场点开读取助手，确认发送到本站。":"请先导入有效状态表。"}</p>`;
       return;
     }
     list.innerHTML=`<p class="pa-hint">${site?"成功率 · 平均耗时 · 最后调用":"按成功率排列。请核对各站点统计窗口与价格单位。"}</p>` +

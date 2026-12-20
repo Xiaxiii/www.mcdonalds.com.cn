@@ -64,11 +64,11 @@ try {
   await page.fill('.pa-sheet [data-f=uid]', '7');
   await page.fill('.pa-sheet [data-f=token]', 'Bearer tok-123');
   await page.locator('.pa-sheet:has-text("查询账户余额") .pa-btn-primary').click();
-  await page.waitForFunction(() => /\$82\.38/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
+  await page.waitForFunction(() => /82\.38/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
   assert.equal(seen.at(-1).authorization, 'Bearer tok-123');
   assert.equal(seen.at(-1)['new-api-user'], '7');
   assert.match(await bal.innerText(), /账户/);
-  assert.match(await page.locator('.pa-plan-sites .pa-site').first().innerText(), /余额 \$82\.38/);
+  assert.match(await page.locator('.pa-plan-sites .pa-site').first().innerText(), /余额 82\.38/);
   const st = (await S()).sites[0];
   assert.equal(st.acct.uid, '7');
   assert.ok(!JSON.stringify(st).includes('tok-123'), '令牌不写进酒馆设置文件');
@@ -80,15 +80,15 @@ try {
   // 用了 $0.50 之后再查：上一轮用量按账户已用额度算
   self = { quota: 40940000, used_quota: 11395000 };
   await bal.locator('[data-a=balq]').click();
-  await page.waitForFunction(() => /\$81\.88/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
-  assert.match(await bal.innerText(), /\$0\.50/);
+  await page.waitForFunction(() => /81\.88/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
+  assert.match(await bal.innerText(), /0\.50/);
   ok('再次查询：余额更新，按账户已用额度算出这一段用量 $0.50');
 
   // 站点不允许跨域：经酒馆后台转发，令牌由酒馆按编号从密钥库取出
   blockDirect = true;
   self = { quota: 40000000, used_quota: 12335000 };
   await bal.locator('[data-a=balq]').click();
-  await page.waitForFunction(() => /\$80\.00/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
+  await page.waitForFunction(() => /80\.00/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
   const v = via.find((b) => b.custom_url === 'https://example.com/api/user/self#');
   assert.equal(v.secret_id, st.acct.secretId);
   assert.match(v.custom_include_headers, /New-Api-User: "7"/);
@@ -100,7 +100,7 @@ try {
   await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith('mcdonalds:keycopy:')) localStorage.removeItem(k); });
   self = { quota: 39500000, used_quota: 12835000 };
   await bal.locator('[data-a=balq]').click();
-  await page.waitForFunction(() => /\$79\.00/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
+  await page.waitForFunction(() => /79\.00/.test(document.querySelector('.pa-live .pa-bal')?.textContent || ''));
   assert.equal(via.find((b) => b.custom_url === 'https://example.com/api/user/self#')?.secret_id, st.acct.secretId);
   exposure = true;
   ok('换设备后不用重填：令牌在酒馆密钥库里，经酒馆后台查询');

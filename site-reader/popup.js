@@ -86,26 +86,25 @@ async function setup() {
     clearTimeout(retryTimer);
     const request=++generation;
     by("mapping").value=rules.map?.map(n=>n>=0?n+1:"").join(",") || "";
-    by("currency").value=rules.unit||"";
     const snapshot=await run(r=>globalThis.mcdPage.scan(r),rules);
     if (request!==generation) return;
     result=snapshot;
     const {table,balance,multiple}=result;
     by("review").hidden=!table;
     by("rows").textContent=(table?.rows||[]).map(r=>[r.name,r.rate+"%",r.seconds==null?"":r.seconds+"s",r.last,r.price].filter(Boolean).join(" · ")).join("\n");
-    const wait=!table && !multiple && !balance && attempt<(result.loading?30:10) && !rules.table && !rules.map;
-    by("count").textContent=table ? "识别到 "+table.rows.length+" 个模型" :
-      multiple ? "识别到多张表" : wait ? (result.loading ? "站点正在同步模型状态…" : "等待状态表加载…") : "未识别到模型状态";
+    const wait=!table && !multiple && !balance && attempt<(result.loading?30:10) && ((!rules.table && !rules.map) || (result.loading && source==="https://api.sixai.cc/pricing"));
+    by("count").textContent=table ? result.total ? table.rows.length+" / "+result.total+" 条有成功率" : "识别到 "+table.rows.length+" 个模型" :
+      multiple ? "识别到多张表" : balance ? "已识别网页余额" : wait ? (result.loading ? "站点正在同步模型状态…" : "等待状态表加载…") : "未识别到模型状态";
     by("preview").textContent=[
       table ? table.rows.slice(0,2).map(r=>r.name+" · "+r.rate+"%").join("\n") :
         multiple ? "请用「点选表格」指定其中一张。" :
         wait ? "正在自动重试，请保持弹窗打开。" :
         !balance ? "请确认页面显示模型名和成功率，或手动点选表格。" : "",
-      balance ? "网页余额 "+balance.cur+balance.amount : ""
+      balance ? "网页余额 "+balance.amount : ""
     ].filter(Boolean).join("\n");
     options();
     say(sites.length>1 && !chosen()?"同一地址有多个站点，请先选目标。":"");
-    if (wait && !by("manual").open) retryTimer=setTimeout(safe(()=>scan(attempt+1)),1000);
+    if (wait && (!by("manual").open || result.loading)) retryTimer=setTimeout(safe(()=>scan(attempt+1)),1000);
     else if (!table && !balance) by("manual").open=true;
   }
   by("retry").onclick=safe(()=>scan());
@@ -123,7 +122,7 @@ async function setup() {
     const raw=by("mapping").value.trim();
     const map=raw?raw.split(/[,，]/).map(x=>x.trim()?Number(x)-1:-1):null;
     if (map && (map.length<2 || map.length>5 || map[0]<0 || map[1]<0 || map[0]===map[1] || map.some(n=>!Number.isInteger(n)||n< -1||n>99))) throw Error("列号不正确");
-    return {...rules,map,unit:by("currency").value};
+    return {...rules,map};
   }
   by("rescan").onclick=safe(async()=>{rules=edits();await chrome.storage.local.set({[key]:rules});await scan();});
   by("reset").onclick=safe(async()=>{await run(()=>globalThis.mcdPage.stop());await chrome.storage.local.remove(key);rules={};await scan();});

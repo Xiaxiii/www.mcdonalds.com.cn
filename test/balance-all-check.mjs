@@ -75,16 +75,16 @@ try {
   await page.waitForTimeout(1500);
   assert.equal((await btn.boundingBox()).width, 32, '查完收回成 32px 圆钮');
   assert.equal((await btn.innerText()).trim(), '');
-  assert.match(await row('月栖').innerText(), /余额 \$40\.00/);
-  assert.match(await row('深海').innerText(), /余额 ¥12\.50/);
+  assert.match(await row('月栖').innerText(), /余额 40\.00/);
+  assert.match(await row('深海').innerText(), /余额 12\.50/);
   assert.match(await row('空站').innerText(), /查询失败：没有保存密钥，点站点名填写/);
-  assert.match(await row('梧桐').innerText(), /余额 \$7\.50 · 1 组查询失败/);
+  assert.match(await row('梧桐').innerText(), /余额 7\.50 · 1 组查询失败/);
   assert.doesNotMatch(await row('克劳德').innerText(), /余额 |查询/);
   ok('每个站点各自查：中转站、DeepSeek 查到余额，没有密钥的站点写明原因，Claude 不查');
 
   await row('梧桐').locator('[data-a=sitefold]').click();
   const lines = await row('梧桐').locator('.pa-kline').allInnerTexts();
-  assert.match(lines[0], /按次[\s\S]*余额 \$7\.50/);
+  assert.match(lines[0], /按次[\s\S]*余额 7\.50/);
   assert.match(lines[1], /按量[\s\S]*查询失败：密钥无效或无权查询余额/);
   ok('多密钥站点每个分组分别查，展开后各写各的余额或原因');
 
@@ -97,7 +97,7 @@ try {
   assert.equal(active, 'k1');
   ok('每个站点用自己的密钥，跨域被拦时经酒馆后台按编号转发；当前连接的密钥不变');
 
-  assert.match(await page.locator('.pa-live .pa-bal').innerText(), /\$40\.00/);
+  assert.match(await page.locator('.pa-live .pa-bal').innerText(), /40\.00/);
   ok('当前连接的余额卡片一起更新');
 
   // 再查一次：之前失败的站点修好后，原因消失
@@ -105,7 +105,7 @@ try {
   await page.unroute('https://b.example.com/v1/dashboard/billing/**');
   await billing('b.example.com', { 'Bearer sk-k2': 'abort', 'Bearer sk-k3': { hard: 5, used: 100 } });
   await btn.click();
-  await page.waitForFunction(() => /按量[\s\S]*余额 \$4\.00/.test(document.querySelector('.pa-plan-sites')?.textContent || ''));
+  await page.waitForFunction(() => /按量[\s\S]*余额 4\.00/.test(document.querySelector('.pa-plan-sites')?.textContent || ''));
   assert.doesNotMatch(await row('梧桐').innerText(), /组查询失败/);
   ok('再次查询：修好的分组显示余额，失败标记消失');
 

@@ -467,7 +467,7 @@ function balSiteOf(live = liveConnection()) {
 }
 function balDeductManual(live, prev, rec) {
   const mb = balSiteOf(live)?.manualBalance;
-  if (!mb || !prev || prev.t < mb.at || rec.acct || mb.cur !== rec.cur) return;
+  if (!mb || !prev || prev.t < mb.at || rec.acct) return;
   const spent = balSpent(prev, rec);
   if (!(spent > 0)) return;
   mb.amount = Math.round((mb.amount - spent) * 1e8) / 1e8;
@@ -505,7 +505,7 @@ function balSiteText(site, k = siteKey(site)) {
 }
 // 两次记录之间的用量
 function balSpent(a, b) {
-  if (a.cur !== b.cur || a.meter !== b.meter || !!a.acct !== !!b.acct) return null;
+  if (a.meter !== b.meter || !!a.acct !== !!b.acct) return null;
   if (a.used != null && b.used != null) return b.used >= a.used ? b.used - a.used : null;
   if (a.bal != null && b.bal != null) return Math.max(0, a.bal - b.bal);
   return null;
@@ -518,7 +518,7 @@ function balWindow(list, ms, now = Date.now()) {
     if (list[i].t < from) continue;
     // 窗口起点之前的最后一条也参与，算跨过起点的那一段
     const value = balSpent(list[i - 1], list[i]);
-    if (value == null || list[i].cur !== list.at(-1).cur) continue;
+    if (value == null) continue;
     sum += value;
     pairs++;
   }
@@ -551,11 +551,11 @@ function balClear(live = liveConnection()) {
   BAL.siteErr.delete(balIdent(live));
   balEmit();
 }
-function fmtMoney(v, cur = "$") {
+function fmtMoney(v) {
   if (v == null || !isFinite(v)) return "—";
   const a = Math.abs(v);
   const digits = a === 0 ? 2 : a < 0.01 ? 4 : a < 1 ? 3 : 2;
-  return `${v < 0 ? "−" : ""}${cur}${a.toFixed(digits)}`;
+  return `${v < 0 ? "−" : ""}${a.toFixed(digits)}`;
 }
 // 生成结束后自动查（设置里打开时）；10 秒内不重复
 function bindBalanceWatch(on, et2) {

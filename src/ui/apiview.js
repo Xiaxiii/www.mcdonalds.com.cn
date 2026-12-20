@@ -865,7 +865,6 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     if (!apiBal && b.manual) {
       if (b.err) pause = "查询失败，手填余额未更新";
       else if (!b.last || b.last.t < b.site.manualBalance.at) pause = "等待首次同步";
-      else if (b.last.cur !== b.manual.cur) pause = "币种不同，已暂停扣减";
       else if (b.last.used == null && b.last.bal == null) pause = "无用量数据，已暂停扣减";
       else if (b.round && b.round.v == null) pause = "用量无法比较，已重新同步起点";
     }
@@ -1193,7 +1192,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
             ${balShown() ? `<div class="pa-field pa-acct" data-show="custom"><span class="pa-keyhead">账户余额查询${s.acct ? '<button class="pa-link pa-acct-off" data-f="acctoff" type="button">停用</button>' : ""}</span>
               <div class="pa-acct-row"><input class="pa-input pa-num pa-acct-uid" data-f="uid" value="${esc(s.acct?.uid || "")}" placeholder="用户 ID" aria-label="用户 ID" inputmode="numeric" autocomplete="off"><input class="pa-input pa-acct-tok" data-f="token" type="password" style="${KEY_INPUT_STYLE}" placeholder="${s.acct ? "系统访问令牌已保存，留空不改" : "系统访问令牌"}" aria-label="系统访问令牌" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore autocapitalize="off" autocorrect="off" spellcheck="false"></div>
               <small class="pa-hint" data-f="accthint">${s.acct ? "已开启：查的是整个账户的余额，各个密钥共用。" : "NewAPI、OneAPI 类中转站：在站点网页「个人设置」生成系统访问令牌，用户 ID 在同一页。填好后查整个账户的余额，密钥不限额度时也能查到。"}</small></div>` : ""}
-            <label class="pa-field"${balShown() ? "" : " hidden"}><span>手填余额</span><input class="pa-input pa-num" data-f="bal" value="${esc(s.manualBalance ? fmtMoney(s.manualBalance.amount, s.manualBalance.cur) : "")}" placeholder="接口查不到余额时填，如 50、¥300" inputmode="decimal" autocomplete="off"><small class="pa-hint">首次查询建立起点，之后按同币种用量扣减。查不到用量时需手动更新。</small></label>
+            <label class="pa-field"${balShown() ? "" : " hidden"}><span>手填余额</span><input class="pa-input pa-num" data-f="bal" value="${esc(s.manualBalance ? fmtMoney(s.manualBalance.amount, s.manualBalance.cur) : "")}" placeholder="接口查不到余额时填，如 50、300" inputmode="decimal" autocomplete="off"><small class="pa-hint">首次查询建立起点，之后按站点用量差额扣减。查不到用量时需手动更新。</small></label>
             <label class="pa-field"><span>备注</span><textarea class="pa-input pa-note" data-f="note" rows="1" placeholder="例如：月卡至 11 月">${esc(s.note || "")}</textarea></label>
             <p class="pa-hint">${multiKeySupported() ? "密钥存入酒馆密钥库，本扩展只记录编号。" : "酒馆版本较旧，没有密钥库。密钥只保存在这个浏览器里，不写进酒馆设置文件；换设备、换浏览器需要重新填写。"}</p>
         </div>`);
@@ -2147,7 +2146,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       const site0 = balSiteOf();
       if (!site0) return;
       const mb = site0.manualBalance;
-      const v = await promptBox(mb ? "改余额" : "填余额", mb ? fmtMoney(mb.amount, mb.cur) : "", "按同币种用量扣减，查询失败时需手动更新。清空取消手填", { allowEmpty: true });
+      const v = await promptBox(mb ? "改余额" : "填余额", mb ? fmtMoney(mb.amount, mb.cur) : "", "按站点用量差额扣减，查询失败时需手动更新。清空取消手填", { allowEmpty: true });
       if (v == null) return;
       if (!balSetManual(site0, v)) return toast("余额格式不对，如 50、$50.5、¥300", "warning");
       // 记下此刻的用量作为起点，之后的用量从余额里扣

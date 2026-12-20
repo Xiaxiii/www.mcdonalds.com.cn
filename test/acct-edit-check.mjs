@@ -55,7 +55,7 @@ try {
   await w.locator('[data-f=token]').fill('Bearer tok-b');
   await w.locator('.pa-btn-primary').click();
   await w.waitFor({ state: 'detached' });
-  await page.waitForFunction(() => /余额 \$82\.38/.test([...document.querySelectorAll('.pa-plan-sites .pa-site')].find((x) => x.textContent.includes('梧桐'))?.textContent || ''));
+  await page.waitForFunction(() => /余额 82\.38/.test([...document.querySelectorAll('.pa-plan-sites .pa-site')].find((x) => x.textContent.includes('梧桐'))?.textContent || ''));
   const s2 = (await S()).sites[1];
   assert.equal(s2.acct.uid, '9');
   assert.ok(!JSON.stringify(await S()).includes('tok-b'), '令牌不写进酒馆设置文件');

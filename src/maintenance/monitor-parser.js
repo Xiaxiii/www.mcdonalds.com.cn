@@ -11,7 +11,7 @@ function monitorMoney(value, unit = "") {
   if (!m) return null;
   const cur = x => /^(?:\$|USD|美元)$/i.test(x) ? "$" : "¥";
   if (m[1] && m[3] && cur(m[1]) !== cur(m[3])) return null;
-  const symbol = m[1] || m[3] ? cur(m[1] || m[3]) : unit;
+  const symbol = m[1] || m[3] ? cur(m[1] || m[3]) : unit || "$";
   const amount = Number(m[2].replace(/[,，]/g,""));
   return ["¥","$"].includes(symbol) && Number.isFinite(amount) && Math.abs(amount) < 1e10 ? { amount, cur:symbol } : null;
 }

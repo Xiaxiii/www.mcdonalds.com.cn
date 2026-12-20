@@ -13,11 +13,11 @@ function sixParse(text, now = Date.now(), structuredRows = null) {
   const columns = /模型\s*平均耗时\s*成功率\s*(?:最后|最近)调用/.exec(raw);
   const start = columns ? columns.index + columns[0].length : 0;
   const rows = structuredRows || [];
-  const lines = /(.{1,240}?)\s+(\d+(?:\.\d+)?)\s*(ms|s|秒)\s+(\d+(?:\.\d+)?)\s*%\s+((?:\d{4}[-/])?\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)/g;
+  const lines = /([^%]{1,240}?)\s+(?:(\d+(?:\.\d+)?)\s*(ms|s|秒)|—)\s+(\d+(?:\.\d+)?)\s*%\s+((?:\d{4}[-/])?\d{1,2}[-/]\d{1,2}\s+\d{1,2}:\d{2}(?::\d{2})?)/g;
   if (!structuredRows) for (const match of raw.slice(start).matchAll(lines)) {
     const name = match[1].trim();
     if (!name || /[<>%]|https?:|sk-[a-zA-Z0-9]{10}/i.test(name) || Number(match[4]) > 100) continue;
-    rows.push({ name, seconds: Number(match[2]) / (match[3] === "ms" ? 1000 : 1), rate: Number(match[4]), last: match[5] });
+    rows.push({ name, seconds: match[2]==null ? null : Number(match[2]) / (match[3] === "ms" ? 1000 : 1), rate: Number(match[4]), last: match[5] });
     if (rows.length >= 500) break;
   }
   if (!rows.length) return null;
