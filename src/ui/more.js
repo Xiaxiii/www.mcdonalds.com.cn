@@ -4,8 +4,8 @@ function mountPlan(schemesPage, connPage) {
   schemesPage.innerHTML = '<div class="pa-scroll pa-plan"><div class="pa-plan-schemes"></div><div class="pa-plan-opts"></div></div>';
   connPage.innerHTML = '<div class="pa-scroll pa-plan"><div class="pa-plan-live"></div><div class="pa-plan-sites"></div></div>';
   const api = mountApi(connPage.querySelector(".pa-plan-live"), connPage.querySelector(".pa-plan-sites"), schemesPage.querySelector(".pa-plan-opts"));
-  // 方案改动后刷新站点列表（站点标题显示被哪些预设的方案使用）
-  const sc = mountSchemes(schemesPage.querySelector(".pa-plan-schemes"), { after: () => api.render() });
+  // 同步两个偏好选项和站点的方案提示，不重画整个连接页。
+  const sc = mountSchemes(schemesPage.querySelector(".pa-plan-schemes"), { after: api.renderOptions });
   return {
     schemes: { render: () => sc.render(), destroy: sc.destroy },
     conn: { render: () => api.renderConnection() },

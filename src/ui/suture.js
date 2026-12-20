@@ -734,7 +734,7 @@ function mountSuture(page, app) {
     dstList.classList.add("pa-placing");
     dstList.innerHTML = qBar("dst") + (qOf("dst") ? "" : topChip(st.wbMarker, d)) + renderList(d, { mode: "target", place: true, inside: false, collapsed: new Set(), marker: st.wbMarker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
     bar.hidden = false;
-    ngbar.hidden = true;
+    setActionBar(ngbar, false);
     dstList.scrollTop = top;
     renderBar();
   }
@@ -785,7 +785,7 @@ function mountSuture(page, app) {
     const dstQuick = st.newName || qOf("dst") ? "" : topChip(st.marker, d);
     dstList.innerHTML = qBar("dst") + dstQuick + renderList(d, { mode: "target", place: true, inside: !st.newName, collapsed: st.dstCollapsed, marker: st.newName ? null : st.marker, markLabel: "缝合位置", highlight: st.highlight || void 0, query: qOf("dst"), searchBody: st.dstBody });
     bar.hidden = !!st.newName;
-    ngbar.hidden = !st.newName;
+    setActionBar(ngbar, !!st.newName);
     // 2.18.0 底部胶囊内联命名 + 上方点选位置
     dstList.scrollTop = top;
     renderBar();

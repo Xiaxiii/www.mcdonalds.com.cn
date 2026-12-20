@@ -6,7 +6,7 @@ const VERSION = pkg.version;
 const CHANGELOG = fs.readFileSync(new URL("./CHANGELOG.txt", import.meta.url), "utf8");
 function bundle(kind) {
   let out = `// 麦当劳 ${VERSION}（${kind === "extension" ? "扩展版" : "脚本版"}）— 由 build.mjs 生成，请改 src/ 里的源码\n`;
-  out += `var BUILD_KIND = ${JSON.stringify(kind)};\nvar VERSION = ${JSON.stringify(VERSION)};\nvar CHANGELOG = ${JSON.stringify(CHANGELOG)};\n`;
+  out += `var BUILD_KIND = ${JSON.stringify(kind)};\nvar VERSION = ${JSON.stringify(VERSION)};\nvar CHANGELOG = ${JSON.stringify(kind === "script" ? CHANGELOG : "")};\n`;
   for (const f of order) {
     const p = new URL(`./src/${f}`, import.meta.url);
     let body = fs.readFileSync(p, "utf8");

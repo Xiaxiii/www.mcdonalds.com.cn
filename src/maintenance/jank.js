@@ -2,7 +2,7 @@
 // 供「体检 → 运行中的卡顿」判断卡顿是不是本扩展造成的。只记时间和名称，不记内容，只在内存里。
 // 优先用「长动画帧」（新版 Chrome、Edge、安卓，可归到具体扩展），其次用长任务；Safari 都不提供，改用计时器延迟估算。
 var JANK = { since: performance.now(), mode: "none", stalls: [], own: new Map(), ownSlow: [], work: [], scripts: new Map(), layout: { n: 0, ms: 0 }, started: false, subs: new Set() };
-var JANK_KEEP = 5000;
+var JANK_KEEP = 900;
 function jankNotify() {
   for (const fn of JANK.subs) {
     try { fn(); } catch {}
@@ -43,19 +43,27 @@ function jankStart() {
     if (late > 120 && !document.hidden) jankStall(expect, late);
     arm();
   };
-  const onVis = () => { clearTimeout(timer); arm(); };
+  const onVis = () => { clearTimeout(timer); if (!document.hidden) arm(); };
   document.addEventListener("visibilitychange", onVis);
-  arm();
+  onVis();
   JANK.mode = "timer";
   cleanups.push(() => { clearTimeout(timer); document.removeEventListener("visibilitychange", onVis); });
 }
 function jankStall(at, ms, owners = []) {
   const end = at + ms;
-  const own = JANK.ownSlow.filter((x) => x.at < end && x.at + x.ms > at).map((x) => x.label);
+  // 同步处理按完成时间入列，嵌套调用的开始时间不一定有序。
+  const slow = JANK.ownSlow, own = [];
+  let lo = 0, hi = slow.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (slow[mid].at + slow[mid].ms <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < slow.length; i++) if (slow[i].at < end) own.push(slow[i].label);
   const uniqOwn = [...new Set(own)];
   const byMdl = uniqOwn.length > 0 || owners.some((o) => String(o).includes("本扩展"));
   JANK.stalls.push({ at, ms, own: uniqOwn, owners, byMdl });
-  if (JANK.stalls.length > JANK_KEEP + 500) JANK.stalls.splice(0, JANK.stalls.length - JANK_KEEP);
+  if (JANK.stalls.length > JANK_KEEP + 100) JANK.stalls.splice(0, JANK.stalls.length - JANK_KEEP);
   jankNotify();
 }
 // 脚本地址 → 来源：第三方扩展按目录名，酒馆内置扩展、酒馆本身分开
@@ -105,10 +113,10 @@ function jankOwn(label, at, ms) {
   s.total += ms;
   if (ms > s.max) s.max = ms;
   JANK.work.push({ start: at, end: at + Math.max(0, ms), label, ms });
-  if (JANK.work.length > JANK_KEEP + 500) JANK.work.splice(0, JANK.work.length - JANK_KEEP);
+  if (JANK.work.length > JANK_KEEP + 100) JANK.work.splice(0, JANK.work.length - JANK_KEEP);
   if (ms >= 16) {
     JANK.ownSlow.push({ label, at, ms });
-    if (JANK.ownSlow.length > JANK_KEEP + 500) JANK.ownSlow.splice(0, JANK.ownSlow.length - JANK_KEEP);
+    if (JANK.ownSlow.length > JANK_KEEP + 100) JANK.ownSlow.splice(0, JANK.ownSlow.length - JANK_KEEP);
   }
 }
 // 包一层计时：只计同步部分（异步处理里真正占住页面的也是同步部分）

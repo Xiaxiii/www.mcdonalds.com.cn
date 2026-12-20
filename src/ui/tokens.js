@@ -83,7 +83,7 @@ function tkGet(text) {
     if (!tkS.queued.size) tkS.lastDone = Date.now();
     tkS.queued.add(t);
     tkS.queue.push(t);
-    queueMicrotask(tkPump);
+    if (tkS.queue.length === 1) queueMicrotask(tkPump);
   }
   return void 0;
 }

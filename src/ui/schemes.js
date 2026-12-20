@@ -392,7 +392,7 @@ function mountSchemes(page, { after } = {}) {
         <button class="pa-icon-btn" data-a="edit" aria-label="编辑方案" title="编辑">${ICON.pencil}</button></div>`;
   }
   function paintPicked(sync = false) {
-    delBar.hidden = !picking;
+    setActionBar(delBar, picking);
     if (picking) {
       delBar.querySelector(".pa-selcount").textContent = `已选 ${picked.size} 个`;
       delBar.querySelector("[data-s=pickall]").textContent = all().length && all().every((x) => picked.has(x.id)) ? "取消全选" : "全选";

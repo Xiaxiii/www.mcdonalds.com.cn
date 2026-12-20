@@ -297,26 +297,31 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
   cotSel.value = st.cot;
   const fillLines = () => { lineSel.innerHTML = cotLineOptions(d.prompt(st.cot)?.content); };
   let batch = null, aiCtrl = null, aiTick = 0, wrapRef = null;
+  const preview = {};
+  const checks = new Map([...body.querySelectorAll("[data-vid]")].map((x) => [x.dataset.vid, x]));
+  const reasons = new Map([...body.querySelectorAll("[data-aiwhy]")].map((x) => [x.dataset.aiwhy, x]));
+  const groupChecks = [...body.querySelectorAll("[data-vg]")];
   let paintFrame = 0;
   const paint = () => {
     cancelAnimationFrame(paintFrame);
     paintFrame = 0;
-    batch = planVarHookBatch(d, [...st.sel], { cotId: st.cot, line: st.line, analysis: a });
+    batch = planVarHookBatch(d, [...st.sel], { cotId: st.cot, line: st.line, analysis: a, preview });
     const own = batch.done.filter((x) => x.plan.mode === "own" && x.plan.cotId === st.cot);
     const at = Number.isInteger(batch.line) ? batch.line : hookLine(d, { cotId: st.cot }, st.line).line;
     lineSel.value = String(at);
     for (const c of cands) {
-      const cb = body.querySelector(`[data-vid="${CSS.escape(c.id)}"]`);
-      if (cb) cb.checked = st.sel.has(c.id);
-      const why = body.querySelector(`[data-aiwhy="${CSS.escape(c.id)}"]`);
+      const cb = checks.get(c.id);
+      if (cb && cb.checked !== st.sel.has(c.id)) cb.checked = st.sel.has(c.id);
+      const why = reasons.get(c.id);
       if (why) {
         const txt = st.aiReasons.get(c.id) || "";
-        why.textContent = txt ? `AI：${txt}` : "";
-        why.hidden = !txt;
+        const label = txt ? `AI：${txt}` : "";
+        if (why.textContent !== label) why.textContent = label;
+        if (why.hidden !== !txt) why.hidden = !txt;
       }
     }
     groups.forEach((g, gi) => {
-      const box = body.querySelector(`[data-vg="${gi}"]`);
+      const box = groupChecks[gi];
       const n = g.ids.filter((id) => st.sel.has(id)).length;
       box.checked = n === g.ids.length;
       box.indeterminate = n > 0 && n < g.ids.length;
@@ -330,7 +335,7 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
     const pos = Math.min(at, lines.length);
     const macros = own.map((x) => `{{get${x.plan.scope === "global" ? "global" : ""}var::${x.plan.varName}}}`);
     $("[data-k=preview]").innerHTML = [...lines.slice(0, pos).map(esc), ...macros.map((m) => `<mark>${esc(m)}</mark>`), ...lines.slice(pos).map(esc)].join("\n");
-    const others = batch.done.filter((x) => !own.includes(x));
+    const others = batch.done.filter((x) => x.plan.mode !== "own" || x.plan.cotId !== st.cot);
     const initId = a.hookIndex?.initId;
     const init = !own.length ? "" : own.some((x) => x.plan.createInit) ? "顶部新增「变量初始化」用于每轮清空；" : initId ? `「${nm(initId)}」补充清空；` : "";
     $("[data-k=how]").innerHTML = !batch.done.length ? "勾选要接入的条目，或点击上方「AI 推荐接入」。" : `${own.length ? `为 ${own.length} 条写入 <code translate="no">{{setvar::变量::问句}}</code>；${init}「${nm(st.cot)}」${at ? `第 ${at} 行后` : "开头"}插入 ${own.length} 行读取。` : ""}${others.map((x) => `「${nm(x.id)}」沿用已有变量「${esc(x.plan.varName)}」。`).join("")}支持页头撤销。`;
@@ -403,7 +408,7 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
     else if (t.dataset.vg) {
       const g = groups[Number(t.dataset.vg)];
       for (const id of g.ids) t.checked ? st.sel.add(id) : st.sel.delete(id);
-      for (const id of g.ids) { const b = body.querySelector(`[data-vid="${CSS.escape(id)}"]`); if (b) b.checked = t.checked; }
+      for (const id of g.ids) { const b = checks.get(id); if (b) b.checked = t.checked; }
     } else return;
     if (!paintFrame) paintFrame = requestAnimationFrame(paint);
   });

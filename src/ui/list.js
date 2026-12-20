@@ -50,11 +50,6 @@ function renderIndexedList(draft, o) {
   const mark = `<div class="pa-insert-mark">${esc(o.markLabel || "插入位置")}</div>`;
   // 搜索：先看看得见的（条目名、标签、分组名）；只在正文里出现的另算，默认不列出，
   // 打开「正文里还有 N 条」后列出来，并在名称下面显示正文里匹配的那一句，免得看不出为什么会搜到它
-  const shapes = new Map();
-  const shapeOf = (id) => {
-    if (!shapes.has(id)) shapes.set(id, detectShape(draft.prompt(id)?.content));
-    return shapes.get(id);
-  };
   const hits = new Map();
   let nameHits = 0, bodyHits = 0;
   if (q) {
@@ -62,18 +57,31 @@ function renderIndexedList(draft, o) {
       const id = o2.identifier;
       const p = draft.prompt(id);
       const gName = String(draft.group(draft.groupOf(id))?.name || "").toLowerCase();
-      if ((p?.name || id).toLowerCase().includes(q) || tagText(draft, id, shapeOf).toLowerCase().includes(q) || gName.includes(q)) {
+      if ((p?.name || id).toLowerCase().includes(q) || gName.includes(q)) {
         hits.set(id, { body: false });
         nameHits++;
-      } else {
-        const c = String(p?.content || "");
-        const i = c.toLowerCase().indexOf(q);
-        if (i >= 0) {
-          bodyHits++;
-          if (o.searchBody) hits.set(id, { body: true, snip: hitSnippet(c, i, q.length) });
-        }
+        continue;
+      }
+      // 变量名来自正文原文。正文和自定义标签都不含搜索词时，直接跳过宏解析。
+      const c = String(p?.content || "");
+      const i = c.toLowerCase().indexOf(q);
+      const label = draft.preset.extensions.presetAtelierEntryLabels?.[id];
+      if (i < 0 && !String(label || "").toLowerCase().includes(q)) continue;
+      const shape = p && !draft.isMarker(id) ? detectShape(c) : null;
+      if (tagText(draft, id, shape).toLowerCase().includes(q)) {
+        hits.set(id, { body: false, shape });
+        nameHits++;
+      } else if (i >= 0) {
+        bodyHits++;
+        if (o.searchBody) hits.set(id, { body: true, shape, snip: hitSnippet(c, i, q.length) });
       }
     }
+  }
+  let html = "";
+  if (q) {
+    const more = bodyHits ? `<button class="pa-link" data-act="qbody">${o.searchBody ? `收起正文里出现的 ${bodyHits} 条` : `正文里还有 ${bodyHits} 条 ›`}</button>` : "";
+    html += `<div class="pa-qsum">${nameHits ? `名称、标签、分组名匹配 <b>${nameHits}</b> 条` : "名称、标签、分组名里没有"}${more ? " · " + more : ""}</div>`;
+    if (!nameHits && !(o.searchBody && bodyHits)) return html + (bodyHits ? "" : '<p class="pa-empty">没有匹配的条目</p>');
   }
   const matches = (id) => !q || hits.has(id);
   const enabledMap = new Map(draft.order.map((x) => [x.identifier, x.enabled !== false]));
@@ -91,8 +99,8 @@ function renderIndexedList(draft, o) {
     let badge = "";
     if (o.badge) badge = o.badge(id);
     else if (!marker && !empty) {
-      const s = shapeOf(id);
-      if (s.shape === "wrap" || s.shape === "tagname") badge = `<span class="pa-chip" title="写入变量">${markText(tagText(draft, id, shapeOf), q)}</span>`;
+      const s = hits.get(id)?.shape || detectShape(p?.content);
+      if (s.shape === "wrap" || s.shape === "tagname") badge = `<span class="pa-chip" title="写入变量">${markText(tagText(draft, id, s), q)}</span>`;
       else if (s.shape === "init") badge = '<span class="pa-chip pa-chip-dim">变量初始化</span>';
       if (isCotEntry(draft, id, manual, region || (region = cotRegion(draft)))) badge += '<span class="pa-chip pa-chip-cot">CoT</span>';
     }
@@ -110,12 +118,6 @@ function renderIndexedList(draft, o) {
             ${showHandle ? `<span class="pa-handle" data-act="drag" role="button" tabindex="0" aria-label="拖动">${ICON.grip}</span>` : ""}
         </div>${at ? mark : ""}`;
   };
-  let html = "";
-  if (q) {
-    const more = bodyHits ? `<button class="pa-link" data-act="qbody">${o.searchBody ? `收起正文里出现的 ${bodyHits} 条` : `正文里还有 ${bodyHits} 条 ›`}</button>` : "";
-    html += `<div class="pa-qsum">${nameHits ? `名称、标签、分组名匹配 <b>${nameHits}</b> 条` : "名称、标签、分组名里没有"}${more ? " · " + more : ""}</div>`;
-    if (!nameHits && !(o.searchBody && bodyHits)) return html + (bodyHits ? "" : '<p class="pa-empty">没有匹配的条目</p>');
-  }
   if (place && !o.onlyGroup) html += m?.at === "top" ? mark : `<button class="pa-slot" data-act="top">↑ 最前面</button>`;
   for (const b of draft.blocks()) {
     if (o.onlyGroup && b.groupId !== o.onlyGroup) continue;
@@ -192,11 +194,8 @@ function readyTris(box) {
 }
 // 条目的标签（列表右侧显示的变量名）
 var ROLE_TEXT = { system: "系统", user: "用户", assistant: "AI" };
-function tagText(draft, id, shapeOf = null) {
-  const p = draft.prompt(id);
-  if (!p || draft.isMarker(id) || !String(p.content || "").trim()) return "";
-  const s = shapeOf ? shapeOf(id) : detectShape(p.content);
-  return s.shape === "wrap" || s.shape === "tagname" ? String(draft.preset.extensions.presetAtelierEntryLabels?.[id] || s.varName || "") : "";
+function tagText(draft, id, s) {
+  return s?.shape === "wrap" || s?.shape === "tagname" ? String(draft.preset.extensions.presetAtelierEntryLabels?.[id] || s.varName || "") : "";
 }
 // 把文字里搜到的部分标出来（先拆开再分别转义，不会把转义后的 &amp; 之类拆坏）
 function markText(text, q) {

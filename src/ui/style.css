@@ -9208,12 +9208,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 }
 #mcd-root#mcd-root .pa-st-sel {
   background: linear-gradient(110deg, var(--pa-thread) 25%, color-mix(in srgb, var(--pa-thread) 60%, #ffffff) 50%, var(--pa-thread) 75%);
-  background-size: 200% 100%;
-  animation: pa-stream-flow 2.2s linear infinite;
-}
-@keyframes pa-stream-flow {
-  from { background-position: 200% 0; }
-  to { background-position: 0 0; }
 }
 #mcd-root#mcd-root .pa-stream-meta {
   display: flex;
@@ -10847,6 +10841,16 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   }
 }
 
+/* 滚动卡片、工具栏与浮层使用实色底，触屏和减少动态效果模式只保留水彩渐变。 */
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+  #mcd-root { --pa-canvas: none; }
+}
+#mcd-root#mcd-root :is(.pa-scheme, .pa-plan-opts .pa-optgroup, .pa-bk-set, .pa-look-sec, .pa-dst-status, .pa-namebtn, .pa-edit-morph.open, .pa-inline-createpill) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background-color: var(--pa-tint) !important;
+  background-color: color-mix(in srgb, var(--pa-tint) 96%, transparent) !important;
+}
 /* 3. 跨端流畅度止血（iPhone/iPad/电脑/安卓/云酒馆TT）：彻底取消逐帧回读帧缓冲的 backdrop-filter 模糊并统一触摸高亮 */
 #mcd-root#mcd-root {
   -webkit-tap-highlight-color: transparent;
@@ -10892,6 +10896,14 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   min-height: 220px;
   overflow-y: auto !important;
   resize: none;
+}
+/* 原生按内容排版时由整个表单滚动。旧引擎保留 autoGrow 和溢出时的滚动兜底。 */
+@supports (field-sizing: content) {
+  #mcd-root#mcd-root .pa-sheet.pa-sheet-edit .pa-edit-text {
+    field-sizing: content;
+    height: auto;
+    overflow-y: hidden !important;
+  }
 }
 #mcd-root#mcd-root .pa-main,
 #mcd-root#mcd-root .pa-page {

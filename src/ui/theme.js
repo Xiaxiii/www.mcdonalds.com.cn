@@ -89,6 +89,7 @@ function watchTheme(root) {
     const key = hostKey();
     if (Array.isArray(records) && key === lastKey) return;
     lastKey = key;
+    delete root._paForcedText;
     frame = requestAnimationFrame(() => {
       frame = 0;
       // 2.12.27 关面板淡出的 160ms 里也不重算（面板已经在退场）
@@ -185,8 +186,11 @@ function effectiveTheme() {
 function applyTheme(root, overrideId) {
   if (!root) return;
   watchTheme(root);
-  root.classList.remove("pa-guard");
-  if (hostForcesText(root)) {
+  if (root._paForcedText == null) {
+    root.classList.remove("pa-guard");
+    root._paForcedText = hostForcesText(root);
+  }
+  if (root._paForcedText) {
     guardRules();
     root.classList.add("pa-guard");
   }
@@ -538,8 +542,8 @@ function bindFontSize(box) {
     if (!sl) return;
     sl.classList.add("is-dragging");
     const up = () => { sl.classList.remove("is-dragging"); window.removeEventListener("pointerup", up, true); window.removeEventListener("pointercancel", up, true); };
-    window.addEventListener("pointerup", up, true);
-    window.addEventListener("pointercancel", up, true);
+    panelListen(window, "pointerup", up, true);
+    panelListen(window, "pointercancel", up, true);
   }, true);
   box.addEventListener("input", (e) => {
     const r = e.target.closest('.pa-fs input[type="range"]');

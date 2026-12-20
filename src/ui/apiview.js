@@ -983,8 +983,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       if (target) renderSites(target);
     });
   }
-  function renderSites(changedModel = null) {
-    const s = settings();
+  function siteUsage(s) {
     const usage = new Map();
     for (const sc of s.schemes) {
       const id = schemeConn(sc)?.siteId;
@@ -992,7 +991,28 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       if (!usage.has(id)) usage.set(id, new Set());
       usage.get(id).add(sc.preset);
     }
-    const usedBy = id => [...(usage.get(id) || [])];
+    return id => [...(usage.get(id) || [])];
+  }
+  function siteTitle(x, used, st) {
+    return [x.model || "未选模型", used.length ? `用于 ${used.join("、")}` : "", st.err ? `余额查询失败：${st.err}` : ""].filter(Boolean).join(" · ");
+  }
+  function renderSchemeOptions() {
+    renderOpts();
+    // 保存方案时只同步已有站点名称的提示，保留连接页和站点卡片。
+    const names = sitesBox.querySelectorAll(".pa-site-name");
+    if (!names.length) return;
+    const usedBy = siteUsage(settings());
+    const byId = new Map(sites().map((x) => [String(x.id), x]));
+    for (const name of names) {
+      const x = byId.get(name.closest(".pa-sitecard")?.dataset.id);
+      if (!x) continue;
+      const title = siteTitle(x, usedBy(x.id), balShown() ? balSiteState(x) : {});
+      if (name.title !== title) name.title = title;
+    }
+  }
+  function renderSites(changedModel = null) {
+    const s = settings();
+    const usedBy = siteUsage(s);
     // 2.8.9 编辑站点时左侧出现把手，拖动或按 ↑ ↓ 调整站点顺序。2.12.19 把手槽常驻（平时宽 0），进整理态时滑出来
     const siteGrip = (x) => `<button type="button" class="pa-key-grip pa-site-grip" data-a="sitegrip" aria-label="「${esc(x.name)}」：拖动或按上下方向键调整顺序" title="拖动调整顺序">${ICON_GRIP}</button>`;
     const gripSlot = (x) => `<span class="grip-slot">${sitesEditing ? `${siteGrip(x)}<button type="button" class="pa-site-chk${sitesSel.has(x.id) ? " on" : ""}" data-a="sitetoggle" aria-label="选中站点" aria-pressed="${sitesSel.has(x.id)}">${sitesSel.has(x.id) ? "✓" : ""}</button>` : ""}</span>`;
@@ -1008,7 +1028,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       const bal = balShown() ? balSiteText(x) : "";
       const sub = !balShown() ? x.model ? splitModelName(x.model).name : "未选模型" : st.busy ? "正在查询…" : st.err ? bal ? `余额 ${bal} · 未更新` : `查询失败：${st.err}` : bal ? `余额 ${bal}` : "余额未知";
       return `<div class="pa-sgroup pa-sitecard pa-site${on ? " pa-srow-on" : ""}${sitesEditing && sitesSel.has(x.id) ? " is-selected" : ""}" data-id="${esc(x.id)}">
-            ${gripSlot(x)}<div class="pa-srow-main pa-site-name site-main" data-a="edit" role="button" tabindex="${sitesEditing ? -1 : 0}" aria-label="编辑「${esc(x.name)}」" title="${esc([x.model || "未选模型", used.length ? `用于 ${used.join("、")}` : "", st.err ? `余额查询失败：${st.err}` : ""].filter(Boolean).join(" · "))}"><b>${esc(x.name)}</b><small class="pa-site-model pa-num${st.err && !st.busy ? " pa-site-bad" : ""}">${esc(sub)}</small></div>
+            ${gripSlot(x)}<div class="pa-srow-main pa-site-name site-main" data-a="edit" role="button" tabindex="${sitesEditing ? -1 : 0}" aria-label="编辑「${esc(x.name)}」" title="${esc(siteTitle(x, used, st))}"><b>${esc(x.name)}</b><small class="pa-site-model pa-num${st.err && !st.busy ? " pa-site-bad" : ""}">${esc(sub)}</small></div>
             <span class="site-actions">${sitesEditing ? delBtn(x) : on ? onChip : useBtn}</span></div>`;
     };
     // 2.5.0 多密钥站点：点开每个分组一行，各有「切换」；折起时小字是当前分组和模型。
@@ -2306,5 +2326,14 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   });
   for (const box of new Set([liveBox, sitesBox, optsBox])) box.addEventListener("click", onClick);
   for (const box of new Set([sitesBox, optsBox])) box.addEventListener("keydown", onKey);
-  return { render, renderConnection: () => withRenderSettings(() => { renderLive(); renderSites(); }) };
+  return {
+    render,
+    renderOptions: () => withRenderSettings(renderSchemeOptions),
+    renderConnection: () => withRenderSettings(() => {
+      renderLive();
+      renderSites();
+      // 直接进入连接页时也初始化两项共用偏好，后续刷新连接不重建它们。
+      if (!optsBox.firstElementChild) renderOpts();
+    })
+  };
 }

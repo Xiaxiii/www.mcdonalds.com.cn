@@ -298,8 +298,8 @@ function mountRegexPage(page) {
     btn?.classList.toggle("on", st.delMode);
     btn?.setAttribute("aria-pressed", String(st.delMode));
     page.classList.toggle("pa-rx-delmode", st.delMode);
-    delBar.hidden = !st.delMode;
-    if (!st.delMode) return;
+    setActionBar(delBar, st.delMode);
+    if (!st.delMode) return syncTrashButton(btn, false);
     list.querySelectorAll(".pa-rx-row").forEach((el2) => {
       const r = displayedRule(el2);
       el2.classList.toggle("pa-sel", !!r && st.delSel.has(r));
@@ -314,6 +314,7 @@ function mountRegexPage(page) {
     delBar.querySelector("[data-rd=all]").textContent = allSel ? "全不选" : "全选";
     const del = delBar.querySelector("[data-rd=confirm]");
     del.disabled = !n;
+    syncTrashButton(btn, !!n);
     del.hidden = true;
     delBar.querySelector("[data-rd=cancel]").hidden = false;
   }

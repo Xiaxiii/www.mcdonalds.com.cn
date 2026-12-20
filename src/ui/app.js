@@ -45,10 +45,6 @@ function syncViewport() {
   const r = rootEl2;
   // 2.15.0 酒馆的视口已禁止缩放（maximum-scale=1 或 user-scalable=no）时，iOS 点输入框不会放大页面，
   // 输入框、下拉框不必为此强行放大到 16px，字号和正文一致
-  if (r) {
-    const vp = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
-    r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(\.0*)?\b|user-scalable\s*=\s*(no|0)\b/i.test(vp));
-  }
   if (!r) return;
   const vv = window.visualViewport;
   const rawH = vv?.height && vv.height > 120 ? vv.height : window.innerHeight || document.documentElement.clientHeight || 0;
@@ -63,18 +59,6 @@ function syncViewport() {
   const typing = !r.hidden && r._paLastVh > 0 && (holding || !!active && r.contains(active) && isEditableNode(active) && !!window.matchMedia?.("(pointer: coarse)").matches);
   const docH = document.documentElement.clientHeight || 0;
   const h = typing ? Math.max(vvH, docH > 120 ? Math.min(r._paLastVh, docH) : r._paLastVh) : vvH;
-  if (h > 0 && r._paLastVh !== h) {
-    r._paLastVh = h;
-    r.style.setProperty("--pa-vh", h + "px");
-  }
-  // 外层仍铺满页面，编辑窗只占键盘上方的可视区。失焦时保留到键盘落下，避免按下保存时按钮移走。
-  const covered = typing && h > vvH;
-  r.classList.toggle("pa-vv-covered", covered);
-  if (covered) {
-    const top = Math.max(0, Math.min(h - vvH, Math.round(vv?.offsetTop || 0)));
-    r.style.setProperty("--pa-vv-top", top + "px");
-    r.style.setProperty("--pa-vv-bottom", (h - vvH - top) + "px");
-  }
   let probe = document.getElementById("mcd-safe-probe");
   if (!probe) {
     probe = document.createElement("div");
@@ -90,17 +74,28 @@ function syncViewport() {
   const gap = sh && h ? Math.max(0, sh - h) : 0;
   const sat = t && gap >= t - 2 ? 0 : t;
   const sab = b && t > 0 && gap >= t + b - 2 ? 0 : b;
+  const vp = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
+  const vvOff = !typing && Math.abs(vv?.offsetTop || 0) > 1 ? Math.round(vv.offsetTop) : 0;
+  // 以旧 top 反推出定位基准。先读完两个坐标，再一次性更新可视区。
+  const offset = r.hidden ? 0 : r.getBoundingClientRect().top - probe.getBoundingClientRect().top - (parseFloat(r.style.top) || 0);
+  const targetTop = vvOff - (Math.abs(offset) > 1 ? Math.round(offset) : 0);
+  r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(\.0*)?\b|user-scalable\s*=\s*(no|0)\b/i.test(vp));
+  if (h > 0 && r._paLastVh !== h) {
+    r._paLastVh = h;
+    r.style.setProperty("--pa-vh", h + "px");
+  }
+  // 外层仍铺满页面，编辑窗只占键盘上方的可视区。失焦时保留到键盘落下，避免按下保存时按钮移走。
+  const covered = typing && h > vvH;
+  r.classList.toggle("pa-vv-covered", covered);
+  if (covered) {
+    const top = Math.max(0, Math.min(h - vvH, Math.round(vv?.offsetTop || 0)));
+    if (r._paTop !== top) { r._paTop = top; r.style.setProperty("--pa-vv-top", top + "px"); }
+    const bottom = h - vvH - top;
+    if (r._paBottom !== bottom) { r._paBottom = bottom; r.style.setProperty("--pa-vv-bottom", bottom + "px"); }
+  }
   if (r._paLastSat !== sat) { r._paLastSat = sat; r.style.setProperty("--pa-sat", sat + "px"); }
   if (r._paLastSab !== sab) { r._paLastSab = sab; r.style.setProperty("--pa-sab", sab + "px"); }
-  // 外层被别的样式改了定位基准（transform 等）时，面板顶部会偏移：补回来
-  if (!r.hidden) {
-    const vvOff = !typing && vv?.offsetTop && Math.abs(vv.offsetTop) > 1 ? Math.round(vv.offsetTop) : 0;
-    r.style.top = vvOff ? vvOff + "px" : "0px";
-    // 2.15.18 可视区顶端在 getBoundingClientRect 坐标里的位置，用贴在布局视口顶上的探针量，不直接当成 vvOff：
-    // 有的 iOS 版本这套坐标从可视区算起，以前在那里把 vvOff 再补一遍，键盘一开面板就往下掉 vvOff，换框、打字时跟着乱跳
-    const off = r.getBoundingClientRect().top - (probe.getBoundingClientRect().top + vvOff);
-    if (Math.abs(off) > 1) r.style.top = Math.round(vvOff - off) + "px";
-  }
+  if (!r.hidden && r.style.top !== targetTop + "px") r.style.top = targetTop + "px";
   updateKbState(r, w, vvH);
 }
 function isEditableNode(el) {
@@ -125,6 +120,14 @@ function updateKbState(r = rootEl2, w0, h0) {
   const coarse = !!window.matchMedia?.("(pointer: coarse)").matches;
   const open = w <= 999 && focused && (shrunk || coarse);
   r.classList.toggle("pa-kb-open", open);
+}
+function syncActing() {
+  rootEl2?.classList.toggle("pa-acting", !!rootEl2.querySelector(".pa-page:not([hidden]) :is(.pa-delbar, .pa-clean-act, .pa-sites-pill, .pa-ngbar):not([hidden])"));
+}
+function setActionBar(bar, visible) {
+  if (bar.hidden === !visible) return;
+  bar.hidden = !visible;
+  syncActing();
 }
 function buildRoot() {
   document.getElementById("mcd-root")?.remove();
@@ -335,13 +338,8 @@ function buildRoot() {
     }
   });
   cleanups.push(onDraftChange(updateSavebar));
-  // 2.12.16 当前页的多选删除栏、清理页的勾选操作栏、站点批量胶囊、新建分组胶囊出现时，手机上收起底部导航（见样式 .pa-acting）
-  if (typeof MutationObserver === "function") {
-    const syncActing = () => rootEl2?.classList.toggle("pa-acting", !!rootEl2.querySelector(".pa-page:not([hidden]) :is(.pa-delbar, .pa-clean-act, .pa-sites-pill, .pa-ngbar):not([hidden])"));
-    const actObs = new MutationObserver(syncActing);
-    actObs.observe(rootEl2.querySelector(".pa-main"), { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"] });
-    cleanups.push(() => actObs.disconnect());
-  }
+  for (const page of Object.values(pages)) if (page?.destroy) cleanups.push(() => page.destroy());
+  cleanups.push(() => document.getElementById("mcd-safe-probe")?.remove());
 }
 // 2.12.16 页头的保存状态、「撤销」只在改预设草稿的页面出现（条目、正则、思维链、变量、缝合到预设）；
 // 其他页面只在这个预设保存失败、暂停保存时出现，免得在世界书页点「撤销」撤掉了预设里的修改
@@ -517,6 +515,7 @@ function show(key, sub) {
     console.error(e);
     toast("出错：" + e.message, "error");
   }
+  syncActing();
   // 2.15.0 彻底消灭硬切：先同步备好新页面内容，再启动同栏目滑入 + 旧页面淡出，避免首帧被 DOM 重建吃掉动画
   if (nextPage && rootEl2.dataset.paShown === "1" && prevKey && prevKey !== k) {
     const mainDy = mainTopBefore != null && mainEl ? Math.round(mainTopBefore - mainEl.getBoundingClientRect().top) : 0;
@@ -882,7 +881,7 @@ function addSettingsEntry() {
   if (document.getElementById("mcd-settings")) return;
   const host2 = document.getElementById("extensions_settings2") || document.getElementById("extensions_settings");
   if (!host2) return;
-  const log = changelogSections();
+
   const kind = BUILD_KIND === "extension" ? "" : " · 脚本版";
   const box = el(`<div id="mcd-settings" class="pa-set">
     <div class="inline-drawer">
@@ -926,12 +925,33 @@ function addSettingsEntry() {
         </div>
         <div class="pa-set-folds">
           <div class="pa-set-maint"></div>
-          ${log.length ? `<details class="pa-set-log pa-set-fold"><summary><span class="pa-set-fold-t">更新说明</span><small class="pa-set-sum">${esc(log[0].head)}</small>${PA_SET_ICO.chev}</summary><div class="pa-set-logs">${log.slice(0, 2).map((x) => `<div class="pa-set-logv"><b>${esc(x.head)}</b><div>${esc(x.body).replace(/\n/g, "<br>")}</div></div>`).join("")}</div></details>` : ""}
+          <details class="pa-set-log pa-set-fold"><summary><span class="pa-set-fold-t">更新说明</span><small class="pa-set-sum">${esc(VERSION)}</small>${PA_SET_ICO.chev}</summary><div class="pa-set-logs"></div></details>
         </div>
         <div class="pa-set-foot">除上方按钮与入口外，也可在聊天框发送 <code>/mcd</code> 打开<span class="pa-set-sep" aria-hidden="true">·</span><a href="https://github.com/Xiaxiii/www.mcdonalds.com.cn" target="_blank" rel="noopener">GitHub</a></div>
       </div>
     </div>
   </div>`);
+  const details = box.querySelector(".pa-set-log");
+  const logs = details.querySelector(".pa-set-logs");
+  let loading = false;
+  details.addEventListener("toggle", async () => {
+    if (!details.open || loading || logs.dataset.ready) return;
+    loading = true;
+    logs.textContent = "正在读取更新说明…";
+    try {
+      if (!CHANGELOG && BUILD_KIND === "extension") {
+        const res = await fetch(new URL("./CHANGELOG.txt", import.meta.url));
+        if (!res.ok) throw new Error(String(res.status));
+        CHANGELOG = await res.text();
+      }
+      const log = changelogSections();
+      if (!log.length) throw new Error("没有找到更新说明");
+      logs.innerHTML = log.slice(0, 2).map((x) => `<div class="pa-set-logv"><b>${esc(x.head)}</b><div>${esc(x.body).replace(/\n/g, "<br>")}</div></div>`).join("");
+      logs.dataset.ready = "1";
+    } catch {
+      logs.textContent = "更新说明读取失败，收起后重新展开可重试。";
+    } finally { loading = false; }
+  });
   // 维护模块的卡片自己处理点击（data-c），和这里的 data-a 分开
   const card = mountCompatCard(box.querySelector(".pa-set-maint"), { openHealth: () => open("health") });
   box.querySelector(".inline-drawer-toggle")?.addEventListener("click", () => setTimeout(() => { syncSettingsCardTheme(box); card.refresh(); }, 0));
@@ -1355,7 +1375,7 @@ async function start() {
   jankStart();
   await initHost();
   migrateApiRule();
-  watchMirrorWrites();
+  if (Object.keys(settings().mirrorFixed || {}).length) watchMirrorWrites();
   const checkpointAll = () => { tkFlushDisk(); for (const d of dirtyDrafts()) checkpoint(d); };
   window.addEventListener("pagehide", checkpointAll);
   const hiddenCheckpoint = () => { if (document.hidden) { checkpointAll(); flushPresetNotice(); } };

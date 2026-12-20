@@ -608,15 +608,19 @@ function applyMerge(plan, d = plan.base) {
     }).concat(after.get(null) || []);
   }
   // 分组：改了名字的组跟新版；新版独有的组有成员时才建
-  for (const [aId, k] of plan.groups.keptA) if (k.renamed && d.group(aId)) d.group(aId).name = k.b.name;
+  const byGroup = new Map();
+  for (const g of d.groups.groups) if (!byGroup.has(g.id)) byGroup.set(g.id, g);
+  for (const [aId, k] of plan.groups.keptA) if (k.renamed && byGroup.has(aId)) byGroup.get(aId).name = k.b.name;
   const addedGroup = new Map([...plan.groups.addedB.values()].map((g) => [g.id, g.b]));
   for (const k of final) {
     const gid = groupMap[k] || null;
-    if (gid && !d.group(gid) && addedGroup.has(gid)) {
+    if (gid && !byGroup.has(gid) && addedGroup.has(gid)) {
       const { anchor: _a, ...g } = clone(addedGroup.get(gid));
-      d.groups.groups.push({ ...g, id: gid });
+      const group = { ...g, id: gid };
+      d.groups.groups.push(group);
+      byGroup.set(gid, group);
     }
-    d._setGroup(k, gid && d.group(gid) ? gid : null);
+    d._setGroup(k, gid && byGroup.has(gid) ? gid : null);
   }
   // 正则
   if (JSON.stringify(newRules) !== JSON.stringify(rules)) {

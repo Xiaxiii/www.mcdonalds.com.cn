@@ -9,7 +9,7 @@ function monitorSheet(initial=balSiteOf()) {
   const body=el(`<div class="pa-six-panel">
     <select class="pa-input" aria-label="查看站点">${sites.map((s,i)=>`<option value="${i}">${esc(s.name || "未命名")}</option>`).join("")}<option value="all">跨站对比</option></select>
     <div class="pa-six-top"><span class="pa-hint" data-summary></span><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-six-refresh>刷新状态</button><a class="pa-link" target="_blank" rel="noopener noreferrer">打开监控页 ↗</a></div></div>
-    <div class="pa-hint" data-feedback role="status" hidden></div>
+    <div class="pa-hint" data-feedback aria-live="polite" hidden></div>
     <div data-arrived hidden></div>
     <div data-single>
       <details><summary>粘贴状态表</summary><p class="pa-hint">复制表头和数据。至少包含模型名和成功率（%），可带耗时、最后调用和价格。</p>
@@ -21,13 +21,13 @@ function monitorSheet(initial=balSiteOf()) {
         <label>钱包页<input class="pa-input" type="url" data-url="wallet" placeholder="例如 https://example.com/wallet"></label>
         <button type="button" class="pa-btn pa-btn-primary" data-save>保存来源</button>
         <button type="button" class="pa-link" data-clear>清除本站网页记录</button>
-      </details><span role="status" class="pa-hint"></span>
+      </details><span data-note role="status" class="pa-hint"></span>
     </div>
     <div data-models role="group" aria-label="模型分类" style="display:flex;max-height:120px;overflow:auto;flex-wrap:wrap;align-items:center;gap:6px"></div>
     <input class="pa-input" type="search" aria-label="搜索渠道" placeholder="搜索模型、渠道或站点">
     <div data-rows></div></div>`);
   const q=sel=>body.querySelector(sel);
-  const select=q("select"), search=q("input[type=search]"), note=q("[role=status]");
+  const select=q("select"), search=q("input[type=search]"), note=q("[data-note]");
   select.value=initial && sites.includes(initial)?String(sites.indexOf(initial)):"all";
   const chosen=()=>sites[Number(select.value)];
   const filters=q("[data-models]");

@@ -63,7 +63,10 @@ function entryForm(p, { marker = false, promptOnly = false, hint = "", searchQue
       snipEl.hidden = false;
       snipEl.innerHTML = `<span class="pa-eh-ln">第 ${r.line} 行</span><span class="pa-eh-txt">${esc(r.before)}<mark>${esc(r.match)}</mark>${esc(r.after)}</span>`;
     };
+    let hitTimer;
     const jumpTo = (nextIdx) => {
+      clearTimeout(hitTimer);
+      renderHits(true);
       const n = hitData?.ranges?.length || 0;
       if (!n || !ta) return;
       curIdx = ((nextIdx % n) + n) % n;
@@ -83,8 +86,12 @@ function entryForm(p, { marker = false, promptOnly = false, hint = "", searchQue
       }
     };
     renderHits(false);
-    ta?.addEventListener("input", () => renderHits(true));
-    nameIn?.addEventListener("input", () => renderHits(true));
+    const scheduleHits = () => {
+      clearTimeout(hitTimer);
+      hitTimer = setTimeout(() => { if (body.isConnected) renderHits(true); }, 200);
+    };
+    ta?.addEventListener("input", scheduleHits);
+    nameIn?.addEventListener("input", scheduleHits);
     body.querySelector('[data-eh="prev"]')?.addEventListener("click", () => jumpTo(curIdx - 1));
     body.querySelector('[data-eh="next"]')?.addEventListener("click", () => jumpTo(curIdx + 1));
     body.querySelector('[data-eh="jump"]')?.addEventListener("click", () => jumpTo(curIdx));
@@ -602,6 +609,7 @@ function mountOrganize(page) {
       });
       if (!settings().mirrorFixed || typeof settings().mirrorFixed !== "object") settings().mirrorFixed = {};
       settings().mirrorFixed[d.name] = Date.now();
+      watchMirrorWrites();
       saveSettings();
       toast(`已去掉 ${n} 个重复的分组`, "success");
       return;

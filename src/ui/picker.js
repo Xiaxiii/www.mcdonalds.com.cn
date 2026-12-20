@@ -76,6 +76,7 @@ async function pickName({ title, items, current = null, search, extra = null, ma
       if (headTitle) headTitle.textContent = on ? (manage.title || "删除预设") : title;
       trashBtn?.setAttribute("aria-pressed", String(on));
       trashBtn?.classList.toggle("on", on);
+      syncTrashButton(trashBtn, false);
       paint();
       replayShown(box, "pa-mode-in", 320);
     };

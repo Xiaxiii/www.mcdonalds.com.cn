@@ -255,13 +255,22 @@ function emitChange(name) {
 // 只在同一轮核对与写入间复用不可变正文的摘要，不保留大段 JSON。
 function presetSig(p, texts = new Map()) {
   try {
-    const json = JSON.stringify({ prompts: p?.prompts, prompt_order: p?.prompt_order, extensions: p?.extensions }, (key, value) => {
+    // 原地写回时宿主保留 extensions 旧键的插入顺序，恢复其他版本后也要能核对。
+    const ext = p?.extensions;
+    const extensions = ext && typeof ext === "object" && !Array.isArray(ext)
+      ? Object.fromEntries(Object.keys(ext).sort().map((k) => [k, ext[k]])) : ext;
+    const json = JSON.stringify({ prompts: p?.prompts, prompt_order: p?.prompt_order, extensions }, (key, value) => {
       if (key !== "content" || typeof value !== "string") return value;
       if (!texts.has(value)) texts.set(value, value.length + ":" + hashStr(value));
       return texts.get(value);
     });
     return json.length + ":" + hashStr(json);
   } catch { return null; }
+}
+function recoveryBaseSig(sig) {
+  if (typeof sig !== "string") return null;
+  if (!sig.startsWith("{")) return sig;
+  try { return presetSig(JSON.parse(sig)); } catch { return null; }
 }
 function livePresetSig(name, texts) {
   return presetSig(presetView(name), texts);
@@ -282,10 +291,10 @@ function getDraft(name, { fresh = false } = {}) {
       try {
         const cached = readRecovery(name);
         if (cached) {
-          if (presetSig(cached.preset) === d.savedSig) {
+          if (d.savedSig && presetSig(cached.preset) === d.savedSig) {
             // 草稿和服务器上的一样：上次其实已经存好了
             removeRecovery(name);
-          } else if (cached.baseSig && (cached.baseSig.startsWith("{") ? presetSig(JSON.parse(cached.baseSig)) : cached.baseSig) === d.savedSig) {
+          } else if (d.savedSig && recoveryBaseSig(cached.baseSig) === d.savedSig) {
             // 服务器上的预设没被别处改过：可以放心接着保存
             const base = d.savedSig;
             d = new Draft(name, cached.preset);

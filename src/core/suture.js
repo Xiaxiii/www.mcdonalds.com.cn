@@ -838,7 +838,7 @@ function varHookCandidates(draft, analysis) {
 /** 一次规划多条：按预设顺序，变量名互不重复，读取都放在同一行之后、按预设顺序排成一段。
  *  问句按思维链原来的样子写（不因为前面几条先接入就换写法），和逐条接入时一样。
  *  返回 { cotId, line, done: [{id, plan}], skipped: [{id, text}] } */
-function planVarHookBatch(draft, ids, { cotId = null, line = null, analysis = null } = {}) {
+function planVarHookBatch(draft, ids, { cotId = null, line = null, analysis = null, preview = null } = {}) {
   return draft.withReadIndex(() => {
     const a = analysis || analyze(draft);
     const pos = a.positions;
@@ -846,9 +846,15 @@ function planVarHookBatch(draft, ids, { cotId = null, line = null, analysis = nu
     const taken = /* @__PURE__ */ new Set();
     const done = [], skipped = [];
     let cot = cotId, base = Number.isInteger(line) ? line : null;
+    // 后面的变量名取决于前面已占用的名字。仅复用同一弹窗里顺序没变的前缀。
+    let reuse = preview && preview.analysis === a && preview.cotId === cotId && preview.line === line;
+    const rows = [];
     for (const id of list) {
       const p = draft.prompt(id);
-      const plan = planHook(draft, { after: id }, draft.groupOf(id), { content: p.content, name: p.name, selfId: id }, { viaVar: true, cotId: cot, line: base, taken, analysis: a });
+      const prev = reuse && preview.rows[rows.length];
+      reuse = prev?.id === id;
+      const plan = reuse ? prev.plan : planHook(draft, { after: id }, draft.groupOf(id), { content: p.content, name: p.name, selfId: id }, { viaVar: true, cotId: cot, line: base, taken, analysis: a });
+      if (preview) rows.push({ id, plan });
       if (plan.status !== "hook") {
         skipped.push({ id, text: plan.text });
         continue;
@@ -858,6 +864,7 @@ function planVarHookBatch(draft, ids, { cotId = null, line = null, analysis = nu
       if (plan.varName) taken.add(plan.varName);
       done.push({ id, plan });
     }
+    if (preview) Object.assign(preview, { analysis: a, cotId, line, rows });
     return { cotId: cot, line: base, done, skipped };
   });
 }

@@ -397,8 +397,8 @@ function mountBooks(page) {
     btn?.classList.toggle("on", st.delMode);
     btn?.setAttribute("aria-pressed", String(st.delMode));
     page.classList.toggle("pa-bk-delmode", st.delMode);
-    bkDelBar.hidden = !st.delMode;
-    if (!st.delMode) return;
+    setActionBar(bkDelBar, st.delMode);
+    if (!st.delMode) return syncTrashButton(btn, false);
     list.querySelectorAll(".pa-bk-row").forEach((r) => r.classList.toggle("pa-sel", st.delSel.has(r.dataset.book)));
     const n = st.delSel.size;
     bkDelBar.querySelector(".pa-selcount").textContent = `已选 ${n} 本`;
@@ -410,6 +410,7 @@ function mountBooks(page) {
     bkDelBar.querySelector("[data-bd=all]").textContent = allSel ? "全不选" : "全选";
     const del = bkDelBar.querySelector("[data-bd=confirm]");
     del.disabled = !n;
+    syncTrashButton(btn, !!n);
     del.hidden = true;
     bkDelBar.querySelector("[data-bd=cancel]").hidden = false;
   }
@@ -675,6 +676,7 @@ function mountBooks(page) {
     st.entryDelSel.clear();
     detail.hidden = true;
     detail.replaceChildren();
+    syncActing();
     page.classList.remove("pa-bk-open");
     list.querySelectorAll(".pa-bk-row.pa-editing").forEach((x) => x.classList.remove("pa-editing"));
   }
@@ -806,7 +808,7 @@ function mountBooks(page) {
     if (!bar) return;
     const have = new Set((st.entries || []).map((e) => String(e.uid)));
     for (const u of [...st.entryDelSel]) if (!have.has(u)) st.entryDelSel.delete(u);
-    bar.hidden = !st.entryDelMode;
+    setActionBar(bar, st.entryDelMode);
     detail.classList.toggle("pa-bk-edelmode", st.entryDelMode);
     if (!st.entryDelMode) return;
     detail.querySelectorAll(".pa-wbe-row").forEach((r) => r.classList.toggle("pa-sel", st.entryDelSel.has(r.dataset.uid)));
@@ -840,27 +842,6 @@ function mountBooks(page) {
     closeBook();
     render();
     toast(`已删除世界书「${n}」，可在「清理 → 最近删除」恢复`, "success");
-  }
-  // 列表页原地多选长按删除选中的世界书：自动收入「最近删除」，无二次弹窗
-  async function deleteSelectedBooks() {
-    const names = [...st.delSel];
-    if (!names.length) return;
-    const done = [], fail = [];
-    for (const name of names) {
-      try {
-        const snap = await mods.wi.loadWorldInfo(name).catch(() => null);
-        if (snap && typeof snap === "object") trashAdd("world", name, snap, `${Object.keys(snap.entries || {}).length} 条`);
-        await deleteWorldbook(name);
-        st.counts.delete(name);
-        done.push(name);
-      } catch (err) {
-        fail.push(`${name}：${err.message}`);
-      }
-    }
-    if (done.includes(st.open)) closeBook();
-    setBookDelMode(false);
-    if (done.length) toast(done.length === 1 ? `已删除世界书「${done[0]}」，可在「清理 → 最近删除」恢复` : `已删除 ${done.length} 本世界书，可在「清理 → 最近删除」恢复`, "success");
-    if (fail.length) toast("没删掉：" + fail.join("；"), "error");
   }
   // 删掉了返回 true；没删成返回 false
   async function deleteSingleEntry(uid) {
