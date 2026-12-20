@@ -175,7 +175,7 @@ function checkTavernAccess(res) {
 // 2.8.8 浏览器拦下（跨域）时，中转站经酒馆后台查询：借用酒馆拉取模型列表的接口（/status），
 // 网址末尾加「#」，酒馆拼上的「/models」落在 # 之后不发出，请求的就是余额接口本身；secret_id 指定用当前连接的密钥。
 // 酒馆收到站点的非 2xx 时只回 { error: true }，看不到状态码，按「站点返回错误」处理。返回 null 表示这条路走不通
-async function balViaST(url, live, headers = null) {
+async function balViaST(url, live, headers = null, signal = undefined) {
   // 2.11.12 查的不是当前连接（live.site）又没有密钥库编号时，酒馆会用当前连接的密钥，不能发给别的站点；附加请求头自带令牌时除外
   if (live.site && !live.secretId && !/^Authorization:/im.test(headers || "")) return null;
   let r;
@@ -185,7 +185,7 @@ async function balViaST(url, live, headers = null) {
       method: "POST",
       headers: { "Content-Type": "application/json", ...ctx().getRequestHeaders?.() || {} },
       body: JSON.stringify({ chat_completion_source: "custom", custom_url: `${url}#`, custom_include_headers: s.custom_include_headers, ...live.secretId ? { secret_id: live.secretId } : {} }),
-      cache: "no-store", redirect: "manual"
+      cache: "no-store", redirect: "manual", signal
     });
   } catch {
     return null;

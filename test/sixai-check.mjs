@@ -66,6 +66,28 @@ try {
   await phone.screenshot({path:'test/shots/six-status.png'});
   await phone.fill('.pa-six-panel input[type=search]','1.55x');
   assert.equal(await phone.locator('.pa-six-row').count(),1);
+  await phone.fill('.pa-six-panel input[type=search]','');
+  await phone.click('[data-family="4C"]');
+  let calls=0;
+  await phone.route('**/api/backends/chat-completions/status',async r=>{
+    const req=r.request().postDataJSON();
+    assert.equal(req.custom_url,'https://api.sixai.cc/api/model-status?group=default#');
+    assert.equal(req.custom_include_headers,'Authorization: ""');
+    assert.ok(!req.secret_id);
+    const now=Math.floor(Date.now()/1000)+1;
+    const row={model_name:other,group:'default',stats_scope:'rolling_60m',avg_latency_ms:12300,success_rate:93.52};
+    const data={group:'default',generated_at:now,stale:++calls>1,models:[{model_name:other,last_request_at:now-50}],
+      card_models:[row,{...row,group:'other'},{...row,success_rate:null},{...row,model_name:'gemini-4-argon'}]};
+    await r.fulfill({json:{success:true,data}});
+  });
+  await phone.click('[data-six-refresh]');
+  await phone.locator('[data-feedback]',{hasText:'已获取'}).waitFor();
+  assert.equal(await phone.locator('.pa-six-row').count(),1);
+  assert.match(await phone.locator('.pa-six-row').innerText(),/93.5% · 12.3s/);
+  await phone.click('[data-six-refresh]');
+  await phone.locator('[data-feedback]',{hasText:'已保留'}).waitFor();
+  assert.equal(calls,2);
+  assert.match(await phone.locator('.pa-six-row').innerText(),/93.5%/);
   assert.deepEqual(errors,[]);
   console.log('✓ 表格导入、分渠道匹配、跨设备同步、手机搜索与模型列表显示');
 } finally {await browser.close();}
