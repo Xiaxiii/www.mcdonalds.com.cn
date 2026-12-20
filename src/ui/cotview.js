@@ -5,7 +5,7 @@ var LEVEL = {
   none: ["pa-lv-none", "未提及"]
 };
 async function repairAllVariables(d, manual = {}) {
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   const work = new Draft(d.name, d.toPreset());
   const normalized = applyWrapperNormalization(work);
   const issues = analyze(work, manual).issues.filter((i) => i.kind === "dead" || i.kind === "cotfrag");
@@ -31,7 +31,7 @@ async function repairAllVariables(d, manual = {}) {
     <p class="pa-hint">仅补缺失的读取、整理可确认的多余包裹。计数、思维链片段、脚本/条件和执行顺序需人工核对。修改后可在页头撤销。</p></div>`);
   const ok = await sheet({ title: "修复变量问题", place: "center", cls: "pa-sheet-repair", body, noFocus: true, actions: can ? [{ label: "取消", value: false }, { label: "修改", kind: "primary", value: true }] : [{ label: "知道了", kind: "primary", value: false }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开修复方案", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开修复方案", "warning");
   mutate(d, "修复变量问题", (x) => {
     applyWrapperNormalization(x);
     for (const [last, list] of byAnchor) {
@@ -107,7 +107,7 @@ function cotLineOptions(content) {
 async function varHookDialog(d, id, { cotId = null } = {}) {
   const p = d.prompt(id);
   if (!p) return;
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   const gid = d.groupOf(id);
   const item = { content: p.content, name: p.name, selfId: id };
   const cotIds = analyze(d).cotIds.filter((x) => x !== id);
@@ -178,7 +178,7 @@ async function varHookDialog(d, id, { cotId = null } = {}) {
   };
   const ok = await sheet({ title: `将「${p.name}」用变量接入思维链`, place: "center", body, wide: true, noFocus: true, guardDirty: true, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: check }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开", "warning");
   let r = null;
   mutate(d, `用变量接入思维链：${p.name}`, (x) => {
     const q = x.prompt(id);
@@ -250,7 +250,7 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
     await sheet({ place: "center", title: "批量用变量接入", body: `<p class="pa-p">暂无可接入条目（其余条目已通过变量读取，或为思维链与分隔条目）。</p>`, actions: [{ label: "确定", value: true }] });
     return;
   }
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   // 默认思维链：卡片上点的那条；从列表上方进来时，取文字提及最多的那条
   const mentionCot = (() => {
     const n = new Map();
@@ -410,7 +410,7 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
   const ok = await sheet({ title: "批量用变量接入", body, wide: true, noFocus: true, guardDirty: true, onMount: (w) => { wrapRef = w; paint(); w.addEventListener("pa-closed", () => aiCtrl?.abort(), { once: true }); }, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: () => { if (paintFrame) paint(); return !!batch?.done.length; } }] });
   cancelAnimationFrame(paintFrame);
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开", "warning");
   let r = null;
   mutate(d, `批量用变量接入思维链（${batch.done.length} 条）`, (x) => { r = applyVarHookBatch(x, batch); });
   toast(`已用变量接入 ${r?.count ?? 0} 条到「${d.prompt(batch.cotId)?.name}」${r?.initCreated ? "，并新增「变量初始化」" : ""}`, "success");
@@ -655,7 +655,7 @@ function mountCot(page, app) {
 
 // 思维链片段：选一条思维链和放在哪一行，预览后加入 {{getvar::片段}}
 async function cotReadDialog(d, key, manual = {}) {
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   let plan = cotReadPlan(d, key, null, null, manual);
   const name = (id) => esc(d.prompt(id)?.name || id);
   const body = el(`<div class="pa-form">
@@ -676,7 +676,7 @@ async function cotReadDialog(d, key, manual = {}) {
   lineSel.addEventListener("change", () => { plan = cotReadPlan(d, key, cotSel.value, Number(lineSel.value), manual); show(); });
   const ok = await sheet({ title: `加入思维链读取：${key.replace(/^全局:/, "")}`, place: "center", body, wide: true, actions: [{ label: "取消", value: false }, { label: "加入", kind: "primary", value: true }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开", "warning");
   mutate(d, `加入思维链读取：${plan.name}`, (x) => { x.prompt(plan.cotId).content = plan.content; });
   toast(`已在「${d.prompt(plan.cotId)?.name}」加入读取`, "success");
 }
@@ -699,14 +699,14 @@ async function repairVariableDialog(d, key, manual = {}) {
     await sheet({ place: "center", title: "需人工核对", body: `<p class="pa-p">${esc(e.message)}</p>`, actions: [{ label: "确定", value: true }] });
     return;
   }
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   const p = d.prompt(plan.last);
   const body = el(`<div><p class="pa-p">新增条目「变量读取 · ${esc(plan.name)}」，放在「${esc(p.name)}」之后（最后一个写入该变量的开启条目），角色为系统，正文：</p>
     <pre class="pa-pre">${esc(plan.macro)}</pre>
     <p class="pa-hint">思维链不改动。内容会进入上下文，模型是否采用需在实际发送的提示词中核对。</p></div>`);
   const ok = await sheet({ title: "补充变量读取", place: "center", body, wide: true, actions: [{ label: "取消", value: false }, { label: "添加", kind: "primary", value: true }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开修复方案", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开修复方案", "warning");
   variableRepairPlan(d, key, manual);
   mutate(d, "补充变量读取", (x) => x.insertPrompts([{
     prompt: { identifier: uid(), name: "变量读取 · " + plan.name, content: plan.macro, role: "system", system_prompt: false, marker: false, injection_position: 0, injection_depth: 4, injection_order: 100 },

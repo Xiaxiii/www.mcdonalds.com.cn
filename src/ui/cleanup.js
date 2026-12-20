@@ -293,15 +293,16 @@ function mountCleanup(sec) {
   window.addEventListener("pa-trash-changed", onTrashEvent);
   if (typeof cleanups !== "undefined") cleanups.push(() => window.removeEventListener("pa-trash-changed", onTrashEvent));
 
+  let metricsVersion = 0;
   function readQuickMetrics() {
-    try {
-      const es = ctx().extensionSettings || {};
-      const keys = Object.keys(es);
-      let bytes = 0;
-      for (let i = 0; i < keys.length; i++) bytes += jsonSize(es[keys[i]]);
-      st.extCount = keys.length;
-      st.extBytes = bytes;
-    } catch {}
+    const version = ++metricsVersion;
+    const es = ctx().extensionSettings || {};
+    st.extCount = Object.keys(es).length;
+    measureRows(extensionSizeRows(es)).then((rows) => {
+      if (version !== metricsVersion) return;
+      st.extBytes = rows.reduce((n, row) => n + row.size, 0);
+      if (sec.isConnected && st.top === "overview") paintOverview();
+    });
     try {
       const chars = ctx().characters || [];
       const groups = new Map();
@@ -531,7 +532,6 @@ function mountCleanup(sec) {
       for (const item of st.cleanables) if (!prevIds.has(item.id) && !item.inUse) st.sel.add(item.id);
     }
     st.scannedOnce = true;
-    readQuickMetrics();
     if (sec.isConnected && st.top === "overview") {
       paintOverview();
       paintCleanablesList();

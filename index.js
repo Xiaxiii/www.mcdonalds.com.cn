@@ -3049,9 +3049,26 @@ function queueBackupPrune(preset) {
   const idle = globalThis.requestIdleCallback;
   backupPrunes.set(preset, idle ? idle(() => run(), { timeout: 5e3 }) : setTimeout(run, 2e3));
 }
+// 游标逐条释放正文。只有清理页统计容量时计量，恢复和下载按 id 单独读取。
+async function backupMetadata(preset, measure = false) {
+  const rows = [];
+  await tx("backups", "readonly", (store) => {
+    const request = preset == null ? store.openCursor() : store.index("preset").openCursor(preset);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const b = cursor.value;
+      if (backupMine(b)) {
+        const { id, preset, user, reason, customName, time } = b;
+        rows.push({ id, preset, user, reason, customName, time, bytes: measure ? jsonSize(b.data) : 0 });
+      }
+      cursor.continue();
+    };
+  });
+  return rows;
+}
 async function backupList(preset) {
-  const all = await tx("backups", "readonly", (s) => s.index("preset").getAll(preset));
-  return (all || []).filter(backupMine).sort((a, b) => b.time - a.time);
+  return (await backupMetadata(preset)).sort((a, b) => b.time - a.time);
 }
 async function backupGet(id) {
   return tx("backups", "readonly", (s) => s.get(id));
@@ -3494,8 +3511,7 @@ function measureLoad() {
 
 // ---- 全部预设在内存里的大小（序列化后的统计量，不是网络传输量）
 var PRESET_APIS = [["openai", "聊天补全"], ["textgenerationwebui", "文本补全"], ["kobold", "KoboldAI"], ["novel", "NovelAI"]];
-function allPresetSizes() {
-  const out = [];
+function* presetSizeRows() {
   for (const [api] of PRESET_APIS) {
     try {
       const list = ctx().getPresetManager(api)?.getPresetList?.();
@@ -3504,13 +3520,30 @@ function allPresetSizes() {
       const idxOf = (n) => Array.isArray(list.preset_names) ? list.preset_names.indexOf(n) : list.preset_names[n];
       for (const n of names) {
         if (api === "openai" && n === "gui") continue;
-        const data = api === "openai" && n === currentPresetName() ? (() => { try { return readPreset(n); } catch { return null; } })() : list.presets?.[idxOf(n)];
-        if (data) out.push({ api, name: n, size: presetSize(data) });
+        const data = api === "openai" && n === currentPresetName() ? (() => { try { return presetView(n); } catch { return null; } })() : list.presets?.[idxOf(n)];
+        if (data) yield { api, name: n, size: presetSize(data) };
       }
     } catch {
     }
   }
-  return out.sort((a, b) => b.size - a.size);
+}
+function allPresetSizes() {
+  return [...presetSizeRows()].sort((a, b) => b.size - a.size);
+}
+async function measureRows(rows) {
+  const out = [];
+  let start = performance.now();
+  for (const row of rows) {
+    out.push(row);
+    if (performance.now() - start >= 6) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
+  return out;
+}
+function* extensionSizeRows(es) {
+  for (const key of Object.keys(es)) yield { key, size: jsonSize(es[key]) };
 }
 // 估算：这么多字节（内存中序列化大小）的预设，大约占设置下载里多少实际传输。
 // 按「本次设置请求的实际传输 ÷ 内存中设置和预设的总大小」等比例折算，假设压缩率均匀。拿不到实际传输时不估算。
@@ -4822,19 +4855,20 @@ function presetRegexNextGroupOrder(values) {
   if (!Number.isSafeInteger(next) || next <= last) throw new Error("正则分组顺序超出安全范围，请先核对现有分组顺序");
   return next;
 }
-function planPresetRegexGroup(targetDraft, rules, rows, groupName) {
+function planPresetRegexGroup(targetDraft, rules, rows, groupName, preview = false) {
   if (typeof groupName !== "string" || !groupName.trim()) throw new Error("正则分组名称不能为空，请核对预设名称");
   const existing = presetRegexGroupValue(targetDraft);
   const changedRows = rows.filter((row) => row.action === "append" || row.action === "replace");
   const memberIds = changedRows.map((row) => rules[row.targetIndex].id);
-  if (!memberIds.length) return { group: null, regexGroups: clone(existing) };
+  if (!memberIds.length) return { group: null, regexGroups: preview ? undefined : clone(existing) };
   const counts = new Map();
   for (const rule of rules) if (rule?.id) counts.set(rule.id, (counts.get(rule.id) || 0) + 1);
   if (memberIds.some((id) => counts.get(id) !== 1)) throw new Error("缝入正则的目标编号重复，无法单独分组，请先核对重复编号");
-  const regexGroups = existing === undefined ? { version: 1, groups: [], scripts: {}, ungrouped: { name: "默认分组", collapsed: false } } : clone(existing);
+  const regexGroups = existing === undefined ? { version: 1, groups: [], scripts: {}, ungrouped: { name: "默认分组", collapsed: false } } : preview ? existing : clone(existing);
   const orderOf = (group, index) => group.order === undefined ? index : Number(group.order);
   const sameName = regexGroups.groups.map((value, index) => ({ value, index })).filter(({ value }) => value.name === groupName)
     .sort((left, right) => orderOf(left.value, left.index) - orderOf(right.value, right.index) || left.index - right.index)[0]?.value;
+  if (preview) return { group: { name: groupName, reused: !!sameName, memberIds } };
   let group = sameName;
   if (!group) {
     const reserved = new Set(["__ungrouped", "__pending_assignment", ...regexGroups.groups.map((item) => item.id), ...Object.values(regexGroups.scripts).map((item) => item.groupId)]);
@@ -4855,15 +4889,19 @@ function planPresetRegexGroup(targetDraft, rules, rows, groupName) {
   return { group: { id: group.id, name: group.name, reused: !!sameName, memberIds }, regexGroups };
 }
 /** 纯计划：保持目标顺序，新规则按来源顺序追加；替换必须明确选择。 */
-function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [], conflictChoices = {}, groupName } = {}) {
+function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [], conflictChoices = {}, groupName, preview = null } = {}) {
   const source = presetRegexList(sourceDraft), target = presetRegexList(targetDraft);
-  const groupSignature = groupName === undefined ? undefined : presetRegexGroupSnapshot(targetDraft);
+  const groupSignature = preview || groupName === undefined ? undefined : presetRegexGroupSnapshot(targetDraft);
   if (!Array.isArray(selectedIndices) || selectedIndices.some((i) => !Number.isInteger(i) || i < 0 || i >= source.length)) throw new Error("所选正则不存在，请重新选择");
   const selected = new Set(selectedIndices);
-  const rules = clone(target);
+  const rules = preview ? target.slice() : clone(target);
   const reserved = new Set(target.map((r) => r?.id).filter((id) => typeof id === "string" && id));
   const replaced = new Set();
-  const targetIdentities = target.map(presetRegexIdentity);
+  const targetIdentities = preview ? (preview.targetIds ||= target.map(presetRegexIdentity)) : target.map(presetRegexIdentity);
+  if (preview && !preview.sourceIds) {
+    preview.sourceIds = source.map(presetRegexIdentity);
+    preview.conflicts = [];
+  }
   const originalIdentities = new Set(targetIdentities.filter((x) => x !== null));
   const identityCounts = new Map();
   const countIdentity = (identity, delta) => {
@@ -4873,15 +4911,16 @@ function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [
   const rows = [], stats = { added: 0, replaced: 0, skipped: 0 };
   for (let i = 0; i < source.length; i++) {
     const original = source[i], valid = presetRegexRuleValid(original);
-    const identity = presetRegexIdentity(original);
+    const identity = preview ? preview.sourceIds[i] : presetRegexIdentity(original);
     const name = typeof original?.scriptName === "string" ? original.scriptName.trim() : "";
     const id = typeof original?.id === "string" ? original.id : "";
-    const conflicts = target.flatMap((r, index) => {
+    const conflicts = preview?.conflicts[i] || target.flatMap((r, index) => {
       if (!r || typeof r !== "object") return [];
       const sameId = !!id && r.id === id;
       const sameName = !!name && typeof r.scriptName === "string" && r.scriptName.trim() === name;
       return sameId || sameName ? [{ index, id: r.id, name: typeof r.scriptName === "string" && r.scriptName ? r.scriptName : "未命名正则" }] : [];
     });
+    if (preview) preview.conflicts[i] = conflicts;
     const row = { sourceIndex: i, invalid: !valid, duplicate: identity !== null && originalIdentities.has(identity), conflicts, action: "unselected" };
     rows.push(row);
     if (!selected.has(i)) continue;
@@ -4896,7 +4935,7 @@ function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [
       stats.skipped++;
       continue;
     }
-    const copy = clone(original);
+    const copy = preview ? { ...original } : clone(original);
     if (action === "replace") {
       const index = typeof decision === "object" ? decision?.targetIndex : conflicts.length === 1 ? conflicts[0].index : undefined;
       if (!Number.isInteger(index) || !conflicts.some((c) => c.index === index)) throw new Error("请明确选择要替换的那一条目标正则，或选择保留两份/跳过");
@@ -4919,6 +4958,10 @@ function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [
       stats.added++;
     }
     countIdentity(identity, 1);
+  }
+  if (preview) {
+    const group = groupName === undefined ? null : planPresetRegexGroup(targetDraft, rules, rows, groupName, true).group;
+    return { rows, rules, stats, group };
   }
   const plan = {
     sourceName: sourceDraft.name, targetName: targetDraft.name,
@@ -10776,7 +10819,7 @@ async function recommendTagCategories(d, ids, categories) {
 async function sortTagsDialog(d, ids) {
   if (ids.length < 2) return toast("至少选择两条");
   let categories = [...new Set(ids.map((id) => tagKey(d, id).category))];
-  const original = JSON.stringify(d.toPreset());
+  const original = d.rev;
   const body = el(`<div><p class="pa-hint">按条目登记的变量名（如 文风1、文风2）分成几类，调整类别先后；同一类里按编号排。只调整选中的条目，其余条目不动。</p>
     <div class="pa-toolbar pa-tag-ai"><button class="pa-btn pa-btn-s" data-ai type="button" title="用当前连接生成一次顺序，只发送类别和少量条目名">AI 推荐顺序</button></div>
     <div class="pa-tag-order"></div><details><summary>预览结果</summary><div class="pa-tag-preview"></div></details></div>`);
@@ -10812,7 +10855,7 @@ async function sortTagsDialog(d, ids) {
   paint();
   const ok = await sheet({ title: "按变量名排序", place: "center", body, noFocus: true, actions: [{ label: "取消", value: false }, { label: "应用", kind: "primary", value: true }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== original) return toast("预设已变化，请重新排序", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== original) return toast("预设已变化，请重新排序", "warning");
   const sorted = sortTagIds(d, ids, categories);
   const selected = new Set(ids);
   const byId = new Map(d.order.map((o) => [o.identifier, o]));
@@ -11466,7 +11509,9 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
     if (button) button.disabled = true;
   };
   // 核心计划同时校验精确重复、同名/同 ID 冲突，并产生最终规则数组。
-  const makePlan = (indices) => planPresetRegexTransfer(sourceDraft, targetDraft, {
+  const preview = {};
+  const makePlan = (indices, final = false) => planPresetRegexTransfer(sourceDraft, targetDraft, {
+    preview: final ? null : preview,
     selectedIndices: indices,
     conflictChoices: Object.fromEntries(choices),
     groupName
@@ -11477,7 +11522,7 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
     toast("无法预览预设正则：" + error.message, "error");
     return false;
   }
-  const rowInfo = (index) => basePlan.rows.find((row) => row.sourceIndex === index);
+  const rowInfo = (index) => basePlan.rows[index];
   const ruleMarkup = (rule, i) => {
     const info = rowInfo(i);
     const disabled = !rule || typeof rule !== "object" || Array.isArray(rule) || info?.invalid;
@@ -11506,8 +11551,9 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
     if (!order.open) { list.replaceChildren(); return; }
     list.innerHTML = (plan?.rules || []).map((rule) => `<li>${esc(presetRegexRuleName(rule))} <small>${rule?.disabled ? "关闭" : "开启"} · ${esc(presetRegexRuleScope(rule))}</small></li>`).join("");
   };
+  let groupTimer;
   const refreshPlan = () => {
-    if (staleReason()) markStale();
+    clearTimeout(groupTimer);
     planError = "";
     try { plan = makePlan([...selected]); }
     catch (error) { plan = null; planError = error.message; }
@@ -11530,7 +11576,12 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
   }, 80);
   body.querySelector("[data-rx-group-name]").addEventListener("input", (event) => {
     groupName = event.target.value.trim();
-    refreshPlan();
+    clearTimeout(groupTimer);
+    const label = body.querySelector("[data-rx-group-preview]");
+    if (!groupName || !label || !plan?.group) return refreshPlan();
+    const reused = targetDraft.preset.extensions?.baibaiToolkit?.regexGroups?.groups?.some((g) => g.name === groupName);
+    label.textContent = `${reused ? "加入已有分组" : "新建分组"}「${groupName}」：${plan.group.memberIds.length} 条`;
+    groupTimer = setTimeout(refreshPlan, 180);
   });
   body.addEventListener("click", (event) => {
     const pick = event.target.closest("[data-rx-pick]")?.dataset.rxPick;
@@ -11588,7 +11639,8 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
       validate: () => {
         if (staleReason()) { markStale(); toast("来源或目标已变化，请重新预览", "error"); return false; }
         if (!plan || planError || !(plan.stats.added || plan.stats.replaced)) return false;
-        try { validatePresetRegexTransfer(targetDraft, plan, sourceDraft); }
+        clearTimeout(groupTimer);
+        try { plan = makePlan([...selected], true); }
         catch (error) { markStale(); toast(error.message, "error"); return false; }
         return true;
       }
@@ -11603,13 +11655,12 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
         body.querySelector("[data-rx-activation]").textContent = activationText();
         if ((name === sourceDraft.name || name === targetDraft.name || kind === "focus") && staleReason()) markStale();
       });
-      mounted.addEventListener("pa-closed", off, { once: true });
+      mounted.addEventListener("pa-closed", () => { clearTimeout(groupTimer); off(); }, { once: true });
     }
   });
   if (!accepted) return false;
   if (staleReason()) { toast("来源或目标已变化，请重新预览", "error"); return false; }
   try {
-    validatePresetRegexTransfer(targetDraft, plan, sourceDraft);
     mutate(targetDraft, "缝合预设正则", (draft) => applyPresetRegexTransfer(draft, plan, sourceDraft));
     toast(`已缝入分组「${plan.group.name}」：新增 ${plan.stats.added} 条，替换 ${plan.stats.replaced} 条，可撤销`, "success");
     try { await options.afterApply?.(targetDraft, plan, body); }
@@ -17094,7 +17145,7 @@ var LEVEL = {
   none: ["pa-lv-none", "未提及"]
 };
 async function repairAllVariables(d, manual = {}) {
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   const work = new Draft(d.name, d.toPreset());
   const normalized = applyWrapperNormalization(work);
   const issues = analyze(work, manual).issues.filter((i) => i.kind === "dead" || i.kind === "cotfrag");
@@ -17120,7 +17171,7 @@ async function repairAllVariables(d, manual = {}) {
     <p class="pa-hint">仅补缺失的读取、整理可确认的多余包裹。计数、思维链片段、脚本/条件和执行顺序需人工核对。修改后可在页头撤销。</p></div>`);
   const ok = await sheet({ title: "修复变量问题", place: "center", cls: "pa-sheet-repair", body, noFocus: true, actions: can ? [{ label: "取消", value: false }, { label: "修改", kind: "primary", value: true }] : [{ label: "知道了", kind: "primary", value: false }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开修复方案", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开修复方案", "warning");
   mutate(d, "修复变量问题", (x) => {
     applyWrapperNormalization(x);
     for (const [last, list] of byAnchor) {
@@ -17196,7 +17247,7 @@ function cotLineOptions(content) {
 async function varHookDialog(d, id, { cotId = null } = {}) {
   const p = d.prompt(id);
   if (!p) return;
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   const gid = d.groupOf(id);
   const item = { content: p.content, name: p.name, selfId: id };
   const cotIds = analyze(d).cotIds.filter((x) => x !== id);
@@ -17267,7 +17318,7 @@ async function varHookDialog(d, id, { cotId = null } = {}) {
   };
   const ok = await sheet({ title: `将「${p.name}」用变量接入思维链`, place: "center", body, wide: true, noFocus: true, guardDirty: true, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: check }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开", "warning");
   let r = null;
   mutate(d, `用变量接入思维链：${p.name}`, (x) => {
     const q = x.prompt(id);
@@ -17339,7 +17390,7 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
     await sheet({ place: "center", title: "批量用变量接入", body: `<p class="pa-p">暂无可接入条目（其余条目已通过变量读取，或为思维链与分隔条目）。</p>`, actions: [{ label: "确定", value: true }] });
     return;
   }
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   // 默认思维链：卡片上点的那条；从列表上方进来时，取文字提及最多的那条
   const mentionCot = (() => {
     const n = new Map();
@@ -17499,7 +17550,7 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
   const ok = await sheet({ title: "批量用变量接入", body, wide: true, noFocus: true, guardDirty: true, onMount: (w) => { wrapRef = w; paint(); w.addEventListener("pa-closed", () => aiCtrl?.abort(), { once: true }); }, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: () => { if (paintFrame) paint(); return !!batch?.done.length; } }] });
   cancelAnimationFrame(paintFrame);
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开", "warning");
   let r = null;
   mutate(d, `批量用变量接入思维链（${batch.done.length} 条）`, (x) => { r = applyVarHookBatch(x, batch); });
   toast(`已用变量接入 ${r?.count ?? 0} 条到「${d.prompt(batch.cotId)?.name}」${r?.initCreated ? "，并新增「变量初始化」" : ""}`, "success");
@@ -17744,7 +17795,7 @@ function mountCot(page, app) {
 
 // 思维链片段：选一条思维链和放在哪一行，预览后加入 {{getvar::片段}}
 async function cotReadDialog(d, key, manual = {}) {
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   let plan = cotReadPlan(d, key, null, null, manual);
   const name = (id) => esc(d.prompt(id)?.name || id);
   const body = el(`<div class="pa-form">
@@ -17765,7 +17816,7 @@ async function cotReadDialog(d, key, manual = {}) {
   lineSel.addEventListener("change", () => { plan = cotReadPlan(d, key, cotSel.value, Number(lineSel.value), manual); show(); });
   const ok = await sheet({ title: `加入思维链读取：${key.replace(/^全局:/, "")}`, place: "center", body, wide: true, actions: [{ label: "取消", value: false }, { label: "加入", kind: "primary", value: true }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开", "warning");
   mutate(d, `加入思维链读取：${plan.name}`, (x) => { x.prompt(plan.cotId).content = plan.content; });
   toast(`已在「${d.prompt(plan.cotId)?.name}」加入读取`, "success");
 }
@@ -17788,14 +17839,14 @@ async function repairVariableDialog(d, key, manual = {}) {
     await sheet({ place: "center", title: "需人工核对", body: `<p class="pa-p">${esc(e.message)}</p>`, actions: [{ label: "确定", value: true }] });
     return;
   }
-  const version = JSON.stringify(d.toPreset());
+  const version = d.rev;
   const p = d.prompt(plan.last);
   const body = el(`<div><p class="pa-p">新增条目「变量读取 · ${esc(plan.name)}」，放在「${esc(p.name)}」之后（最后一个写入该变量的开启条目），角色为系统，正文：</p>
     <pre class="pa-pre">${esc(plan.macro)}</pre>
     <p class="pa-hint">思维链不改动。内容会进入上下文，模型是否采用需在实际发送的提示词中核对。</p></div>`);
   const ok = await sheet({ title: "补充变量读取", place: "center", body, wide: true, actions: [{ label: "取消", value: false }, { label: "添加", kind: "primary", value: true }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开修复方案", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== version) return toast("预设已变化，请重新打开修复方案", "warning");
   variableRepairPlan(d, key, manual);
   mutate(d, "补充变量读取", (x) => x.insertPrompts([{
     prompt: { identifier: uid(), name: "变量读取 · " + plan.name, content: plan.macro, role: "system", system_prompt: false, marker: false, injection_position: 0, injection_depth: 4, injection_order: 100 },
@@ -19180,13 +19231,36 @@ function mountSchemes(page, { after } = {}) {
   const groupKey = (s) => view() === "preset" ? s.preset : view() === "persona" ? s.persona ? s.personaName || s.persona : "" : schemeCharKey(s);
   const groupName = (k) => view() === "char" ? charNameOf(k) : k || (view() === "persona" ? "没记人设" : "");
   // 「使用中」要和酒馆实际生效的一致：预设正在用、开关一致、人设和 API 站点也对得上
-  let layers, lastLayers;
-  // 只比较开关和连接标识，不在轮询时复制提示词正文。
-  function stateKey(name, source, snapshot) {
-    const preset = source?.preset;
-    const { source: api, url, model, secretId } = liveConnection();
-    return JSON.stringify([name, currentCharKey(), chatKeyNow(), currentPersona(), api, url, model, secretId,
-      preset?.prompt_order, preset?.extensions?.baibaiToolkit?.presetPromptGroups?.groups, snapshot]);
+  let layers, lastSwitches, timer, renderFrame;
+  let presets, states;
+  // 部分宿主会直接修改开关而不发送事件。只比较基本值，跳过提示词、快照和分组明细。
+  function liveSwitches() {
+    const name = currentPresetName(), d = drafts.get(name);
+    let preset = d?.preset;
+    if (name && !d?.dirty) try { preset = presetView(name); } catch {}
+    const ci = currentChar();
+    const values = [name, currentCharKey(), chatKeyNow(), currentPersona(), chatBook(), ci && ownBookOff(ci.key)];
+    for (const books of [globalBooks(), ci ? charExtraBooks(ci.key) : []]) values.push(books.length, ...books);
+    for (const rules of [globalRegexList(), ci ? charRegexList(ci) : [], preset?.extensions?.regex_scripts]) {
+      if (!Array.isArray(rules)) continue;
+      values.push(rules.length);
+      for (const rule of rules) values.push(schemeRuleKey(rule), !!rule?.disabled);
+    }
+    for (const po of preset?.prompt_order || []) {
+      for (const o of po.order || []) values.push(o.identifier, o.enabled);
+    }
+    for (const g of preset?.extensions?.baibaiToolkit?.presetPromptGroups?.groups || []) values.push(g.id, g.enabled);
+    return values;
+  }
+  function watchSwitches() {
+    clearTimeout(timer);
+    if (!draftViewVisible(page) || document.hidden) return;
+    timer = setTimeout(() => {
+      if (!draftViewVisible(page) || document.hidden) return;
+      const now = liveSwitches();
+      if (now.length !== lastSwitches.length || now.some((v, i) => v !== lastSwitches[i])) render();
+      else watchSwitches();
+    }, 2500);
   }
   function schemeState(s, d) {
     if (!d || s.preset !== d.name || currentPresetName() !== s.preset) return { on: false, diff: [] };
@@ -19203,7 +19277,7 @@ function mountSchemes(page, { after } = {}) {
     const cur = currentPresetName();
     const persona = listPersonas().find((p) => p.avatar === currentPersona())?.name || "";
     const conn = liveConn();
-    const match = all().find((x) => schemeState(x, d).on);
+    const match = all().find((x) => states.get(x).on);
     const bind = bindingNow();
     const bound = bind ? all().find((x) => x.id === bind.id) : null;
     const connHtml = conn
@@ -19224,9 +19298,9 @@ function mountSchemes(page, { after } = {}) {
   function row(s, d) {
     const bind = bindingNow();
     const bound = bind?.id === s.id ? bind.scope : null;
-    const { diff, on } = schemeState(s, d);
+    const { diff, on } = states.get(s);
     const conn = schemeConn(s);
-    const archived = !listPresets().includes(s.preset) && archiveList().some((x) => x.name === s.preset);
+    const archived = !presets.has(s.preset) && archiveList().some((x) => x.name === s.preset);
     const meta = [
       view() !== "preset" ? esc(s.preset) + (archived ? "（已归档）" : "") : "",
       view() !== "persona" ? s.persona ? esc(s.personaName || s.persona) : "" : "",
@@ -19248,6 +19322,30 @@ function mountSchemes(page, { after } = {}) {
         ${on ? '<button class="pa-chip pa-scheme-onchip" type="button" data-a="apply" title="再次恢复方案记录的各项状态">使用中</button>' : '<button class="pa-swpill" type="button" data-a="apply" title="恢复方案记录的各项状态">切换</button>'}
         <button class="pa-icon-btn" data-a="edit" aria-label="编辑方案" title="编辑">${ICON.pencil}</button></div>`;
   }
+  function paintPicked(sync = false) {
+    delBar.hidden = !picking;
+    if (picking) {
+      delBar.querySelector(".pa-selcount").textContent = `已选 ${picked.size} 个`;
+      delBar.querySelector("[data-s=pickall]").textContent = all().length && all().every((x) => picked.has(x.id)) ? "取消全选" : "全选";
+      const del = delBar.querySelector("[data-s=delpicked]");
+      del.disabled = !picked.size;
+      del.textContent = picked.size ? `删除 ${picked.size} 个` : "删除";
+    }
+    page.classList.toggle("pa-schemes-picking", picking);
+    if (!sync) return;
+    for (const section of box.querySelectorAll(".pa-sgroup")) {
+      const inputs = section.querySelectorAll('[data-a="pick"]');
+      if (!inputs.length) continue;
+      let n = 0;
+      for (const input of inputs) {
+        input.checked = picked.has(input.closest(".pa-srow").dataset.id);
+        if (input.checked) n++;
+      }
+      const group = section.querySelector('[data-a="pickgroup"]');
+      group.checked = n === inputs.length;
+      group.indeterminate = n > 0 && n < inputs.length;
+    }
+  }
   function render() {
     let d = null;
     try {
@@ -19262,20 +19360,15 @@ function mountSchemes(page, { after } = {}) {
     });
     page.querySelectorAll(".pa-sview").forEach((x) => { x.hidden = !all().length; });
     layers = schemeLive(d);
-    lastLayers = stateKey(d?.name, d, layers);
+    presets = new Set(listPresets());
+    states = new Map(all().map((s) => [s, schemeState(s, d)]));
+    lastSwitches = liveSwitches();
+    watchSwitches();
     renderNow(d);
     for (const id of [...picked]) if (!all().some((x) => x.id === id)) picked.delete(id);
     if (picking && !all().length) picking = false;
     page.querySelector(".pa-scheme-pick").innerHTML = all().length ? `<button class="pa-icon-btn pa-del${picking ? " on" : ""}" data-s="${picking ? "pickoff" : "pickon"}" aria-pressed="${picking}" aria-label="勾选删除方案" title="勾选删除方案">${ICON.trash}</button>` : "";
-    delBar.hidden = !picking;
-    if (picking) {
-      delBar.querySelector(".pa-selcount").textContent = `已选 ${picked.size} 个`;
-      delBar.querySelector("[data-s=pickall]").textContent = all().length && all().every((x) => picked.has(x.id)) ? "取消全选" : "全选";
-      const del = delBar.querySelector("[data-s=delpicked]");
-      del.disabled = !picked.size;
-      del.textContent = picked.size ? `删除 ${picked.size} 个` : "删除";
-    }
-    page.classList.toggle("pa-schemes-picking", picking);
+    paintPicked();
     // 当前角色在用的预设还没有方案：提示一句
     const ck = hasChat() ? currentCharKey() : null;
     const cur = currentPresetName();
@@ -19429,8 +19522,12 @@ function mountSchemes(page, { after } = {}) {
     if (sv === "pickall") {
       const allOn = all().every((x) => picked.has(x.id));
       for (const x of all()) allOn ? picked.delete(x.id) : picked.add(x.id);
-      if (!allOn) for (const x of all()) foldSet("schemes", view() + "|" + groupKey(x), true);
-      return render();
+      if (!allOn && box.querySelector(".pa-sgroup:not(.open)")) {
+        for (const x of all()) foldSet("schemes", view() + "|" + groupKey(x), true);
+        return render();
+      }
+      for (const cb of box.querySelectorAll('[data-a="pickgroup"]')) cb.checked = !allOn;
+      return paintPicked(true);
     }
     if (sv === "pickon" || sv === "pickoff") {
       picking = sv === "pickon";
@@ -19458,13 +19555,16 @@ function mountSchemes(page, { after } = {}) {
       const k = e.target.closest(".pa-sgroup").dataset.k;
       const ids = all().filter((x) => String(groupKey(x)) === k).map((x) => x.id);
       for (const id of ids) e.target.checked ? picked.add(id) : picked.delete(id);
-      if (e.target.checked) foldSet("schemes", view() + "|" + k, true);
-      return render();
+      if (e.target.checked && !e.target.closest(".pa-sgroup").classList.contains("open")) {
+        foldSet("schemes", view() + "|" + k, true);
+        return render();
+      }
+      return paintPicked(true);
     }
     if (a === "pick") {
       const id = e.target.closest(".pa-srow").dataset.id;
       e.target.checked ? picked.add(id) : picked.delete(id);
-      return render();
+      return paintPicked(true);
     }
     if (picking && e.target.closest(".pa-srow")) return;
     // 2.12.19 分组呼吸展开、收起，箭头跟着转
@@ -19496,18 +19596,25 @@ function mountSchemes(page, { after } = {}) {
   page.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".pa-sghead")) { e.preventDefault(); e.target.click(); }
   });
-  const off = onDraftChange((name, kind) => {
-    if (kind !== "status" && draftViewVisible(page)) render();
-  });
-  // 宿主原生正则和世界书开关不一定发送事件，只在方案页可见时检查轻量状态。
-  const timer = setInterval(() => {
-    if (!draftViewVisible(page) || document.hidden || !page.getClientRects().length) return;
-    const name = currentPresetName(), d = drafts.get(name);
-    let source = d;
-    if (!d?.dirty && name) try { source = { preset: presetView(name) }; } catch {}
-    if (stateKey(source && name, source, schemeLive(source)) !== lastLayers) render();
-  }, 900);
-  return { render, destroy() { clearInterval(timer); off(); } };
+  const refresh = () => {
+    if (renderFrame || document.hidden || !draftViewVisible(page)) return;
+    renderFrame = requestAnimationFrame(() => {
+      renderFrame = 0;
+      if (draftViewVisible(page)) render();
+    });
+  };
+  const off = onDraftChange((name, kind) => { if (kind !== "status") refresh(); });
+  const c = ctx(), events = c.eventTypes || c.event_types || {};
+  const observed = [events.CHAT_CHANGED, events.WORLDINFO_SETTINGS_UPDATED, events.CHATCOMPLETION_MODEL_CHANGED].filter(Boolean);
+  for (const event of observed) c.eventSource.on(event, refresh);
+  document.addEventListener("visibilitychange", refresh);
+  return { render, destroy() {
+    clearTimeout(timer);
+    cancelAnimationFrame(renderFrame);
+    off();
+    for (const event of observed) c.eventSource.removeListener?.(event, refresh);
+    document.removeEventListener("visibilitychange", refresh);
+  } };
 }
 
 // src/ui/apiview.js
@@ -23085,20 +23192,31 @@ async function collectHealth() {
   const c2 = ctx();
   const m = measureLoad();
   const out = { ...m, warn: [], tips: [] };
-  out.presets = allPresetSizes();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  out.presets = (await measureRows(presetSizeRows())).sort((a, b) => b.size - a.size);
   out.presetTotal = out.presets.reduce((n, x) => n + x.size, 0);
   out.presetByApi = PRESET_APIS.map(([api, label]) => {
     const l = out.presets.filter((x) => x.api === api);
     return { api, label, n: l.length, size: l.reduce((n, x) => n + x.size, 0) };
   }).filter((x) => x.n);
   const es = c2.extensionSettings || {};
-  out.extData = Object.keys(es).map((k) => ({ key: k, size: jsonSize(es[k]) })).sort((a, b) => b.size - a.size);
+  out.extData = (await measureRows(extensionSizeRows(es))).sort((a, b) => b.size - a.size);
   out.extDataTotal = out.extData.reduce((n, x) => n + x.size, 0);
   const chars = c2.characters || [];
   out.charCount = chars.length;
   out.lazyChars = chars.length > 0 && chars.some((ch) => ch?.shallow);
   out.chatLen = (c2.chat || []).length;
-  out.chatSize = jsonSize(c2.chat || []);
+  // 逐条计量，保留消息附带的候选回复、元数据和转义开销。
+  const chat = (c2.chat || []).slice();
+  out.chatSize = 2 + Math.max(0, chat.length - 1);
+  let start = performance.now();
+  for (const message of chat) {
+    out.chatSize += jsonSize(message);
+    if (performance.now() - start >= 6) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
   const pu = c2.powerUserSettings || {};
   out.autoLoadChat = pu.auto_load_chat;
   out.chatTruncation = pu.chat_truncation;
@@ -23981,15 +24099,16 @@ function mountCleanup(sec) {
   window.addEventListener("pa-trash-changed", onTrashEvent);
   if (typeof cleanups !== "undefined") cleanups.push(() => window.removeEventListener("pa-trash-changed", onTrashEvent));
 
+  let metricsVersion = 0;
   function readQuickMetrics() {
-    try {
-      const es = ctx().extensionSettings || {};
-      const keys = Object.keys(es);
-      let bytes = 0;
-      for (let i = 0; i < keys.length; i++) bytes += jsonSize(es[keys[i]]);
-      st.extCount = keys.length;
-      st.extBytes = bytes;
-    } catch {}
+    const version = ++metricsVersion;
+    const es = ctx().extensionSettings || {};
+    st.extCount = Object.keys(es).length;
+    measureRows(extensionSizeRows(es)).then((rows) => {
+      if (version !== metricsVersion) return;
+      st.extBytes = rows.reduce((n, row) => n + row.size, 0);
+      if (sec.isConnected && st.top === "overview") paintOverview();
+    });
     try {
       const chars = ctx().characters || [];
       const groups = new Map();
@@ -24219,7 +24338,6 @@ function mountCleanup(sec) {
       for (const item of st.cleanables) if (!prevIds.has(item.id) && !item.inUse) st.sel.add(item.id);
     }
     st.scannedOnce = true;
-    readQuickMetrics();
     if (sec.isConnected && st.top === "overview") {
       paintOverview();
       paintCleanablesList();
@@ -24639,8 +24757,8 @@ async function deleteWorldbook(name) {
   if (/exist|ENOENT|not found/i.test(text)) throw new Error("酒馆找不到这本世界书的文件，刷新页面后再试");
   throw new Error(`酒馆返回 ${r.status}${text && text.length < 80 && !/<\w/.test(text) ? `：${text.trim()}` : ""}`);
 }
-async function backupAll() {
-  return ((await tx("backups", "readonly", (s) => s.getAll())) || []).filter(backupMine);
+async function backupAll(measure = false) {
+  return backupMetadata(null, measure);
 }
 async function backupDel(id) {
   await tx("backups", "readwrite", (s) => s.delete(id));
@@ -24650,7 +24768,33 @@ function mountCleanKind(kind, box, hooks = {}) {
   const S = { sel: new Set(), busy: false };
   const actBar = (n, size, btns) => n ? `<div class="pa-ck-act"><b>已选 ${n} 个${size ? ` · ${fmtSize(size)}` : ""}</b>${btns}</div>` : "";
   const chk = (id, on, locked) => `<input type="checkbox" data-x="pick" data-k="${esc(id)}" ${on ? "checked" : ""} ${locked ? "disabled" : ""}>`;
-  const toggle = (k, on) => on ? S.sel.add(k) : S.sel.delete(k);
+  let sizes = new Map(), leftNames = [], extensionRows = [];
+  const deleteButton = kind === "char"
+    ? '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel pa-hdel-hard" data-x="del" data-hdel="hard">删除（保留聊天记录）</button>'
+    : '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel" data-x="del" data-hdel="soft">删除</button>';
+  function paintPicked(key) {
+    const selector = key == null ? '[data-x="pick"]' : `[data-x="pick"][data-k="${CSS.escape(key)}"]`;
+    for (const cb of box.querySelectorAll(selector)) {
+      cb.checked = S.sel.has(cb.dataset.k);
+      cb.closest(".pa-crow").classList.toggle("on", cb.checked);
+    }
+    const bytes = [...S.sel].reduce((n, k) => n + (sizes.get(k) || 0), 0);
+    hooks.onSel?.(bytes, S.sel.size);
+    box.querySelector(".pa-ck-act")?.remove();
+    if (S.sel.size) box.insertAdjacentHTML("beforeend", actBar(S.sel.size, bytes, deleteButton));
+    if (leftNames.length) {
+      const n = leftNames.filter((name) => !S.sel.has(name)).length;
+      const header = box.querySelector(".pa-ck-left")?.previousElementSibling;
+      header?.querySelector('[data-x="pickleft"]')?.remove();
+      if (n) header?.insertAdjacentHTML("beforeend", `<button type="button" class="pa-golink" data-x="pickleft">勾选 ${n} 本</button>`);
+    }
+  }
+  box.addEventListener("change", ({ target }) => {
+    if (target.dataset.x !== "pick") return;
+    const k = target.dataset.k;
+    target.checked ? S.sel.add(k) : S.sel.delete(k);
+    paintPicked(k);
+  });
 
   // ---------- 扩展数据 ----------
   if (kind === "ext") {
@@ -24676,7 +24820,8 @@ function mountCleanKind(kind, box, hooks = {}) {
       }).sort((a, b) => b.size - a.size);
     };
     const draw = () => {
-      const list = rows();
+      const list = extensionRows = rows();
+      sizes = new Map(list.map((r) => [r.k, r.size]));
       const total = list.reduce((n, r) => n + r.size, 0);
       const max = list[0]?.size || 1;
       const pick = list.filter((r) => S.sel.has(r.k));
@@ -24719,13 +24864,8 @@ function mountCleanKind(kind, box, hooks = {}) {
           ${chk(r.k, S.sel.has(r.k), r.state === "core" || r.state === "used")}
           <span class="pa-crow-main"><b>${esc(r.k)}</b><small class="pa-crow-sub${r.state === "orphan" ? " is-warn" : ""}">${esc(r.label)}</small></span>
           <span class="pa-crow-size"><i class="pa-bar"><b style="width:${Math.max(2, Math.round(r.size / max * 100))}%"></b></i><em>${fmtSize(r.size)} <small class="pa-crow-pct">${pct(r.size)}%</small></em></span></label>`).join("")}</div>
-        ${actBar(pick.length, pickSize, '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel" data-x="del" data-hdel="soft">删除</button>')}`;
+        ${actBar(pick.length, pickSize, deleteButton)}`;
     };
-    box.addEventListener("change", (e) => {
-      if (e.target.dataset.x !== "pick") return;
-      toggle(e.target.dataset.k, e.target.checked);
-      draw();
-    });
     box.addEventListener("click", async (e) => {
       const x = e.target.closest("[data-x]")?.dataset.x;
       if (!x || S.busy) return;
@@ -24747,8 +24887,8 @@ function mountCleanKind(kind, box, hooks = {}) {
         return draw();
       }
       if (x === "pickorphans") {
-        for (const r of rows()) if (r.state === "orphan") S.sel.add(r.k);
-        return draw();
+        for (const r of extensionRows) if (r.state === "orphan") S.sel.add(r.k);
+        return paintPicked();
       }
       if (x === "del") {
         const keys = [...S.sel];
@@ -24805,6 +24945,7 @@ function mountCleanKind(kind, box, hooks = {}) {
         S.loadingFull = true;
         Promise.allSettled(need.map((ch) => loadFullChar(ch.avatar))).then(() => { S.loadingFull = false; if (box.isConnected) draw(); });
       }
+      sizes = new Map(chars.map((ch) => [ch.avatar, Number(ch.data_size) || 0]));
       const pickList = chars.filter((ch) => S.sel.has(ch.avatar));
       const pickBytes = pickList.reduce((n, ch) => n + (Number(ch?.data_size) || 0), 0);
       hooks.onStats?.({
@@ -24842,13 +24983,8 @@ function mountCleanKind(kind, box, hooks = {}) {
             <span class="pa-crow-main"><b>${esc(ch.avatar)}</b><span class="pa-crow-tags">${ch.avatar === cur ? '<span class="pa-chip pa-chip-cot">正在聊天</span>' : ""}${ch === keep && ch.date_last_chat ? '<span class="pa-chip pa-ctag-use">最近聊过</span>' : ""}${ch.date_last_chat ? `<span class="pa-chip pa-chip-dim">${relDay(Number(ch.date_last_chat)).replace("用过", "聊过")}</span>` : '<span class="pa-chip pa-chip-dim">没有聊过</span>'}${ch.chat_size ? `<span class="pa-chip pa-chip-dim">聊天 ${fmtSize(ch.chat_size)}</span>` : ""}</span></span>
             <span class="pa-crow-size"><em>${ch.data_size ? fmtSize(ch.data_size) : ""}</em></span></label>`).join("")}</div>`;
         }).join("") : '<p class="pa-empty">没有发现同名重复的角色卡。</p>'}
-        ${actBar(pickList.length, pickBytes, '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel pa-hdel-hard" data-x="del" data-hdel="hard">删除（保留聊天记录）</button>')}`;
+        ${actBar(pickList.length, pickBytes, deleteButton)}`;
     };
-    box.addEventListener("change", (e) => {
-      if (e.target.dataset.x !== "pick") return;
-      toggle(e.target.dataset.k, e.target.checked);
-      draw();
-    });
     box.addEventListener("click", async (e) => {
       const xb = e.target.closest("[data-x]");
       const x = xb?.dataset.x;
@@ -24947,6 +25083,8 @@ function mountCleanKind(kind, box, hooks = {}) {
       const pickN = [...S.sel].length;
       const groups = res ? [...res.byHash.values()].filter((g) => g.length > 1) : [];
       const left = res ? res.left.filter((w) => !use[w.name]?.length) : [];
+      sizes = res?.sizeMap || new Map();
+      leftNames = left.map((w) => w.name);
       const dupExtra = groups.reduce((n, g) => n + (g.length - 1), 0);
       const issueCount = res ? (dupExtra + res.empty.length + left.length) : 0;
       const totalBytes = res ? res.totalBytes : 0;
@@ -24992,14 +25130,9 @@ function mountCleanKind(kind, box, hooks = {}) {
       } else {
         html += '<p class="pa-empty">点击「检查全部世界书」分析重复、空书和已删角色残留。</p>';
       }
-      html += actBar(pickN, pickSize, '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel" data-x="del" data-hdel="soft">删除</button>');
+      html += actBar(pickN, pickSize, deleteButton);
       box.innerHTML = html;
     };
-    box.addEventListener("change", (e) => {
-      if (e.target.dataset.x !== "pick") return;
-      toggle(e.target.dataset.k, e.target.checked);
-      draw();
-    });
     box.addEventListener("click", async (e) => {
       const x = e.target.closest("[data-x]")?.dataset.x;
       if (!x || S.busy) return;
@@ -25039,9 +25172,8 @@ function mountCleanKind(kind, box, hooks = {}) {
         return draw();
       }
       if (x === "pickleft") {
-        const use = usage();
-        for (const w of res?.left || []) if (!use[w.name]?.length) S.sel.add(w.name);
-        return draw();
+        for (const name of leftNames) S.sel.add(name);
+        return paintPicked();
       }
       if (x === "del") {
         const list = [...S.sel];
@@ -25090,12 +25222,12 @@ function mountCleanKind(kind, box, hooks = {}) {
     let info = null;
     const bkIsOpen = () => foldGet("clean", "backup", false);
     const load = async () => {
-      const all = await backupAll().catch(() => []);
+      const all = await backupAll(true).catch(() => []);
       const by = new Map();
       for (const b of all) {
         const g = by.get(b.preset) || by.set(b.preset, { name: b.preset, list: [], size: 0 }).get(b.preset);
         g.list.push(b);
-        g.size += jsonSize(b.data);
+        g.size += b.bytes;
       }
       for (const g of by.values()) g.list.sort((a, b) => b.time - a.time);
       let drafts = 0, draftN = 0;
@@ -25120,7 +25252,7 @@ function mountCleanKind(kind, box, hooks = {}) {
       const n = backupMax();
       const over = (info?.groups || []).filter((g) => g.list.length > n);
       const list = over.flatMap((g) => g.list.slice(n));
-      return { n, groups: over.length, list, size: list.reduce((t, b) => t + jsonSize(b.data), 0) };
+      return { n, groups: over.length, list, size: list.reduce((t, b) => t + b.bytes, 0) };
     };
     const draw = () => {
       if (!info) { box.innerHTML = setCard() + '<p class="pa-hint">正在统计…</p>'; return; }
@@ -25838,8 +25970,8 @@ function mountBooks(page) {
     let sum = 0;
     for (const n of inUse) {
       const v = bookTk(st.counts.get(n), (x) => x.on && x.k);
-      if (v === void 0) { sum = void 0; break; }
-      sum += v;
+      if (v === void 0) sum = void 0;
+      else if (sum !== void 0) sum += v;
     }
     tkPaintBar("常驻", sum, `在用的 ${inUse.length} 本书里开着的常驻（蓝灯）条目合计`);
   }
@@ -26168,9 +26300,9 @@ function mountBooks(page) {
   }
   // 条目页顶部一句：共几条、开着几条；显示 token 时再写开着的条目合计
   function entriesSum() {
-    const all = st.entries || [], onN = all.filter((e) => !e.disable).length;
-    const tk = tkOn() && onN ? `，${tkFmt(bookTk(bookCounts(all))) || "…"} tk` : "";
-    return `共 <b>${all.length}</b> 条，开着 ${onN} 条${tk}`;
+    const counts = st.counts.get(st.open) || bookCounts(st.entries || []);
+    const tk = tkOn() && counts.on ? `，${tkFmt(bookTk(counts)) || "…"} tk` : "";
+    return `共 <b>${counts.total}</b> 条，开着 ${counts.on} 条${tk}`;
   }
   function paintEntries() {
     const box = detail.querySelector(".pa-bk-rows");
@@ -26581,13 +26713,14 @@ function mountBooks(page) {
         a.checked = !on;
         return toast("保存失败：" + err.message, "error");
       }
-      const ent = st.entries?.find((x) => String(x.uid) === r.dataset.uid);
+      if (st.open !== n || !st.entries) { st.counts.delete(n); return; }
+      const ent = st.entries.find((x) => String(x.uid) === r.dataset.uid);
       if (ent) ent.disable = !on;
       r.classList.toggle("pa-off", !on);
       st.counts.set(n, bookCounts(st.entries));
       const sum = detail.querySelector(".pa-bk-sum");
       if (sum && !st.equery.trim()) sum.innerHTML = entriesSum();
-      render();
+      patchRowMeta([n]);
       return;
     }
     if (e.target.closest(".pa-switch")) return;
@@ -26661,7 +26794,10 @@ function mountBooks(page) {
       if (x.textContent !== t) x.textContent = t;
     });
     const sum = detail.querySelector(".pa-bk-sum");
-    if (sum && !st.equery.trim()) sum.innerHTML = entriesSum();
+    if (sum && !st.equery.trim()) {
+      const html = entriesSum();
+      if (sum.innerHTML !== html) sum.innerHTML = html;
+    }
   });
   return {
     tkRepaint,
@@ -26921,6 +27057,8 @@ function mountRegexPage(page) {
   function hit(rule, q) {
     return !q || presetRegexRuleName(rule).toLowerCase().includes(q) || String(rule?.findRegex || "").toLowerCase().includes(q);
   }
+  let displayedRules = new Map();
+  const displayedRule = (el) => displayedRules.get(el.dataset.kind)?.[Number(el.dataset.i)];
   function render() {
     picker.refresh();
     try { picker.set(focusPreset()); } catch {}
@@ -26940,7 +27078,13 @@ function mountRegexPage(page) {
         </div>`;
     };
     const onCount = (g, idx) => idx.filter((i) => g.rules[i] && !g.rules[i].disabled).length;
-    for (const g of groups()) {
+    const sections = groups();
+    displayedRules = new Map(sections.map((g) => [g.kind, g.rules.slice()]));
+    if (st.delSel.size) {
+      const live = new Set(sections.flatMap((g) => g.rules));
+      for (const r of st.delSel) if (!live.has(r)) st.delSel.delete(r);
+    }
+    for (const g of sections) {
       const idx = g.rules.map((r, i) => i).filter((i) => g.rules[i] && typeof g.rules[i] === "object" && hit(g.rules[i], q));
       if (q && !idx.length) continue;
       shownAny = shownAny || idx.length > 0;
@@ -26978,13 +27122,10 @@ function mountRegexPage(page) {
   function visibleRules() {
     return [...list.querySelectorAll(".pa-rx-row")]
       .filter((r) => !r.closest(".pa-collapsed"))
-      .map((r) => ruleOf(r.dataset.kind, Number(r.dataset.i)))
+      .map(displayedRule)
       .filter(Boolean);
   }
   function paintDelBar() {
-    const allLive = new Set();
-    for (const g of groups()) for (const r of g.rules) if (r && typeof r === "object") allLive.add(r);
-    for (const r of [...st.delSel]) if (!allLive.has(r)) st.delSel.delete(r);
     const btn = page.querySelector("[data-r=delmany]");
     btn?.classList.toggle("on", st.delMode);
     btn?.setAttribute("aria-pressed", String(st.delMode));
@@ -26992,7 +27133,7 @@ function mountRegexPage(page) {
     delBar.hidden = !st.delMode;
     if (!st.delMode) return;
     list.querySelectorAll(".pa-rx-row").forEach((el2) => {
-      const r = ruleOf(el2.dataset.kind, Number(el2.dataset.i));
+      const r = displayedRule(el2);
       el2.classList.toggle("pa-sel", !!r && st.delSel.has(r));
     });
     const n = st.delSel.size;
@@ -27033,6 +27174,7 @@ function mountRegexPage(page) {
         if (!rule) throw new Error("这条正则已不存在");
         mutate(d, on ? "开启正则" : "关闭正则", (x) => { presetRegexList(x)[i].disabled = !on; });
         if (d.name === currentPresetName()) noteRegexDisplay(rule);
+        return;
       } else if (kind === "char") await setCharRegexOn(currentChar(), i, on);
       else setGlobalRegexOn(i, on);
     } catch (e) {
@@ -27061,7 +27203,7 @@ function mountRegexPage(page) {
       render();
       return false;
     }
-    render();
+    if (kind !== "preset") render();
     return true;
   }
   // 2.12.17 写入一条新正则（新建、复制）：放在 at，返回它的位置；没写成返回 null
@@ -27089,7 +27231,7 @@ function mountRegexPage(page) {
       toast("保存失败：" + e.message, "error");
       return null;
     }
-    render();
+    if (kind !== "preset") render();
     return at;
   }
   // 复制一条：用表单里现在的内容（没保存的修改也带上），放在原来那条后面
@@ -27173,7 +27315,7 @@ function mountRegexPage(page) {
         } else if (kind === "char") await saveCharRegex(currentChar(), i, next);
         else saveGlobalRegex(i, next);
         toast("已保存", "success");
-        render();
+        if (kind !== "preset") render();
         return true;
       }
     } catch (e) {
@@ -27203,7 +27345,7 @@ function mountRegexPage(page) {
     if (!row) return;
     const kind = row.dataset.kind, i = Number(row.dataset.i);
     if (st.delMode) {
-      const r = ruleOf(kind, i);
+      const r = displayedRule(row);
       if (!r) return;
       st.delSel.has(r) ? st.delSel.delete(r) : st.delSel.add(r);
       return paintDelBar();

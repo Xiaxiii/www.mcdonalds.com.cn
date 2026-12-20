@@ -86,7 +86,9 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
     if (button) button.disabled = true;
   };
   // 核心计划同时校验精确重复、同名/同 ID 冲突，并产生最终规则数组。
-  const makePlan = (indices) => planPresetRegexTransfer(sourceDraft, targetDraft, {
+  const preview = {};
+  const makePlan = (indices, final = false) => planPresetRegexTransfer(sourceDraft, targetDraft, {
+    preview: final ? null : preview,
     selectedIndices: indices,
     conflictChoices: Object.fromEntries(choices),
     groupName
@@ -97,7 +99,7 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
     toast("无法预览预设正则：" + error.message, "error");
     return false;
   }
-  const rowInfo = (index) => basePlan.rows.find((row) => row.sourceIndex === index);
+  const rowInfo = (index) => basePlan.rows[index];
   const ruleMarkup = (rule, i) => {
     const info = rowInfo(i);
     const disabled = !rule || typeof rule !== "object" || Array.isArray(rule) || info?.invalid;
@@ -126,8 +128,9 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
     if (!order.open) { list.replaceChildren(); return; }
     list.innerHTML = (plan?.rules || []).map((rule) => `<li>${esc(presetRegexRuleName(rule))} <small>${rule?.disabled ? "关闭" : "开启"} · ${esc(presetRegexRuleScope(rule))}</small></li>`).join("");
   };
+  let groupTimer;
   const refreshPlan = () => {
-    if (staleReason()) markStale();
+    clearTimeout(groupTimer);
     planError = "";
     try { plan = makePlan([...selected]); }
     catch (error) { plan = null; planError = error.message; }
@@ -150,7 +153,12 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
   }, 80);
   body.querySelector("[data-rx-group-name]").addEventListener("input", (event) => {
     groupName = event.target.value.trim();
-    refreshPlan();
+    clearTimeout(groupTimer);
+    const label = body.querySelector("[data-rx-group-preview]");
+    if (!groupName || !label || !plan?.group) return refreshPlan();
+    const reused = targetDraft.preset.extensions?.baibaiToolkit?.regexGroups?.groups?.some((g) => g.name === groupName);
+    label.textContent = `${reused ? "加入已有分组" : "新建分组"}「${groupName}」：${plan.group.memberIds.length} 条`;
+    groupTimer = setTimeout(refreshPlan, 180);
   });
   body.addEventListener("click", (event) => {
     const pick = event.target.closest("[data-rx-pick]")?.dataset.rxPick;
@@ -208,7 +216,8 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
       validate: () => {
         if (staleReason()) { markStale(); toast("来源或目标已变化，请重新预览", "error"); return false; }
         if (!plan || planError || !(plan.stats.added || plan.stats.replaced)) return false;
-        try { validatePresetRegexTransfer(targetDraft, plan, sourceDraft); }
+        clearTimeout(groupTimer);
+        try { plan = makePlan([...selected], true); }
         catch (error) { markStale(); toast(error.message, "error"); return false; }
         return true;
       }
@@ -223,13 +232,12 @@ async function presetRegexDialog(sourceDraft, targetDraft, options = {}) {
         body.querySelector("[data-rx-activation]").textContent = activationText();
         if ((name === sourceDraft.name || name === targetDraft.name || kind === "focus") && staleReason()) markStale();
       });
-      mounted.addEventListener("pa-closed", off, { once: true });
+      mounted.addEventListener("pa-closed", () => { clearTimeout(groupTimer); off(); }, { once: true });
     }
   });
   if (!accepted) return false;
   if (staleReason()) { toast("来源或目标已变化，请重新预览", "error"); return false; }
   try {
-    validatePresetRegexTransfer(targetDraft, plan, sourceDraft);
     mutate(targetDraft, "缝合预设正则", (draft) => applyPresetRegexTransfer(draft, plan, sourceDraft));
     toast(`已缝入分组「${plan.group.name}」：新增 ${plan.stats.added} 条，替换 ${plan.stats.replaced} 条，可撤销`, "success");
     try { await options.afterApply?.(targetDraft, plan, body); }

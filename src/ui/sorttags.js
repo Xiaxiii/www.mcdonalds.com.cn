@@ -24,7 +24,7 @@ async function recommendTagCategories(d, ids, categories) {
 async function sortTagsDialog(d, ids) {
   if (ids.length < 2) return toast("至少选择两条");
   let categories = [...new Set(ids.map((id) => tagKey(d, id).category))];
-  const original = JSON.stringify(d.toPreset());
+  const original = d.rev;
   const body = el(`<div><p class="pa-hint">按条目登记的变量名（如 文风1、文风2）分成几类，调整类别先后；同一类里按编号排。只调整选中的条目，其余条目不动。</p>
     <div class="pa-toolbar pa-tag-ai"><button class="pa-btn pa-btn-s" data-ai type="button" title="用当前连接生成一次顺序，只发送类别和少量条目名">AI 推荐顺序</button></div>
     <div class="pa-tag-order"></div><details><summary>预览结果</summary><div class="pa-tag-preview"></div></details></div>`);
@@ -60,7 +60,7 @@ async function sortTagsDialog(d, ids) {
   paint();
   const ok = await sheet({ title: "按变量名排序", place: "center", body, noFocus: true, actions: [{ label: "取消", value: false }, { label: "应用", kind: "primary", value: true }] });
   if (!ok) return;
-  if (JSON.stringify(d.toPreset()) !== original) return toast("预设已变化，请重新排序", "warning");
+  if (drafts.get(d.name) !== d || d.rev !== original) return toast("预设已变化，请重新排序", "warning");
   const sorted = sortTagIds(d, ids, categories);
   const selected = new Set(ids);
   const byId = new Map(d.order.map((o) => [o.identifier, o]));

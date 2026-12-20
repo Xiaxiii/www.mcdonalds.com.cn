@@ -80,19 +80,20 @@ function presetRegexNextGroupOrder(values) {
   if (!Number.isSafeInteger(next) || next <= last) throw new Error("正则分组顺序超出安全范围，请先核对现有分组顺序");
   return next;
 }
-function planPresetRegexGroup(targetDraft, rules, rows, groupName) {
+function planPresetRegexGroup(targetDraft, rules, rows, groupName, preview = false) {
   if (typeof groupName !== "string" || !groupName.trim()) throw new Error("正则分组名称不能为空，请核对预设名称");
   const existing = presetRegexGroupValue(targetDraft);
   const changedRows = rows.filter((row) => row.action === "append" || row.action === "replace");
   const memberIds = changedRows.map((row) => rules[row.targetIndex].id);
-  if (!memberIds.length) return { group: null, regexGroups: clone(existing) };
+  if (!memberIds.length) return { group: null, regexGroups: preview ? undefined : clone(existing) };
   const counts = new Map();
   for (const rule of rules) if (rule?.id) counts.set(rule.id, (counts.get(rule.id) || 0) + 1);
   if (memberIds.some((id) => counts.get(id) !== 1)) throw new Error("缝入正则的目标编号重复，无法单独分组，请先核对重复编号");
-  const regexGroups = existing === undefined ? { version: 1, groups: [], scripts: {}, ungrouped: { name: "默认分组", collapsed: false } } : clone(existing);
+  const regexGroups = existing === undefined ? { version: 1, groups: [], scripts: {}, ungrouped: { name: "默认分组", collapsed: false } } : preview ? existing : clone(existing);
   const orderOf = (group, index) => group.order === undefined ? index : Number(group.order);
   const sameName = regexGroups.groups.map((value, index) => ({ value, index })).filter(({ value }) => value.name === groupName)
     .sort((left, right) => orderOf(left.value, left.index) - orderOf(right.value, right.index) || left.index - right.index)[0]?.value;
+  if (preview) return { group: { name: groupName, reused: !!sameName, memberIds } };
   let group = sameName;
   if (!group) {
     const reserved = new Set(["__ungrouped", "__pending_assignment", ...regexGroups.groups.map((item) => item.id), ...Object.values(regexGroups.scripts).map((item) => item.groupId)]);
@@ -113,15 +114,19 @@ function planPresetRegexGroup(targetDraft, rules, rows, groupName) {
   return { group: { id: group.id, name: group.name, reused: !!sameName, memberIds }, regexGroups };
 }
 /** 纯计划：保持目标顺序，新规则按来源顺序追加；替换必须明确选择。 */
-function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [], conflictChoices = {}, groupName } = {}) {
+function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [], conflictChoices = {}, groupName, preview = null } = {}) {
   const source = presetRegexList(sourceDraft), target = presetRegexList(targetDraft);
-  const groupSignature = groupName === undefined ? undefined : presetRegexGroupSnapshot(targetDraft);
+  const groupSignature = preview || groupName === undefined ? undefined : presetRegexGroupSnapshot(targetDraft);
   if (!Array.isArray(selectedIndices) || selectedIndices.some((i) => !Number.isInteger(i) || i < 0 || i >= source.length)) throw new Error("所选正则不存在，请重新选择");
   const selected = new Set(selectedIndices);
-  const rules = clone(target);
+  const rules = preview ? target.slice() : clone(target);
   const reserved = new Set(target.map((r) => r?.id).filter((id) => typeof id === "string" && id));
   const replaced = new Set();
-  const targetIdentities = target.map(presetRegexIdentity);
+  const targetIdentities = preview ? (preview.targetIds ||= target.map(presetRegexIdentity)) : target.map(presetRegexIdentity);
+  if (preview && !preview.sourceIds) {
+    preview.sourceIds = source.map(presetRegexIdentity);
+    preview.conflicts = [];
+  }
   const originalIdentities = new Set(targetIdentities.filter((x) => x !== null));
   const identityCounts = new Map();
   const countIdentity = (identity, delta) => {
@@ -131,15 +136,16 @@ function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [
   const rows = [], stats = { added: 0, replaced: 0, skipped: 0 };
   for (let i = 0; i < source.length; i++) {
     const original = source[i], valid = presetRegexRuleValid(original);
-    const identity = presetRegexIdentity(original);
+    const identity = preview ? preview.sourceIds[i] : presetRegexIdentity(original);
     const name = typeof original?.scriptName === "string" ? original.scriptName.trim() : "";
     const id = typeof original?.id === "string" ? original.id : "";
-    const conflicts = target.flatMap((r, index) => {
+    const conflicts = preview?.conflicts[i] || target.flatMap((r, index) => {
       if (!r || typeof r !== "object") return [];
       const sameId = !!id && r.id === id;
       const sameName = !!name && typeof r.scriptName === "string" && r.scriptName.trim() === name;
       return sameId || sameName ? [{ index, id: r.id, name: typeof r.scriptName === "string" && r.scriptName ? r.scriptName : "未命名正则" }] : [];
     });
+    if (preview) preview.conflicts[i] = conflicts;
     const row = { sourceIndex: i, invalid: !valid, duplicate: identity !== null && originalIdentities.has(identity), conflicts, action: "unselected" };
     rows.push(row);
     if (!selected.has(i)) continue;
@@ -154,7 +160,7 @@ function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [
       stats.skipped++;
       continue;
     }
-    const copy = clone(original);
+    const copy = preview ? { ...original } : clone(original);
     if (action === "replace") {
       const index = typeof decision === "object" ? decision?.targetIndex : conflicts.length === 1 ? conflicts[0].index : undefined;
       if (!Number.isInteger(index) || !conflicts.some((c) => c.index === index)) throw new Error("请明确选择要替换的那一条目标正则，或选择保留两份/跳过");
@@ -177,6 +183,10 @@ function planPresetRegexTransfer(sourceDraft, targetDraft, { selectedIndices = [
       stats.added++;
     }
     countIdentity(identity, 1);
+  }
+  if (preview) {
+    const group = groupName === undefined ? null : planPresetRegexGroup(targetDraft, rules, rows, groupName, true).group;
+    return { rows, rules, stats, group };
   }
   const plan = {
     sourceName: sourceDraft.name, targetName: targetDraft.name,

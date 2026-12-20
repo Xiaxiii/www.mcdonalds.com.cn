@@ -117,8 +117,8 @@ async function deleteWorldbook(name) {
   if (/exist|ENOENT|not found/i.test(text)) throw new Error("酒馆找不到这本世界书的文件，刷新页面后再试");
   throw new Error(`酒馆返回 ${r.status}${text && text.length < 80 && !/<\w/.test(text) ? `：${text.trim()}` : ""}`);
 }
-async function backupAll() {
-  return ((await tx("backups", "readonly", (s) => s.getAll())) || []).filter(backupMine);
+async function backupAll(measure = false) {
+  return backupMetadata(null, measure);
 }
 async function backupDel(id) {
   await tx("backups", "readwrite", (s) => s.delete(id));
@@ -128,7 +128,33 @@ function mountCleanKind(kind, box, hooks = {}) {
   const S = { sel: new Set(), busy: false };
   const actBar = (n, size, btns) => n ? `<div class="pa-ck-act"><b>已选 ${n} 个${size ? ` · ${fmtSize(size)}` : ""}</b>${btns}</div>` : "";
   const chk = (id, on, locked) => `<input type="checkbox" data-x="pick" data-k="${esc(id)}" ${on ? "checked" : ""} ${locked ? "disabled" : ""}>`;
-  const toggle = (k, on) => on ? S.sel.add(k) : S.sel.delete(k);
+  let sizes = new Map(), leftNames = [], extensionRows = [];
+  const deleteButton = kind === "char"
+    ? '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel pa-hdel-hard" data-x="del" data-hdel="hard">删除（保留聊天记录）</button>'
+    : '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel" data-x="del" data-hdel="soft">删除</button>';
+  function paintPicked(key) {
+    const selector = key == null ? '[data-x="pick"]' : `[data-x="pick"][data-k="${CSS.escape(key)}"]`;
+    for (const cb of box.querySelectorAll(selector)) {
+      cb.checked = S.sel.has(cb.dataset.k);
+      cb.closest(".pa-crow").classList.toggle("on", cb.checked);
+    }
+    const bytes = [...S.sel].reduce((n, k) => n + (sizes.get(k) || 0), 0);
+    hooks.onSel?.(bytes, S.sel.size);
+    box.querySelector(".pa-ck-act")?.remove();
+    if (S.sel.size) box.insertAdjacentHTML("beforeend", actBar(S.sel.size, bytes, deleteButton));
+    if (leftNames.length) {
+      const n = leftNames.filter((name) => !S.sel.has(name)).length;
+      const header = box.querySelector(".pa-ck-left")?.previousElementSibling;
+      header?.querySelector('[data-x="pickleft"]')?.remove();
+      if (n) header?.insertAdjacentHTML("beforeend", `<button type="button" class="pa-golink" data-x="pickleft">勾选 ${n} 本</button>`);
+    }
+  }
+  box.addEventListener("change", ({ target }) => {
+    if (target.dataset.x !== "pick") return;
+    const k = target.dataset.k;
+    target.checked ? S.sel.add(k) : S.sel.delete(k);
+    paintPicked(k);
+  });
 
   // ---------- 扩展数据 ----------
   if (kind === "ext") {
@@ -154,7 +180,8 @@ function mountCleanKind(kind, box, hooks = {}) {
       }).sort((a, b) => b.size - a.size);
     };
     const draw = () => {
-      const list = rows();
+      const list = extensionRows = rows();
+      sizes = new Map(list.map((r) => [r.k, r.size]));
       const total = list.reduce((n, r) => n + r.size, 0);
       const max = list[0]?.size || 1;
       const pick = list.filter((r) => S.sel.has(r.k));
@@ -197,13 +224,8 @@ function mountCleanKind(kind, box, hooks = {}) {
           ${chk(r.k, S.sel.has(r.k), r.state === "core" || r.state === "used")}
           <span class="pa-crow-main"><b>${esc(r.k)}</b><small class="pa-crow-sub${r.state === "orphan" ? " is-warn" : ""}">${esc(r.label)}</small></span>
           <span class="pa-crow-size"><i class="pa-bar"><b style="width:${Math.max(2, Math.round(r.size / max * 100))}%"></b></i><em>${fmtSize(r.size)} <small class="pa-crow-pct">${pct(r.size)}%</small></em></span></label>`).join("")}</div>
-        ${actBar(pick.length, pickSize, '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel" data-x="del" data-hdel="soft">删除</button>')}`;
+        ${actBar(pick.length, pickSize, deleteButton)}`;
     };
-    box.addEventListener("change", (e) => {
-      if (e.target.dataset.x !== "pick") return;
-      toggle(e.target.dataset.k, e.target.checked);
-      draw();
-    });
     box.addEventListener("click", async (e) => {
       const x = e.target.closest("[data-x]")?.dataset.x;
       if (!x || S.busy) return;
@@ -225,8 +247,8 @@ function mountCleanKind(kind, box, hooks = {}) {
         return draw();
       }
       if (x === "pickorphans") {
-        for (const r of rows()) if (r.state === "orphan") S.sel.add(r.k);
-        return draw();
+        for (const r of extensionRows) if (r.state === "orphan") S.sel.add(r.k);
+        return paintPicked();
       }
       if (x === "del") {
         const keys = [...S.sel];
@@ -283,6 +305,7 @@ function mountCleanKind(kind, box, hooks = {}) {
         S.loadingFull = true;
         Promise.allSettled(need.map((ch) => loadFullChar(ch.avatar))).then(() => { S.loadingFull = false; if (box.isConnected) draw(); });
       }
+      sizes = new Map(chars.map((ch) => [ch.avatar, Number(ch.data_size) || 0]));
       const pickList = chars.filter((ch) => S.sel.has(ch.avatar));
       const pickBytes = pickList.reduce((n, ch) => n + (Number(ch?.data_size) || 0), 0);
       hooks.onStats?.({
@@ -320,13 +343,8 @@ function mountCleanKind(kind, box, hooks = {}) {
             <span class="pa-crow-main"><b>${esc(ch.avatar)}</b><span class="pa-crow-tags">${ch.avatar === cur ? '<span class="pa-chip pa-chip-cot">正在聊天</span>' : ""}${ch === keep && ch.date_last_chat ? '<span class="pa-chip pa-ctag-use">最近聊过</span>' : ""}${ch.date_last_chat ? `<span class="pa-chip pa-chip-dim">${relDay(Number(ch.date_last_chat)).replace("用过", "聊过")}</span>` : '<span class="pa-chip pa-chip-dim">没有聊过</span>'}${ch.chat_size ? `<span class="pa-chip pa-chip-dim">聊天 ${fmtSize(ch.chat_size)}</span>` : ""}</span></span>
             <span class="pa-crow-size"><em>${ch.data_size ? fmtSize(ch.data_size) : ""}</em></span></label>`).join("")}</div>`;
         }).join("") : '<p class="pa-empty">没有发现同名重复的角色卡。</p>'}
-        ${actBar(pickList.length, pickBytes, '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel pa-hdel-hard" data-x="del" data-hdel="hard">删除（保留聊天记录）</button>')}`;
+        ${actBar(pickList.length, pickBytes, deleteButton)}`;
     };
-    box.addEventListener("change", (e) => {
-      if (e.target.dataset.x !== "pick") return;
-      toggle(e.target.dataset.k, e.target.checked);
-      draw();
-    });
     box.addEventListener("click", async (e) => {
       const xb = e.target.closest("[data-x]");
       const x = xb?.dataset.x;
@@ -425,6 +443,8 @@ function mountCleanKind(kind, box, hooks = {}) {
       const pickN = [...S.sel].length;
       const groups = res ? [...res.byHash.values()].filter((g) => g.length > 1) : [];
       const left = res ? res.left.filter((w) => !use[w.name]?.length) : [];
+      sizes = res?.sizeMap || new Map();
+      leftNames = left.map((w) => w.name);
       const dupExtra = groups.reduce((n, g) => n + (g.length - 1), 0);
       const issueCount = res ? (dupExtra + res.empty.length + left.length) : 0;
       const totalBytes = res ? res.totalBytes : 0;
@@ -470,14 +490,9 @@ function mountCleanKind(kind, box, hooks = {}) {
       } else {
         html += '<p class="pa-empty">点击「检查全部世界书」分析重复、空书和已删角色残留。</p>';
       }
-      html += actBar(pickN, pickSize, '<button type="button" class="pa-btn pa-btn-danger-soft pa-hdel" data-x="del" data-hdel="soft">删除</button>');
+      html += actBar(pickN, pickSize, deleteButton);
       box.innerHTML = html;
     };
-    box.addEventListener("change", (e) => {
-      if (e.target.dataset.x !== "pick") return;
-      toggle(e.target.dataset.k, e.target.checked);
-      draw();
-    });
     box.addEventListener("click", async (e) => {
       const x = e.target.closest("[data-x]")?.dataset.x;
       if (!x || S.busy) return;
@@ -517,9 +532,8 @@ function mountCleanKind(kind, box, hooks = {}) {
         return draw();
       }
       if (x === "pickleft") {
-        const use = usage();
-        for (const w of res?.left || []) if (!use[w.name]?.length) S.sel.add(w.name);
-        return draw();
+        for (const name of leftNames) S.sel.add(name);
+        return paintPicked();
       }
       if (x === "del") {
         const list = [...S.sel];
@@ -568,12 +582,12 @@ function mountCleanKind(kind, box, hooks = {}) {
     let info = null;
     const bkIsOpen = () => foldGet("clean", "backup", false);
     const load = async () => {
-      const all = await backupAll().catch(() => []);
+      const all = await backupAll(true).catch(() => []);
       const by = new Map();
       for (const b of all) {
         const g = by.get(b.preset) || by.set(b.preset, { name: b.preset, list: [], size: 0 }).get(b.preset);
         g.list.push(b);
-        g.size += jsonSize(b.data);
+        g.size += b.bytes;
       }
       for (const g of by.values()) g.list.sort((a, b) => b.time - a.time);
       let drafts = 0, draftN = 0;
@@ -598,7 +612,7 @@ function mountCleanKind(kind, box, hooks = {}) {
       const n = backupMax();
       const over = (info?.groups || []).filter((g) => g.list.length > n);
       const list = over.flatMap((g) => g.list.slice(n));
-      return { n, groups: over.length, list, size: list.reduce((t, b) => t + jsonSize(b.data), 0) };
+      return { n, groups: over.length, list, size: list.reduce((t, b) => t + b.bytes, 0) };
     };
     const draw = () => {
       if (!info) { box.innerHTML = setCard() + '<p class="pa-hint">正在统计…</p>'; return; }

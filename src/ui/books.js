@@ -429,8 +429,8 @@ function mountBooks(page) {
     let sum = 0;
     for (const n of inUse) {
       const v = bookTk(st.counts.get(n), (x) => x.on && x.k);
-      if (v === void 0) { sum = void 0; break; }
-      sum += v;
+      if (v === void 0) sum = void 0;
+      else if (sum !== void 0) sum += v;
     }
     tkPaintBar("常驻", sum, `在用的 ${inUse.length} 本书里开着的常驻（蓝灯）条目合计`);
   }
@@ -759,9 +759,9 @@ function mountBooks(page) {
   }
   // 条目页顶部一句：共几条、开着几条；显示 token 时再写开着的条目合计
   function entriesSum() {
-    const all = st.entries || [], onN = all.filter((e) => !e.disable).length;
-    const tk = tkOn() && onN ? `，${tkFmt(bookTk(bookCounts(all))) || "…"} tk` : "";
-    return `共 <b>${all.length}</b> 条，开着 ${onN} 条${tk}`;
+    const counts = st.counts.get(st.open) || bookCounts(st.entries || []);
+    const tk = tkOn() && counts.on ? `，${tkFmt(bookTk(counts)) || "…"} tk` : "";
+    return `共 <b>${counts.total}</b> 条，开着 ${counts.on} 条${tk}`;
   }
   function paintEntries() {
     const box = detail.querySelector(".pa-bk-rows");
@@ -1172,13 +1172,14 @@ function mountBooks(page) {
         a.checked = !on;
         return toast("保存失败：" + err.message, "error");
       }
-      const ent = st.entries?.find((x) => String(x.uid) === r.dataset.uid);
+      if (st.open !== n || !st.entries) { st.counts.delete(n); return; }
+      const ent = st.entries.find((x) => String(x.uid) === r.dataset.uid);
       if (ent) ent.disable = !on;
       r.classList.toggle("pa-off", !on);
       st.counts.set(n, bookCounts(st.entries));
       const sum = detail.querySelector(".pa-bk-sum");
       if (sum && !st.equery.trim()) sum.innerHTML = entriesSum();
-      render();
+      patchRowMeta([n]);
       return;
     }
     if (e.target.closest(".pa-switch")) return;
@@ -1252,7 +1253,10 @@ function mountBooks(page) {
       if (x.textContent !== t) x.textContent = t;
     });
     const sum = detail.querySelector(".pa-bk-sum");
-    if (sum && !st.equery.trim()) sum.innerHTML = entriesSum();
+    if (sum && !st.equery.trim()) {
+      const html = entriesSum();
+      if (sum.innerHTML !== html) sum.innerHTML = html;
+    }
   });
   return {
     tkRepaint,

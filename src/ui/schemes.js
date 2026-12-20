@@ -300,13 +300,36 @@ function mountSchemes(page, { after } = {}) {
   const groupKey = (s) => view() === "preset" ? s.preset : view() === "persona" ? s.persona ? s.personaName || s.persona : "" : schemeCharKey(s);
   const groupName = (k) => view() === "char" ? charNameOf(k) : k || (view() === "persona" ? "没记人设" : "");
   // 「使用中」要和酒馆实际生效的一致：预设正在用、开关一致、人设和 API 站点也对得上
-  let layers, lastLayers;
-  // 只比较开关和连接标识，不在轮询时复制提示词正文。
-  function stateKey(name, source, snapshot) {
-    const preset = source?.preset;
-    const { source: api, url, model, secretId } = liveConnection();
-    return JSON.stringify([name, currentCharKey(), chatKeyNow(), currentPersona(), api, url, model, secretId,
-      preset?.prompt_order, preset?.extensions?.baibaiToolkit?.presetPromptGroups?.groups, snapshot]);
+  let layers, lastSwitches, timer, renderFrame;
+  let presets, states;
+  // 部分宿主会直接修改开关而不发送事件。只比较基本值，跳过提示词、快照和分组明细。
+  function liveSwitches() {
+    const name = currentPresetName(), d = drafts.get(name);
+    let preset = d?.preset;
+    if (name && !d?.dirty) try { preset = presetView(name); } catch {}
+    const ci = currentChar();
+    const values = [name, currentCharKey(), chatKeyNow(), currentPersona(), chatBook(), ci && ownBookOff(ci.key)];
+    for (const books of [globalBooks(), ci ? charExtraBooks(ci.key) : []]) values.push(books.length, ...books);
+    for (const rules of [globalRegexList(), ci ? charRegexList(ci) : [], preset?.extensions?.regex_scripts]) {
+      if (!Array.isArray(rules)) continue;
+      values.push(rules.length);
+      for (const rule of rules) values.push(schemeRuleKey(rule), !!rule?.disabled);
+    }
+    for (const po of preset?.prompt_order || []) {
+      for (const o of po.order || []) values.push(o.identifier, o.enabled);
+    }
+    for (const g of preset?.extensions?.baibaiToolkit?.presetPromptGroups?.groups || []) values.push(g.id, g.enabled);
+    return values;
+  }
+  function watchSwitches() {
+    clearTimeout(timer);
+    if (!draftViewVisible(page) || document.hidden) return;
+    timer = setTimeout(() => {
+      if (!draftViewVisible(page) || document.hidden) return;
+      const now = liveSwitches();
+      if (now.length !== lastSwitches.length || now.some((v, i) => v !== lastSwitches[i])) render();
+      else watchSwitches();
+    }, 2500);
   }
   function schemeState(s, d) {
     if (!d || s.preset !== d.name || currentPresetName() !== s.preset) return { on: false, diff: [] };
@@ -323,7 +346,7 @@ function mountSchemes(page, { after } = {}) {
     const cur = currentPresetName();
     const persona = listPersonas().find((p) => p.avatar === currentPersona())?.name || "";
     const conn = liveConn();
-    const match = all().find((x) => schemeState(x, d).on);
+    const match = all().find((x) => states.get(x).on);
     const bind = bindingNow();
     const bound = bind ? all().find((x) => x.id === bind.id) : null;
     const connHtml = conn
@@ -344,9 +367,9 @@ function mountSchemes(page, { after } = {}) {
   function row(s, d) {
     const bind = bindingNow();
     const bound = bind?.id === s.id ? bind.scope : null;
-    const { diff, on } = schemeState(s, d);
+    const { diff, on } = states.get(s);
     const conn = schemeConn(s);
-    const archived = !listPresets().includes(s.preset) && archiveList().some((x) => x.name === s.preset);
+    const archived = !presets.has(s.preset) && archiveList().some((x) => x.name === s.preset);
     const meta = [
       view() !== "preset" ? esc(s.preset) + (archived ? "（已归档）" : "") : "",
       view() !== "persona" ? s.persona ? esc(s.personaName || s.persona) : "" : "",
@@ -368,6 +391,30 @@ function mountSchemes(page, { after } = {}) {
         ${on ? '<button class="pa-chip pa-scheme-onchip" type="button" data-a="apply" title="再次恢复方案记录的各项状态">使用中</button>' : '<button class="pa-swpill" type="button" data-a="apply" title="恢复方案记录的各项状态">切换</button>'}
         <button class="pa-icon-btn" data-a="edit" aria-label="编辑方案" title="编辑">${ICON.pencil}</button></div>`;
   }
+  function paintPicked(sync = false) {
+    delBar.hidden = !picking;
+    if (picking) {
+      delBar.querySelector(".pa-selcount").textContent = `已选 ${picked.size} 个`;
+      delBar.querySelector("[data-s=pickall]").textContent = all().length && all().every((x) => picked.has(x.id)) ? "取消全选" : "全选";
+      const del = delBar.querySelector("[data-s=delpicked]");
+      del.disabled = !picked.size;
+      del.textContent = picked.size ? `删除 ${picked.size} 个` : "删除";
+    }
+    page.classList.toggle("pa-schemes-picking", picking);
+    if (!sync) return;
+    for (const section of box.querySelectorAll(".pa-sgroup")) {
+      const inputs = section.querySelectorAll('[data-a="pick"]');
+      if (!inputs.length) continue;
+      let n = 0;
+      for (const input of inputs) {
+        input.checked = picked.has(input.closest(".pa-srow").dataset.id);
+        if (input.checked) n++;
+      }
+      const group = section.querySelector('[data-a="pickgroup"]');
+      group.checked = n === inputs.length;
+      group.indeterminate = n > 0 && n < inputs.length;
+    }
+  }
   function render() {
     let d = null;
     try {
@@ -382,20 +429,15 @@ function mountSchemes(page, { after } = {}) {
     });
     page.querySelectorAll(".pa-sview").forEach((x) => { x.hidden = !all().length; });
     layers = schemeLive(d);
-    lastLayers = stateKey(d?.name, d, layers);
+    presets = new Set(listPresets());
+    states = new Map(all().map((s) => [s, schemeState(s, d)]));
+    lastSwitches = liveSwitches();
+    watchSwitches();
     renderNow(d);
     for (const id of [...picked]) if (!all().some((x) => x.id === id)) picked.delete(id);
     if (picking && !all().length) picking = false;
     page.querySelector(".pa-scheme-pick").innerHTML = all().length ? `<button class="pa-icon-btn pa-del${picking ? " on" : ""}" data-s="${picking ? "pickoff" : "pickon"}" aria-pressed="${picking}" aria-label="勾选删除方案" title="勾选删除方案">${ICON.trash}</button>` : "";
-    delBar.hidden = !picking;
-    if (picking) {
-      delBar.querySelector(".pa-selcount").textContent = `已选 ${picked.size} 个`;
-      delBar.querySelector("[data-s=pickall]").textContent = all().length && all().every((x) => picked.has(x.id)) ? "取消全选" : "全选";
-      const del = delBar.querySelector("[data-s=delpicked]");
-      del.disabled = !picked.size;
-      del.textContent = picked.size ? `删除 ${picked.size} 个` : "删除";
-    }
-    page.classList.toggle("pa-schemes-picking", picking);
+    paintPicked();
     // 当前角色在用的预设还没有方案：提示一句
     const ck = hasChat() ? currentCharKey() : null;
     const cur = currentPresetName();
@@ -549,8 +591,12 @@ function mountSchemes(page, { after } = {}) {
     if (sv === "pickall") {
       const allOn = all().every((x) => picked.has(x.id));
       for (const x of all()) allOn ? picked.delete(x.id) : picked.add(x.id);
-      if (!allOn) for (const x of all()) foldSet("schemes", view() + "|" + groupKey(x), true);
-      return render();
+      if (!allOn && box.querySelector(".pa-sgroup:not(.open)")) {
+        for (const x of all()) foldSet("schemes", view() + "|" + groupKey(x), true);
+        return render();
+      }
+      for (const cb of box.querySelectorAll('[data-a="pickgroup"]')) cb.checked = !allOn;
+      return paintPicked(true);
     }
     if (sv === "pickon" || sv === "pickoff") {
       picking = sv === "pickon";
@@ -578,13 +624,16 @@ function mountSchemes(page, { after } = {}) {
       const k = e.target.closest(".pa-sgroup").dataset.k;
       const ids = all().filter((x) => String(groupKey(x)) === k).map((x) => x.id);
       for (const id of ids) e.target.checked ? picked.add(id) : picked.delete(id);
-      if (e.target.checked) foldSet("schemes", view() + "|" + k, true);
-      return render();
+      if (e.target.checked && !e.target.closest(".pa-sgroup").classList.contains("open")) {
+        foldSet("schemes", view() + "|" + k, true);
+        return render();
+      }
+      return paintPicked(true);
     }
     if (a === "pick") {
       const id = e.target.closest(".pa-srow").dataset.id;
       e.target.checked ? picked.add(id) : picked.delete(id);
-      return render();
+      return paintPicked(true);
     }
     if (picking && e.target.closest(".pa-srow")) return;
     // 2.12.19 分组呼吸展开、收起，箭头跟着转
@@ -616,16 +665,23 @@ function mountSchemes(page, { after } = {}) {
   page.addEventListener("keydown", (e) => {
     if ((e.key === "Enter" || e.key === " ") && e.target.matches?.(".pa-sghead")) { e.preventDefault(); e.target.click(); }
   });
-  const off = onDraftChange((name, kind) => {
-    if (kind !== "status" && draftViewVisible(page)) render();
-  });
-  // 宿主原生正则和世界书开关不一定发送事件，只在方案页可见时检查轻量状态。
-  const timer = setInterval(() => {
-    if (!draftViewVisible(page) || document.hidden || !page.getClientRects().length) return;
-    const name = currentPresetName(), d = drafts.get(name);
-    let source = d;
-    if (!d?.dirty && name) try { source = { preset: presetView(name) }; } catch {}
-    if (stateKey(source && name, source, schemeLive(source)) !== lastLayers) render();
-  }, 900);
-  return { render, destroy() { clearInterval(timer); off(); } };
+  const refresh = () => {
+    if (renderFrame || document.hidden || !draftViewVisible(page)) return;
+    renderFrame = requestAnimationFrame(() => {
+      renderFrame = 0;
+      if (draftViewVisible(page)) render();
+    });
+  };
+  const off = onDraftChange((name, kind) => { if (kind !== "status") refresh(); });
+  const c = ctx(), events = c.eventTypes || c.event_types || {};
+  const observed = [events.CHAT_CHANGED, events.WORLDINFO_SETTINGS_UPDATED, events.CHATCOMPLETION_MODEL_CHANGED].filter(Boolean);
+  for (const event of observed) c.eventSource.on(event, refresh);
+  document.addEventListener("visibilitychange", refresh);
+  return { render, destroy() {
+    clearTimeout(timer);
+    cancelAnimationFrame(renderFrame);
+    off();
+    for (const event of observed) c.eventSource.removeListener?.(event, refresh);
+    document.removeEventListener("visibilitychange", refresh);
+  } };
 }

@@ -278,8 +278,7 @@ function measureLoad() {
 
 // ---- 全部预设在内存里的大小（序列化后的统计量，不是网络传输量）
 var PRESET_APIS = [["openai", "聊天补全"], ["textgenerationwebui", "文本补全"], ["kobold", "KoboldAI"], ["novel", "NovelAI"]];
-function allPresetSizes() {
-  const out = [];
+function* presetSizeRows() {
   for (const [api] of PRESET_APIS) {
     try {
       const list = ctx().getPresetManager(api)?.getPresetList?.();
@@ -288,13 +287,30 @@ function allPresetSizes() {
       const idxOf = (n) => Array.isArray(list.preset_names) ? list.preset_names.indexOf(n) : list.preset_names[n];
       for (const n of names) {
         if (api === "openai" && n === "gui") continue;
-        const data = api === "openai" && n === currentPresetName() ? (() => { try { return readPreset(n); } catch { return null; } })() : list.presets?.[idxOf(n)];
-        if (data) out.push({ api, name: n, size: presetSize(data) });
+        const data = api === "openai" && n === currentPresetName() ? (() => { try { return presetView(n); } catch { return null; } })() : list.presets?.[idxOf(n)];
+        if (data) yield { api, name: n, size: presetSize(data) };
       }
     } catch {
     }
   }
-  return out.sort((a, b) => b.size - a.size);
+}
+function allPresetSizes() {
+  return [...presetSizeRows()].sort((a, b) => b.size - a.size);
+}
+async function measureRows(rows) {
+  const out = [];
+  let start = performance.now();
+  for (const row of rows) {
+    out.push(row);
+    if (performance.now() - start >= 6) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
+  return out;
+}
+function* extensionSizeRows(es) {
+  for (const key of Object.keys(es)) yield { key, size: jsonSize(es[key]) };
 }
 // 估算：这么多字节（内存中序列化大小）的预设，大约占设置下载里多少实际传输。
 // 按「本次设置请求的实际传输 ÷ 内存中设置和预设的总大小」等比例折算，假设压缩率均匀。拿不到实际传输时不估算。

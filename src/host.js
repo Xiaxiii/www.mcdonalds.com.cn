@@ -894,9 +894,26 @@ function queueBackupPrune(preset) {
   const idle = globalThis.requestIdleCallback;
   backupPrunes.set(preset, idle ? idle(() => run(), { timeout: 5e3 }) : setTimeout(run, 2e3));
 }
+// 游标逐条释放正文。只有清理页统计容量时计量，恢复和下载按 id 单独读取。
+async function backupMetadata(preset, measure = false) {
+  const rows = [];
+  await tx("backups", "readonly", (store) => {
+    const request = preset == null ? store.openCursor() : store.index("preset").openCursor(preset);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const b = cursor.value;
+      if (backupMine(b)) {
+        const { id, preset, user, reason, customName, time } = b;
+        rows.push({ id, preset, user, reason, customName, time, bytes: measure ? jsonSize(b.data) : 0 });
+      }
+      cursor.continue();
+    };
+  });
+  return rows;
+}
 async function backupList(preset) {
-  const all = await tx("backups", "readonly", (s) => s.index("preset").getAll(preset));
-  return (all || []).filter(backupMine).sort((a, b) => b.time - a.time);
+  return (await backupMetadata(preset)).sort((a, b) => b.time - a.time);
 }
 async function backupGet(id) {
   return tx("backups", "readonly", (s) => s.get(id));

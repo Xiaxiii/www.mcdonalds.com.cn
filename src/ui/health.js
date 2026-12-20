@@ -245,20 +245,31 @@ async function collectHealth() {
   const c2 = ctx();
   const m = measureLoad();
   const out = { ...m, warn: [], tips: [] };
-  out.presets = allPresetSizes();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  out.presets = (await measureRows(presetSizeRows())).sort((a, b) => b.size - a.size);
   out.presetTotal = out.presets.reduce((n, x) => n + x.size, 0);
   out.presetByApi = PRESET_APIS.map(([api, label]) => {
     const l = out.presets.filter((x) => x.api === api);
     return { api, label, n: l.length, size: l.reduce((n, x) => n + x.size, 0) };
   }).filter((x) => x.n);
   const es = c2.extensionSettings || {};
-  out.extData = Object.keys(es).map((k) => ({ key: k, size: jsonSize(es[k]) })).sort((a, b) => b.size - a.size);
+  out.extData = (await measureRows(extensionSizeRows(es))).sort((a, b) => b.size - a.size);
   out.extDataTotal = out.extData.reduce((n, x) => n + x.size, 0);
   const chars = c2.characters || [];
   out.charCount = chars.length;
   out.lazyChars = chars.length > 0 && chars.some((ch) => ch?.shallow);
   out.chatLen = (c2.chat || []).length;
-  out.chatSize = jsonSize(c2.chat || []);
+  // 逐条计量，保留消息附带的候选回复、元数据和转义开销。
+  const chat = (c2.chat || []).slice();
+  out.chatSize = 2 + Math.max(0, chat.length - 1);
+  let start = performance.now();
+  for (const message of chat) {
+    out.chatSize += jsonSize(message);
+    if (performance.now() - start >= 6) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      start = performance.now();
+    }
+  }
   const pu = c2.powerUserSettings || {};
   out.autoLoadChat = pu.auto_load_chat;
   out.chatTruncation = pu.chat_truncation;

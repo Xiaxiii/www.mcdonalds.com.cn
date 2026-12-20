@@ -225,6 +225,8 @@ function mountRegexPage(page) {
   function hit(rule, q) {
     return !q || presetRegexRuleName(rule).toLowerCase().includes(q) || String(rule?.findRegex || "").toLowerCase().includes(q);
   }
+  let displayedRules = new Map();
+  const displayedRule = (el) => displayedRules.get(el.dataset.kind)?.[Number(el.dataset.i)];
   function render() {
     picker.refresh();
     try { picker.set(focusPreset()); } catch {}
@@ -244,7 +246,13 @@ function mountRegexPage(page) {
         </div>`;
     };
     const onCount = (g, idx) => idx.filter((i) => g.rules[i] && !g.rules[i].disabled).length;
-    for (const g of groups()) {
+    const sections = groups();
+    displayedRules = new Map(sections.map((g) => [g.kind, g.rules.slice()]));
+    if (st.delSel.size) {
+      const live = new Set(sections.flatMap((g) => g.rules));
+      for (const r of st.delSel) if (!live.has(r)) st.delSel.delete(r);
+    }
+    for (const g of sections) {
       const idx = g.rules.map((r, i) => i).filter((i) => g.rules[i] && typeof g.rules[i] === "object" && hit(g.rules[i], q));
       if (q && !idx.length) continue;
       shownAny = shownAny || idx.length > 0;
@@ -282,13 +290,10 @@ function mountRegexPage(page) {
   function visibleRules() {
     return [...list.querySelectorAll(".pa-rx-row")]
       .filter((r) => !r.closest(".pa-collapsed"))
-      .map((r) => ruleOf(r.dataset.kind, Number(r.dataset.i)))
+      .map(displayedRule)
       .filter(Boolean);
   }
   function paintDelBar() {
-    const allLive = new Set();
-    for (const g of groups()) for (const r of g.rules) if (r && typeof r === "object") allLive.add(r);
-    for (const r of [...st.delSel]) if (!allLive.has(r)) st.delSel.delete(r);
     const btn = page.querySelector("[data-r=delmany]");
     btn?.classList.toggle("on", st.delMode);
     btn?.setAttribute("aria-pressed", String(st.delMode));
@@ -296,7 +301,7 @@ function mountRegexPage(page) {
     delBar.hidden = !st.delMode;
     if (!st.delMode) return;
     list.querySelectorAll(".pa-rx-row").forEach((el2) => {
-      const r = ruleOf(el2.dataset.kind, Number(el2.dataset.i));
+      const r = displayedRule(el2);
       el2.classList.toggle("pa-sel", !!r && st.delSel.has(r));
     });
     const n = st.delSel.size;
@@ -337,6 +342,7 @@ function mountRegexPage(page) {
         if (!rule) throw new Error("这条正则已不存在");
         mutate(d, on ? "开启正则" : "关闭正则", (x) => { presetRegexList(x)[i].disabled = !on; });
         if (d.name === currentPresetName()) noteRegexDisplay(rule);
+        return;
       } else if (kind === "char") await setCharRegexOn(currentChar(), i, on);
       else setGlobalRegexOn(i, on);
     } catch (e) {
@@ -365,7 +371,7 @@ function mountRegexPage(page) {
       render();
       return false;
     }
-    render();
+    if (kind !== "preset") render();
     return true;
   }
   // 2.12.17 写入一条新正则（新建、复制）：放在 at，返回它的位置；没写成返回 null
@@ -393,7 +399,7 @@ function mountRegexPage(page) {
       toast("保存失败：" + e.message, "error");
       return null;
     }
-    render();
+    if (kind !== "preset") render();
     return at;
   }
   // 复制一条：用表单里现在的内容（没保存的修改也带上），放在原来那条后面
@@ -477,7 +483,7 @@ function mountRegexPage(page) {
         } else if (kind === "char") await saveCharRegex(currentChar(), i, next);
         else saveGlobalRegex(i, next);
         toast("已保存", "success");
-        render();
+        if (kind !== "preset") render();
         return true;
       }
     } catch (e) {
@@ -507,7 +513,7 @@ function mountRegexPage(page) {
     if (!row) return;
     const kind = row.dataset.kind, i = Number(row.dataset.i);
     if (st.delMode) {
-      const r = ruleOf(kind, i);
+      const r = displayedRule(row);
       if (!r) return;
       st.delSel.has(r) ? st.delSel.delete(r) : st.delSel.add(r);
       return paintDelBar();
