@@ -48,6 +48,43 @@ const ICON_GRIP = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" s
 const CHECK_MARK = '<span class="pa-mcheck" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>';
 // 2.15.0 模型框右端的上下双箭头（RareUI 选择器的 ChevronsUpDown）：面板以当前模型为中心向上下展开
 const UPDOWN_SVG = '<svg viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>';
+// 仅记录本机最近一天的实际回复和手动测试，不保存消息内容或错误原文。
+function modelHistoryKey() {
+  return "mcdonalds:model-history:" + userHandle();
+}
+function modelScope(site, key = site) {
+  return JSON.stringify([site.source, (site.url || "").replace(/\/+$/, ""), key?.secretId || key?.localId || ""]);
+}
+function recentModels() {
+  try {
+    const now = Date.now();
+    return JSON.parse(localStorage.getItem(modelHistoryKey()) || "[]").filter((r) => r?.t <= now && now - r.t < 864e5);
+  } catch { return []; }
+}
+function noteModel(live, result) {
+  if (!live?.model || !live.source) return;
+  const scope = modelScope(live);
+  const list = recentModels().filter((r) => r.scope !== scope || r.model !== live.model);
+  list.unshift({ scope, model: live.model, result, t: Date.now() });
+  try { localStorage.setItem(modelHistoryKey(), JSON.stringify(list.slice(0, 200))); } catch {}
+  scheduleConnSync();
+}
+function bindModelHistory(on, events) {
+  let pending = null;
+  on(events.GENERATION_STARTED, (type, opts, dry) => {
+    if (dry || type === "quiet" || type === "impersonate") return;
+    const live = liveConnection();
+    pending = live.mainApi === "openai" ? live : null;
+  });
+  on(events.MESSAGE_RECEIVED, (i) => {
+    const msg = ctx().chat?.[i];
+    if (!pending || !msg || msg.is_user || msg.is_system || !msg.mes?.trim()) return;
+    const live = liveConnection();
+    if (modelScope(pending) === modelScope(live) && pending.model === live.model) noteModel(pending, "已回复");
+    pending = null;
+  });
+  for (const event of [events.GENERATION_STOPPED, events.GENERATION_ENDED, events.CHAT_CHANGED]) on(event, () => { pending = null; });
+}
 // 分类规则与手动选择分开保存。旧版只有 keyword，继续按单个字面字符串匹配。
 function modelTerms(value) {
   return value.split(/[,，、]/).map((v) => v.trim()).filter(Boolean);
@@ -89,8 +126,36 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
   const cats = () => site?.modelCats || [];
   const canCat = !!site || familyGroups(all).length > 1;
   const views = [["model", "按模型"], ...canCat ? [["cat", "按分类"]] : [], ...multi ? [["group", "按分组"]] : []];
+  const history = new Map();
+  const recent = [];
+  const successful = new Set();
+  if (site) {
+    const records = recentModels();
+    for (const k of multi ? keys : [site]) {
+      const scope = modelScope(site, k);
+      const rows = new Map();
+      history.set(k, rows);
+      for (const r of records) {
+        if (r.scope !== scope || !allSet.has(r.model) || multi && !ownersOf.get(r.model).includes(k)) continue;
+        rows.set(r.model, r);
+        if (r.result !== "测试失败") {
+          recent.push({ ...r, k });
+          successful.add(r.model);
+        }
+      }
+    }
+    recent.sort((a, b) => b.t - a.t);
+    if (recent.length) views.push(["recent", "近期成功"]);
+  }
+  const status = (m, k) => {
+    const r = history.get(k)?.get(m);
+    if (!r) return "";
+    const minutes = Math.floor((Date.now() - r.t) / 60000);
+    const ago = minutes < 1 ? "刚刚" : minutes < 60 ? minutes + "分钟前" : Math.floor(minutes / 60) + "小时前";
+    return `<small class="pa-hint">${ago}${esc(r.result)}</small>`;
+  };
   const saved = (site && (multi || site.modelView) ? site.modelView : settings().modelView) || "";
-  let mode = { family: "cat", cat: "cat", group: "group" }[saved] || "model";
+  let mode = { family: "cat", cat: "cat", group: "group", recent: "recent" }[saved] || "model";
   if (!views.some(([v]) => v === mode)) mode = "model";
   // 默认展开：多密钥的第一个分组；当前模型所在的第一个分类，没有就是它的系列
   const firstCat = cats().find((c) => members(c).has(cur));
@@ -122,16 +187,22 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
   const query = () => input.value.trim();
   const hit = (m) => {
     const ql = query().toLowerCase();
-    return !ql || m.toLowerCase().includes(ql);
+    return (mode !== "recent" || successful.has(m)) && (!ql || m.toLowerCase().includes(ql));
   };
   const chip = (m, k) => {
     const on = m === cur && k.id === curKey;
-    return `<button type="button" class="pa-kchip${on ? " on" : ""}" data-m="${esc(m)}" data-k="${esc(k.id)}" aria-pressed="${on}">${esc(kname(k))}</button>`;
+    return `<button type="button" class="pa-kchip${on ? " on" : ""}" data-m="${esc(m)}" data-k="${esc(k.id)}" aria-pressed="${on}">${esc(kname(k))}${status(m, k)}</button>`;
   };
   const selRow = (m) => `<button type="button" class="pa-mpick-item pa-selrow${sel.has(m) ? " picked" : ""}" style="${ROW_STYLE}" data-sel="${esc(m)}" aria-label="${esc(m)}" aria-pressed="${sel.has(m)}"><span class="pa-mrow"><span class="pa-selbox" aria-hidden="true"></span>${modelLabel(m)}</span></button>`;
+  const six = monitorGet(site).table;
+  const metrics = monitorIndex(six);
+  const pickerLabel = (m) => {
+    const r = metrics.get(sixKey(m));
+    return !r ? modelLabel(m) : `<span class="pa-six-name">${modelLabel(m)}<small>监控 · ${esc(six.group || "本站")} · ${monitorMetric(r)} · ${monitorTime(six.t)}</small></span>`;
+  };
   const plainRow = (m, k = null) => {
     const on = m === cur && (!multi || k?.id === curKey);
-    return `<button class="pa-mpick-item${on ? " on" : ""}" style="${ROW_STYLE}" data-m="${esc(m)}"${k ? ` data-k="${esc(k.id)}"` : ""} title="${esc(m)}" aria-label="${esc(m)}"${on ? ' aria-current="true"' : ""}><span class="pa-mrow">${modelLabel(m)}${on ? CHECK_MARK : ""}</span></button>`;
+    return `<button class="pa-mpick-item${on ? " on" : ""}" style="${ROW_STYLE}" data-m="${esc(m)}"${k ? ` data-k="${esc(k.id)}"` : ""} title="${esc(m)}" aria-label="${esc(m)}"${on ? ' aria-current="true"' : ""}><span class="pa-mrow">${pickerLabel(m)}${mode === "recent" && k ? `<em class="pa-chip">${esc(kname(k))}</em>` : ""}${status(m, k || site)}${on ? CHECK_MARK : ""}</span></button>`;
   };
   const keyRow = (m) => {
     const owners = ownersOf.get(m);
@@ -143,7 +214,7 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
       const shown = owners.find((k) => on && k.id === curKey) || owners[0];
       tail = chip(m, shown) + `<button type="button" class="pa-kmore" data-more="${esc(m)}" aria-expanded="false" aria-label="还有 ${owners.length - 1} 个分组">+${owners.length - 1}</button>`;
     }
-    return `<div class="pa-krow${on ? " on" : ""}"><button type="button" class="pa-kname" data-m="${esc(m)}" data-k="${esc(owners[0].id)}" title="${esc(m)}" aria-label="${esc(m)}"${on ? ' aria-current="true"' : ""}><span class="pa-mrow">${modelLabel(m)}${on ? CHECK_MARK : ""}</span></button>${tail}</div>`;
+    return `<div class="pa-krow${on ? " on" : ""}"><button type="button" class="pa-kname" data-m="${esc(m)}" data-k="${esc(owners[0].id)}" title="${esc(m)}" aria-label="${esc(m)}"${on ? ' aria-current="true"' : ""}><span class="pa-mrow">${pickerLabel(m)}${on ? CHECK_MARK : ""}</span></button>${tail}</div>`;
   };
   const row = (m) => selecting ? selRow(m) : multi ? keyRow(m) : plainRow(m);
   const custom = () => {
@@ -162,7 +233,11 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
       qClosed.clear();
       qLast = q;
     }
-    if (mode === "model") {
+    if (mode === "recent") {
+      const hits = recent.filter((r) => hit(r.model));
+      box.innerHTML = '<p class="pa-hint">近 24 小时收到回复或测试成功的模型</p>' +
+        ((selecting ? [...new Set(hits.map((r) => r.model))].map(selRow) : hits.map((r) => plainRow(r.model, multi ? r.k : null))).join("") || '<p class="pa-hint">没有匹配的记录</p>');
+    } else if (mode === "model") {
       box.innerHTML = custom() + all.filter(hit).map(row).join("") || none;
     } else if (mode === "cat") {
       const grouped = new Set();
@@ -313,7 +388,7 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
       const b = e.target.closest("[data-v]");
       if (!b || b.dataset.v === mode) return;
       mode = b.dataset.v;
-      if (site && (multi || site.modelView || site.modelCats?.length)) site.modelView = mode;
+      if (site && (mode === "recent" || multi || site.modelView || site.modelCats?.length)) site.modelView = mode;
       else settings().modelView = mode;
       saveSettings();
       paint();
@@ -784,9 +859,17 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const b = balanceSummary(live);
     if (!b.supported || !balShown()) return "";
     const cur = b.last?.cur || "$";
-    const apiBal = b.last && !b.last.unl && b.last.bal != null ? fmtMoney(b.last.bal, cur) : "";
+    const apiBal = (!b.manual || b.last?.acct) && b.last && !b.last.unl && b.last.bal != null ? fmtMoney(b.last.bal, cur) : "";
     const total = apiBal || (b.manual ? fmtMoney(b.manual.amount, b.manual.cur) : b.last?.unl ? "不限额度" : "");
-    const used = b.last ? [`${b.round && !b.round.gen ? "距上次查询" : "上一轮"} ${b.round ? fmtMoney(b.round.v, cur) : "—"}`, `24h ${b.d1.pairs ? fmtMoney(b.d1.sum, cur) : "—"}`] : [];
+    let pause = "";
+    if (!apiBal && b.manual) {
+      if (b.err) pause = "查询失败，手填余额未更新";
+      else if (!b.last || b.last.t < b.site.manualBalance.at) pause = "等待首次同步";
+      else if (b.last.cur !== b.manual.cur) pause = "币种不同，已暂停扣减";
+      else if (b.last.used == null && b.last.bal == null) pause = "无用量数据，已暂停扣减";
+      else if (b.round && b.round.v == null) pause = "用量无法比较，已重新同步起点";
+    }
+    const used = pause ? [pause] : b.err && b.last ? ["上次查询结果"] : b.last ? [`${b.round && !b.round.gen ? "距上次查询" : "上一轮"} ${b.round ? fmtMoney(b.round.v, cur) : "—"}`, `24h ${b.d1.pairs ? fmtMoney(b.d1.sum, cur) : "—"}`] : [];
     const canSet = !apiBal && b.site;
     const when = b.busy ? "正在查询…" : b.last ? `${hm(b.last.t)} 更新` : "尚未查询";
     const manual = !apiBal && b.manual ? '<span class="pa-chip pa-chip-dim" title="手填的余额，按每次查到的用量扣减">手填</span>' : b.last?.acct && apiBal ? '<span class="pa-chip pa-chip-dim" title="站点账户的余额，用系统访问令牌查询">账户</span>' : "";
@@ -798,7 +881,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
         <span class="pa-kv-k">余额</span>
         <div class="pa-kv-v pa-bal-top"><span class="pa-bal-main">${total ? `<b class="pa-bal-total pa-num" title="${esc(when)}">${esc(total)}</b>${manual}` : `<span class="pa-bal-time">${esc(when)}</span>`}${sub ? `<small class="pa-bal-used pa-num" title="${esc(when)}">${esc(sub)}</small>` : ""}</span>
           <button class="pa-icon-btn pa-bal-q has-morph" data-a="balq" type="button" aria-label="查询余额" title="查询余额（${esc(when)}）"${b.busy ? " disabled" : ""}>${icoMorph(ICON.refresh, b.busy ? "busy" : "idle")}</button></div>
-        ${b.err ? `<p class="pa-live-res bad pa-kv-full">${RES_BAD}${esc(b.err)}</p>` : ""}
+        ${b.err ? `<p class="pa-live-res bad pa-kv-full">${RES_BAD}${esc(b.err)}${live.source === "custom" && b.site && !b.site.acct ? "。可在「账户设置」尝试查询账户余额。" : ""}</p>` : ""}
         <span class="pa-kv-k">自动</span>
         <div class="pa-kv-v pa-bal-acts"><span class="pa-bal-autot">每轮对话后查询${links ? `<span class="pa-bal-links">${links}</span>` : ""}</span><label class="pa-switch pa-bal-auto" title="每轮生成后自动查询余额"><input type="checkbox" data-o="balauto" aria-label="每轮生成后自动查询余额" ${settings().balanceAuto ? "checked" : ""}><i></i></label></div>
       </div>`;
@@ -872,6 +955,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
               ${active ? `<button class="pa-icon-btn pa-live-edit" data-a="edit" type="button" aria-label="编辑站点" title="编辑站点（网址、密钥、备注、删除）">${ICON.pencil}</button>` : ""}</span></header>
             ${sub && sub !== src?.label ? `<p class="pa-live-url pa-mono" title="${esc(sub)}">${esc(sub)}</p>` : ""}
             <div class="pa-live-model model-box">${modelBtn(live.model, 'data-a="livemodel"', !!refreshed || liveModels.length > 0 || sameSite && (siteMulti(active) || legacyModelList(active, live).length > 0), ak ? keyName(active, ak) : "")}</div>
+            ${monitorSummary(live)}
           </div>
           ${balSupported(live.source) ? `<div class="pa-acc pa-bal-acc${bal ? " open" : ""}">${bal}</div>` : ""}
           ${(() => { const st = streamRow(); return st ? `<div class="pa-live-kv pa-live-stream">${st}</div>` : ""; })()}
@@ -905,7 +989,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       if (siteMulti(x)) return multiRow(x, on, used);
       const st = balShown() ? balSiteState(x) : {};
       const bal = balSiteText(x);
-      const sub = !balShown() ? x.model ? splitModelName(x.model).name : "未选模型" : st.busy ? "正在查询…" : st.err ? `查询失败：${st.err}` : bal ? `余额 ${bal}` : "余额未知";
+      const sub = !balShown() ? x.model ? splitModelName(x.model).name : "未选模型" : st.busy ? "正在查询…" : st.err ? bal ? `余额 ${bal} · 未更新` : `查询失败：${st.err}` : bal ? `余额 ${bal}` : "余额未知";
       return `<div class="pa-sgroup pa-sitecard pa-site${on ? " pa-srow-on" : ""}${sitesEditing && sitesSel.has(x.id) ? " is-selected" : ""}" data-id="${esc(x.id)}">
             ${gripSlot(x)}<div class="pa-srow-main pa-site-name site-main" data-a="edit" role="button" tabindex="${sitesEditing ? -1 : 0}" aria-label="编辑「${esc(x.name)}」" title="${esc([x.model || "未选模型", used.length ? `用于 ${used.join("、")}` : "", st.err ? `余额查询失败：${st.err}` : ""].filter(Boolean).join(" · "))}"><b>${esc(x.name)}</b><small class="pa-site-model pa-num${st.err && !st.busy ? " pa-site-bad" : ""}">${esc(sub)}</small></div>
             <span class="site-actions">${sitesEditing ? delBtn(x) : on ? onChip : useBtn}</span></div>`;
@@ -1001,9 +1085,19 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
         render();
       });
     }
+    const syncOn = !!s.connectionSync;
+    const syncText = !syncOn ? "将余额、近期模型和网页监控记录存入本账号的酒馆文件"
+      : connSync.busy ? "正在同步…" : connSync.error || (connSync.last ? `上次同步 ${hm(connSync.last)}` : "等待同步");
+    const syncRow = `<div class="pa-srow pa-conn-sync">
+      <div class="pa-srow-main"><b>跨设备同步</b><small role="status">${esc(syncText)}</small></div>
+      ${syncOn ? `<button type="button" class="pa-link" data-a="syncnow" ${connSync.busy ? "disabled" : ""}>${connSync.error ? "重试" : "立即同步"}</button>` : ""}
+      <label class="pa-switch"><input type="checkbox" data-o="connsync" aria-label="跨设备同步余额记录和近期模型" ${syncOn ? "checked" : ""}><i></i></label>
+    </div>`;
     const html = `
         <div class="pa-row-head"><h3 class="pa-h">站点${n ? whyBtn("sites") : ""}</h3><div class="pa-head-btns">${headBtns}</div></div>
         ${n ? `${whyNote("sites", sitesEditing ? "按住左侧把手拖动调整顺序，点垃圾桶删除站点。" : `点站点名修改详情、填余额。${balAll ? "点钱包查询全部站点的余额。" : ""}点 ⋯ 排序、删除站点，或导入、导出站点文件。导出的文件可在重装、换设备后导入。`)}<div class="pa-site-list">${sites().map(siteRow).join("")}</div>` : '<p class="pa-empty">暂无站点。可点 ＋ 添加、<span class="pa-nobr"><button class="pa-link" data-a="importsites" type="button">从文件导入</button>，</span>或保存上方的当前连接。</p>'}
+        ${!sitesEditing && monitorSites().length ? '<button type="button" data-a="monitor-all" class="pa-link pa-monitor-all">站点监控与跨站对比</button>' : ""}
+        ${n && !sitesEditing ? syncRow : ""}
         <input type="file" accept=".json,application/json,text/plain" data-import-sites hidden>`;
     // 站点顺序、个数不变时原地补丁；增删、导入、排序后整块重画
     const sig = `${sites().map((x) => x.id).join(",")}|${n}`;
@@ -1099,7 +1193,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
             ${balShown() ? `<div class="pa-field pa-acct" data-show="custom"><span class="pa-keyhead">账户余额查询${s.acct ? '<button class="pa-link pa-acct-off" data-f="acctoff" type="button">停用</button>' : ""}</span>
               <div class="pa-acct-row"><input class="pa-input pa-num pa-acct-uid" data-f="uid" value="${esc(s.acct?.uid || "")}" placeholder="用户 ID" aria-label="用户 ID" inputmode="numeric" autocomplete="off"><input class="pa-input pa-acct-tok" data-f="token" type="password" style="${KEY_INPUT_STYLE}" placeholder="${s.acct ? "系统访问令牌已保存，留空不改" : "系统访问令牌"}" aria-label="系统访问令牌" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore autocapitalize="off" autocorrect="off" spellcheck="false"></div>
               <small class="pa-hint" data-f="accthint">${s.acct ? "已开启：查的是整个账户的余额，各个密钥共用。" : "NewAPI、OneAPI 类中转站：在站点网页「个人设置」生成系统访问令牌，用户 ID 在同一页。填好后查整个账户的余额，密钥不限额度时也能查到。"}</small></div>` : ""}
-            <label class="pa-field"${balShown() ? "" : " hidden"}><span>手填余额</span><input class="pa-input pa-num" data-f="bal" value="${esc(s.manualBalance ? fmtMoney(s.manualBalance.amount, s.manualBalance.cur) : "")}" placeholder="接口查不到余额时填，如 50、¥300" inputmode="decimal" autocomplete="off"><small class="pa-hint">按每次查到的用量自动扣减；充值后改成新的余额。</small></label>
+            <label class="pa-field"${balShown() ? "" : " hidden"}><span>手填余额</span><input class="pa-input pa-num" data-f="bal" value="${esc(s.manualBalance ? fmtMoney(s.manualBalance.amount, s.manualBalance.cur) : "")}" placeholder="接口查不到余额时填，如 50、¥300" inputmode="decimal" autocomplete="off"><small class="pa-hint">首次查询建立起点，之后按同币种用量扣减。查不到用量时需手动更新。</small></label>
             <label class="pa-field"><span>备注</span><textarea class="pa-input pa-note" data-f="note" rows="1" placeholder="例如：月卡至 11 月">${esc(s.note || "")}</textarea></label>
             <p class="pa-hint">${multiKeySupported() ? "密钥存入酒馆密钥库，本扩展只记录编号。" : "酒馆版本较旧，没有密钥库。密钥只保存在这个浏览器里，不写进酒馆设置文件；换设备、换浏览器需要重新填写。"}</p>
         </div>`);
@@ -1708,6 +1802,20 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       settings().chatToast = e.target.checked;
       saveSettings();
     }
+    if (o === "connsync") {
+      settings().connectionSync = e.target.checked;
+      saveSettings();
+      connSync.error = "";
+      connSync.last = 0;
+      if (e.target.checked) syncConnections(true);
+      else {
+        clearTimeout(connSync.timer);
+        connSync.controller?.abort();
+        renderSites();
+        toast("已停止同步，酒馆文件里的记录仍保留", "info");
+      }
+      return;
+    }
     if (o === "balshow") {
       settings().balanceShow = e.target.checked;
       saveSettings();
@@ -1753,6 +1861,9 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (!a) return;
     // 2.12.19 偏好卡：左边标题呼吸展开说明，右边开关独立
+    if (a === "syncnow") return syncConnections(true);
+    if (a === "six-status") return monitorSheet();
+    if (a === "monitor-all") return monitorSheet(null);
     if (a === "optfold") {
       if (e.target.closest(".pa-optcheck")) return;
       const card = e.target.closest("[data-w]");
@@ -1847,6 +1958,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       let data = null;
       try { data = JSON.parse(text); } catch {}
       if (!res.ok || data?.error) throw { status: res.status, message: apiErrorText(data) || text.trim() || res.statusText };
+      if (!data || !Object.keys(data).length) throw new Error("未收到模型回复");
       liveTest = { model, source: live.source, url: live.url || "", secretId: live.secretId || null, ok: true, text: k ? `${keyName(active, k)} · Successful` : "Successful" };
       flash("test");
     } catch (err) {
@@ -1855,6 +1967,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       liveTest = { model, source: live.source, url: live.url || "", secretId: live.secretId || null, ok: false, text: k ? `${keyName(active, k)} · ${why}` : why, raw };
     } finally {
       clearTimeout(timer);
+      noteModel({ ...live, model }, liveTest?.ok ? "测试成功" : "测试失败");
       liveBusy = "";
     }
     return render();
@@ -2034,7 +2147,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       const site0 = balSiteOf();
       if (!site0) return;
       const mb = site0.manualBalance;
-      const v = await promptBox(mb ? "改余额" : "填余额", mb ? fmtMoney(mb.amount, mb.cur) : "", "如 50、$50.5、¥300；清空则不再手填");
+      const v = await promptBox(mb ? "改余额" : "填余额", mb ? fmtMoney(mb.amount, mb.cur) : "", "按同币种用量扣减，查询失败时需手动更新。清空取消手填", { allowEmpty: true });
       if (v == null) return;
       if (!balSetManual(site0, v)) return toast("余额格式不对，如 50、$50.5、¥300", "warning");
       // 记下此刻的用量作为起点，之后的用量从余额里扣

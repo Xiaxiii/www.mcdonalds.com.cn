@@ -11622,3 +11622,28 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-br-row small, #mcd-root .pa-br-error { color: var(--pa-warn); overflow-wrap: anywhere; font-size: var(--pa-fs-s); }
 #mcd-root .pa-br [aria-invalid=true] { border-color: var(--pa-warn) !important; }
 #mcd-root .pa-br-tune { display: grid; grid-template-columns: minmax(0,1fr) auto auto; gap: 10px; grid-column: 1/-1; }
+#mcd-root .pa-conn-sync { padding: 12px 4px; gap: 12px; border-bottom: 0; }
+#mcd-root .pa-conn-sync .pa-srow-main small { white-space: normal; }
+#mcd-root .pa-conn-sync button { flex: none; }
+#mcd-root .pa-live .pa-six-link { display:flex; width:100%; align-items:center; gap:8px; padding:6px 2px; margin-top:4px; background:none; border:0; color:var(--pa-dim); font-size:var(--pa-fs-s); cursor:pointer; text-align:left; }
+#mcd-root .pa-six-link b { color:var(--pa-accent, var(--pa-text)); flex:none; }
+#mcd-root .pa-six-link span:last-child { margin-left:auto; font-size:18px; }
+#mcd-root .pa-six-panel { display:grid; gap:12px; min-width:0; }
+#mcd-root .pa-six-top, #mcd-root .pa-six-row { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+#mcd-root .pa-six-row { padding:10px 0; border-bottom:1px solid var(--pa-line); }
+#mcd-root .pa-six-row > span:last-child { flex:none; text-align:right; font-variant-numeric:tabular-nums; }
+#mcd-root .pa-six-panel summary { cursor:pointer; padding:5px 0; }
+#mcd-root .pa-six-panel textarea { width:100%; height:auto; }
+#mcd-root .pa-six-name { display:block; flex:1; min-width:0; }
+#mcd-root .pa-six-name small, #mcd-root .pa-six-row small { display:block; font-size:var(--pa-fs-s); color:var(--pa-dim); margin-top:3px; }
+#mcd-root .pa-six-link small { display:block; margin-top:3px; }
+#mcd-root .pa-monitor-label { min-width:0; overflow-wrap:anywhere; }
+#mcd-root .pa-six-panel [data-config] label { display:block; margin-bottom:10px; }
+#mcd-root .pa-six-panel [data-config] .pa-input { width:100%; margin-top:4px; }
+#mcd-root .pa-six-panel [data-rows] { min-width:0; }
+#mcd-root .pa-monitor-all { margin:10px 4px 0; min-height:36px; }
+#mcd-root .pa-six-top a { flex:none; }
+#mcd-root .pa-six-panel select { width:100%; min-width:0; appearance:auto; }
+#mcd-root .pa-six-panel [hidden] { display:none !important; }
+#mcd-root .pa-six-row small { text-wrap:pretty; }
+#mcd-root .pa-six-link > span { min-width:0; overflow-wrap:anywhere; }

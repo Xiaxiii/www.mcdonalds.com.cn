@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><title>站点读取助手</title>
+<style>
+*{box-sizing:border-box}body{margin:0;width:346px;background:#fafaf8;color:#182320;font:14px/1.5 system-ui,sans-serif;padding:16px}
+h1{font-size:17px;margin:0}p{margin:5px 0 10px;color:#53605a;overflow-wrap:anywhere;font-size:13px}
+button,select,input{font:inherit;border:1px solid #cbd2ce;background:white;color:inherit;border-radius:8px;padding:7px}
+button{cursor:pointer}button:hover{border-color:#237055}button:disabled{opacity:.5;cursor:auto}
+button.main{background:#155e48;color:white;border:0;width:100%;padding:10px;font-weight:600;margin-top:10px}
+select,input[type=text]{width:100%;margin:5px 0}label{display:block;margin-top:9px}input[type=checkbox]{accent-color:#155e48}
+section{padding:10px 0;border-top:1px solid #d9ded9}summary{cursor:pointer}#message{margin-top:10px;color:#15624c;white-space:pre-wrap}
+button.link{background:none;border:0;text-decoration:underline;padding:4px}#preview{font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
+</style>
+<h1>站点读取助手</h1><p id="where"></p>
+<section id="tavern" hidden>
+<p>只把已确认的数据发送给这个酒馆标签页。刷新酒馆后请重新连接。</p>
+<button class="main" id="bind">连接当前酒馆</button>
+</section>
+<section id="source" hidden>
+<label>发送到<select id="target"></select></label>
+<div id="preview"></div>
+<details id="review" hidden><summary>核对全部模型数据</summary><div id="rows" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;font-size:13px"></div></details>
+<label><input type="checkbox" id="models"> 发送模型状态</label>
+<label><input type="checkbox" id="money"> 发送网页余额</label>
+<details><summary>识别不对？手动指定位置</summary>
+<p>点选后，再打开本助手确认预览。</p>
+<button id="pickTable">点选表格</button> <button id="pickMoney">点选金额</button>
+<label>表格列号，从 1 开始，空项留空<input type="text" id="mapping" placeholder="模型,成功率,耗时,最后调用,价格"></label>
+<label>无符号金额的币种<select id="currency"><option value="">忽略无符号金额</option><option>$</option><option>¥</option></select></label>
+<button id="rescan">重新识别</button> <button class="link" id="reset">清除本页规则</button></details>
+<label><input type="checkbox" id="watch" checked> 保持本页打开时跟随数据变化</label>
+<label><input type="checkbox" id="refresh"> 每 5 分钟点一次表格的「刷新」</label>
+<p>只在表格附近有唯一的刷新按钮时可用。发送前请核对站点和金额。</p>
+<button id="send" class="main">确认并发送</button>
+<button id="stop" class="link">停止跟随本页</button>
+</section>
+<div role="status" id="message"></div>
+<button id="disconnect" class="link" hidden>断开酒馆</button>
+<script src="popup.js"></script></html>

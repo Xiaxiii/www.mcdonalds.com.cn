@@ -2,7 +2,7 @@
 // 支持：中转站（OneAPI / NewAPI 的 /dashboard/billing 接口）、OpenRouter、DeepSeek。
 // 用量按相邻两次记录相减：有累计用量的用累计用量，只有余额的取余额下降部分，充值不计入。
 // 2.11.12 all：正在「查全部站点」时，还没查完的连接（balIdent）；siteErr：查全部站点时失败的连接及原因
-var BAL = { busy: false, err: "", listeners: new Set(), all: null, siteErr: new Map() };
+var BAL = { paused: false, busy: false, err: "", listeners: new Set(), all: null, siteErr: new Map() };
 const BAL_KEEP = 7 * 864e5;
 const BAL_MAX = 400;
 // 2.9.1 余额显示可关：关掉后连接页不显示余额、不自动查询
@@ -164,6 +164,14 @@ async function balKey(live) {
   if (!live.secretId) return {};
   return revealSecret(live.source, live.secretId);
 }
+// 仅用于应返回 JSON 或纯文本的酒馆接口。登录跳转和权限错误不能按站点故障反复重试。
+class TavernAccessError extends Error {}
+function checkTavernAccess(res) {
+  if (res.status === 401 || res.status === 403 || res.type === "opaqueredirect" ||
+      (res.ok && /text\/html/i.test(res.headers.get("content-type") || ""))) {
+    throw new TavernAccessError("酒馆需要登录或未授权，请确认后手动重试");
+  }
+}
 // 2.8.8 浏览器拦下（跨域）时，中转站经酒馆后台查询：借用酒馆拉取模型列表的接口（/status），
 // 网址末尾加「#」，酒馆拼上的「/models」落在 # 之后不发出，请求的就是余额接口本身；secret_id 指定用当前连接的密钥。
 // 酒馆收到站点的非 2xx 时只回 { error: true }，看不到状态码，按「站点返回错误」处理。返回 null 表示这条路走不通
@@ -177,17 +185,18 @@ async function balViaST(url, live, headers = null) {
       method: "POST",
       headers: { "Content-Type": "application/json", ...ctx().getRequestHeaders?.() || {} },
       body: JSON.stringify({ chat_completion_source: "custom", custom_url: `${url}#`, custom_include_headers: s.custom_include_headers, ...live.secretId ? { secret_id: live.secretId } : {} }),
-      cache: "no-store"
+      cache: "no-store", redirect: "manual"
     });
   } catch {
     return null;
   }
+  checkTavernAccess(r);
   if (!r.ok) return null;
   const d = await r.json().catch(() => null);
   if (!d || d.error === true) return { failed: true };
   return { data: d };
 }
-// 先直接请求；浏览器拦下（跨域）时，中转站经酒馆后台查询，其他再试酒馆的转发（config.yaml 打开 enableCorsProxy 才有）
+// 站点的 Bearer 只能用于站点直连。复用到酒馆 /proxy 会覆盖酒馆的 Basic 登录凭据。
 async function balFetch(url, key, live = null) {
   // 读不到密钥全文（allowKeysExposure 为 false）时，中转站只走酒馆后台，密钥不出酒馆
   if (!key) {
@@ -195,7 +204,7 @@ async function balFetch(url, key, live = null) {
     if (via?.data) return via.data;
     throw new Error(via?.failed ? "站点返回错误（经酒馆转发）" : live?.site ? "取不到这个站点的密钥" : "取不到当前连接的密钥");
   }
-  const opt = { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" }, cache: "no-store" };
+  const opt = { headers: { Authorization: `Bearer ${key}`, Accept: "application/json" }, cache: "no-store", credentials: "omit" };
   let r;
   try {
     r = await fetch(url, opt);
@@ -205,12 +214,7 @@ async function balFetch(url, key, live = null) {
       if (via?.data) return via.data;
       if (via?.failed) throw new Error("站点返回错误（经酒馆转发）");
     }
-    try {
-      r = await fetch(stUrl("proxy/" + url), opt);
-    } catch {
-      throw new Error("请求被浏览器拦截（站点不允许跨域）");
-    }
-    if (r.status === 404) throw new Error("请求被浏览器拦截（站点不允许跨域）；可在酒馆 config.yaml 打开 enableCorsProxy 后重试");
+    throw new Error("余额请求失败，请检查网络或站点跨域设置");
   }
   if (r.status === 401 || r.status === 403) throw new Error("密钥无效或无权查询余额");
   if (!r.ok) throw new Error(`站点返回 ${r.status}`);
@@ -224,7 +228,7 @@ async function balRelay(base, key, live = null) {
   const u = new URL(base);
   const path = u.pathname.replace(/\/+$/, "");
   const roots = [...new Set([u.origin + path, u.origin + "/v1", u.origin])];
-  let lastErr = null;
+  let lastErr = null, missingUsage = false;
   for (const root of roots) {
     try {
       const sub = await balFetch(`${root}/dashboard/billing/subscription`, key, live);
@@ -237,11 +241,13 @@ async function balRelay(base, key, live = null) {
         const us = await balFetch(`${root}/dashboard/billing/usage?start_date=${start}&end_date=${end}`, key, live);
         const cents = balNum(us.total_usage);
         if (cents != null) used = cents / 100;
-      } catch {}
+      } catch (e) { if (e instanceof TavernAccessError) throw e; }
+      if (used == null) { missingUsage = true; continue; }
       // 不限额度的令牌，上限是一个极大的数
-      if (hard >= 1e7) return { bal: null, used, cur: "$", unlimited: true };
-      return { bal: used != null ? hard - used : hard, used, cur: "$" };
+      if (hard >= 1e7) return { bal: null, used, cur: "$", unlimited: true, meter: "billing" };
+      return { bal: hard - used, used, cur: "$", meter: "billing" };
     } catch (e) {
+      if (e instanceof TavernAccessError) throw e;
       lastErr = e;
       // 一个地址被拦截（如该路径 404 时不带跨域头），其余地址照样试
       if (/无效/.test(e.message)) break;
@@ -252,13 +258,15 @@ async function balRelay(base, key, live = null) {
     const d = (await balFetch(`${u.origin}/api/usage/token`, key, live))?.data;
     const left = balNum(d?.total_available), spent = balNum(d?.total_used);
     if (left != null || d?.unlimited_quota) {
-      let per = 5e5;
-      try { per = balNum((await balFetch(`${u.origin}/api/status`, key, live))?.data?.quota_per_unit) || per; } catch {}
-      const used = spent != null ? spent / per : null;
-      if (d.unlimited_quota) return { bal: null, used, cur: "$", unlimited: true };
-      return { bal: left / per, used, cur: "$" };
+      let st = {};
+      try { st = (await balFetch(`${u.origin}/api/status`, key, live))?.data || {}; } catch (e) { if (e instanceof TavernAccessError) throw e; }
+      const { cur, convert } = balQuotaUnit(st);
+      const used = spent != null ? convert(spent) : null;
+      if (d.unlimited_quota) return { bal: null, used, cur, unlimited: true, meter: "token" };
+      return { bal: convert(left), used, cur, meter: "token" };
     }
-  } catch {}
+  } catch (e) { if (e instanceof TavernAccessError) throw e; }
+  if (missingUsage) throw new Error("只查到额度上限，未查到用量，无法计算余额");
   if (/经酒馆转发/.test(lastErr?.message || "")) throw new Error(key ? "浏览器拦截了直接请求（站点不允许跨域），经酒馆转发也未查到余额" : "经酒馆转发查询，站点未返回余额");
   throw lastErr && !/站点返回 404/.test(lastErr.message) ? lastErr : new Error("站点没有余额接口（仅支持 OneAPI / NewAPI 类中转站）");
 }
@@ -267,7 +275,7 @@ async function balQueryRaw(live, key) {
     const d = (await balFetch("https://openrouter.ai/api/v1/credits", key)).data || {};
     const total = balNum(d.total_credits);
     const used = balNum(d.total_usage);
-    if (total == null) throw new Error("OpenRouter 没有返回余额");
+    if (total == null || used == null) throw new Error("OpenRouter 没有返回余额");
     return { bal: total - (used || 0), used, cur: "$" };
   }
   if (live.source === "deepseek") {
@@ -292,7 +300,7 @@ async function balAccount(live, acct, tok) {
     let r = null;
     // 读不回令牌全文时不直接请求，只经酒馆后台转发
     if (!path.startsWith("/api/user/") || tok.value) {
-      try { r = await fetch(origin + path, { headers: { Accept: "application/json", ...headers }, cache: "no-store" }); } catch {}
+      try { r = await fetch(origin + path, { headers: { Accept: "application/json", ...headers }, cache: "no-store", credentials: "omit" }); } catch (e) { if (e instanceof TavernAccessError) throw e; }
     }
     if (r) {
       if (r.status === 401 || r.status === 403) throw new Error("系统访问令牌或用户 ID 不对");
@@ -314,15 +322,18 @@ async function balAccount(live, acct, tok) {
   const q = balNum(self?.data?.quota), u = balNum(self?.data?.used_quota);
   if (q == null) throw new Error("站点没有返回账户额度");
   let st = {};
-  try { st = (await get("/api/status", {}))?.data || {}; } catch {}
+  try { st = (await get("/api/status", {}))?.data || {}; } catch (e) { if (e instanceof TavernAccessError) throw e; }
+  const { cur, convert } = balQuotaUnit(st);
+  return { bal: convert(q), used: u != null ? convert(u) : null, cur, acct: true };
+}
+function balQuotaUnit(st) {
   const per = balNum(st.quota_per_unit) || 5e5;
   const rate = st.quota_display_type === "CNY" ? balNum(st.usd_exchange_rate) : null;
-  const k = rate || 1;
-  const n = (v) => Math.round(v / per * k * 1e6) / 1e6;
-  return { bal: n(q), used: u != null ? n(u) : null, cur: rate ? "¥" : "$", acct: true };
+  return { cur: rate ? "¥" : "$", convert: (v) => Math.round(v / per * (rate || 1) * 1e6) / 1e6 };
 }
 // 查一条连接并记下，失败时抛出。getKey：取密钥全文，返回 { value } / { blocked } / {}
 async function balRun(live, getKey, gen = false) {
+  const id = balIdent(live);
   const acct = balAcctOf(live);
   let r;
   if (acct) r = await balAccount(live, acct, await balAcctToken(balSiteOf(live)));
@@ -335,27 +346,34 @@ async function balRun(live, getKey, gen = false) {
     }
     r = await balQueryRaw(live, k.value || null);
   }
+  if (id !== balIdent(live)) throw new Error("账户已切换，请重新查询");
   const list = balRecords(live);
-  const rec = { t: Date.now(), bal: r.bal, used: r.used, cur: r.cur, gen: gen || undefined, unl: r.unlimited || undefined, acct: r.acct || undefined };
+  const rec = { t: Date.now(), bal: r.bal, used: r.used, cur: r.cur, meter: r.meter, gen: gen || undefined, unl: r.unlimited || undefined, acct: r.acct || undefined };
   list.push(rec);
   balSave(live, list);
   balDeductManual(live, list[list.length - 2], rec);
-  BAL.siteErr.delete(balIdent(live));
+  scheduleConnSync();
+  BAL.siteErr.delete(id);
   return r;
 }
 // 查一次并记下。gen：生成结束后自动查的（用于「上一轮」）
 async function balanceQuery({ gen = false, quiet = false } = {}) {
   const live = liveConnection();
-  if (!balSupported(live.source) || BAL.busy) return null;
+  if (!balSupported(live.source) || BAL.busy || (quiet && BAL.paused)) return null;
   BAL.busy = true;
   // 2.9.1 报错记在查询的那条连接上：换站点后不再显示上一个站点的报错
   BAL.err = "";
   BAL.errFor = balIdent(live);
+  BAL.siteErr.delete(BAL.errFor);
   balEmit();
   try {
-    return await balRun(live, () => balKey(live), gen);
+    const result = await balRun(live, () => balKey(live), gen);
+    BAL.paused = false;
+    return result;
   } catch (e) {
+    if (e instanceof TavernAccessError) BAL.paused = true;
     BAL.err = e.message || String(e);
+    BAL.siteErr.set(BAL.errFor, BAL.err);
     if (!quiet) console.warn("[麦当劳] 查询余额失败", e);
     return null;
   } finally {
@@ -366,7 +384,7 @@ async function balanceQuery({ gen = false, quiet = false } = {}) {
 // 2.11.12 一键查询全部站点：每个站点（多密钥站点的每个分组）当作一条连接来查，不必先切换过去。
 // 填了系统访问令牌的站点查一次账户余额，各分组共用。结果照常记下，站点列表、当前连接的余额跟着更新
 function balLiveOf(site, k = siteKey(site)) {
-  return { source: site.source, url: site.url || "", secretId: k?.secretId || null, site: true };
+  return { source: site.source, url: site.url || "", secretId: k?.secretId || null, site: true, siteId: site.id };
 }
 function balTargets(sites = settings().sites || []) {
   const out = [], seen = new Set();
@@ -392,7 +410,7 @@ function balSiteState(site, k = siteKey(site)) {
 async function balQueryTargets(list) {
   list = list.filter((t) => !BAL.all?.has(t.id));
   const bad = [];
-  let ok = 0, i = 0;
+  let ok = 0, i = 0, accessError = null;
   if (!BAL.all) BAL.all = new Set();
   for (const t of list) { BAL.all.add(t.id); BAL.siteErr.delete(t.id); }
   balEmit("all");
@@ -401,6 +419,7 @@ async function balQueryTargets(list) {
     while (i < list.length) {
       const t = list[i++];
       try {
+        if (accessError) throw accessError;
         await balRun(t.live, async () => {
           const v = balLocalKey(t.site, t.k);
           return v ? { value: v } : t.k.secretId ? revealSecret(t.site.source, t.k.secretId) : {};
@@ -408,6 +427,7 @@ async function balQueryTargets(list) {
         ok++;
         if (t.id === cur && BAL.errFor === cur) BAL.err = "";
       } catch (e) {
+        if (e instanceof TavernAccessError) { accessError = e; BAL.paused = true; }
         const why = e.message || String(e);
         BAL.siteErr.set(t.id, why);
         bad.push({ name: t.name, why });
@@ -438,14 +458,20 @@ function balQuerySite(site) {
 // 之后每次查询到的用量从中扣除（同一站点的各个密钥共用这份余额）。只扣填写之后的用量
 function balSiteOf(live = liveConnection()) {
   const url = (live.url || "").replace(/\/+$/, "");
-  return settings().sites.find((x) => x.source === live.source && (live.source !== "custom" || (x.url || "").replace(/\/+$/, "") === url)) || null;
+  const s = settings();
+  const matches = s.sites.filter((x) => x.source === live.source && (live.source !== "custom" || (x.url || "").replace(/\/+$/, "") === url));
+  if (live.siteId) return matches.find((x) => x.id === live.siteId) || null;
+  const keyed = live.secretId ? matches.filter((x) => (siteMulti(x) ? x.keys : [x]).some((k) => k.secretId === live.secretId)) : [];
+  const pool = keyed.length ? keyed : matches;
+  return pool.find((x) => x.id === s.activeSiteId) || (pool.length === 1 ? pool[0] : null);
 }
 function balDeductManual(live, prev, rec) {
   const mb = balSiteOf(live)?.manualBalance;
-  if (!mb || !prev || prev.t < mb.at || rec.acct) return;
+  if (!mb || !prev || prev.t < mb.at || rec.acct || mb.cur !== rec.cur) return;
   const spent = balSpent(prev, rec);
   if (!(spent > 0)) return;
-  mb.amount = Math.round((mb.amount - spent) * 1e4) / 1e4;
+  mb.amount = Math.round((mb.amount - spent) * 1e8) / 1e8;
+  mb.through = rec.t;
   saveSettings();
 }
 // 「50」「$50.5」「¥1,200」「30 元」「-1.2」→ { amount, cur }；格式不对返回 null
@@ -457,10 +483,12 @@ function balParseAmount(text) {
   return { amount: (m[1] || m[3] ? -1 : 1) * Number(m[4]), cur: yuan ? "¥" : "$" };
 }
 function balSetManual(site, text) {
-  if (!String(text || "").trim()) { delete site.manualBalance; saveSettings(); balEmit(); return true; }
+  if (!String(text || "").trim()) { delete site.manualBalance; site.manualClearedAt = Date.now(); saveSettings(); scheduleConnSync(); balEmit(); return true; }
   const p = balParseAmount(text);
   if (!p) return false;
   site.manualBalance = { amount: p.amount, cur: p.cur, at: Date.now() };
+  delete site.manualClearedAt;
+  scheduleConnSync();
   saveSettings();
   balEmit();
   return true;
@@ -477,9 +505,10 @@ function balSiteText(site, k = siteKey(site)) {
 }
 // 两次记录之间的用量
 function balSpent(a, b) {
-  if (a.used != null && b.used != null) return Math.max(0, b.used - a.used);
+  if (a.cur !== b.cur || a.meter !== b.meter || !!a.acct !== !!b.acct) return null;
+  if (a.used != null && b.used != null) return b.used >= a.used ? b.used - a.used : null;
   if (a.bal != null && b.bal != null) return Math.max(0, a.bal - b.bal);
-  return 0;
+  return null;
 }
 function balWindow(list, ms, now = Date.now()) {
   const from = now - ms;
@@ -488,7 +517,9 @@ function balWindow(list, ms, now = Date.now()) {
   for (let i = 1; i < list.length; i++) {
     if (list[i].t < from) continue;
     // 窗口起点之前的最后一条也参与，算跨过起点的那一段
-    sum += balSpent(list[i - 1], list[i]);
+    const value = balSpent(list[i - 1], list[i]);
+    if (value == null || list[i].cur !== list.at(-1).cur) continue;
+    sum += value;
     pairs++;
   }
   const since = list.find((r) => r.t >= from) || null;
@@ -506,7 +537,7 @@ function balanceSummary(live = liveConnection()) {
     site: balSiteOf(live),
     supported: balSupported(live.source),
     busy: BAL.busy,
-    err: BAL.errFor === balIdent(live) ? BAL.err : "",
+    err: BAL.siteErr.get(balIdent(live)) || (BAL.errFor === balIdent(live) ? BAL.err : ""),
     last: lastRec,
     round: lastRec && prev ? { v: balSpent(prev, lastRec), gen: !!lastRec.gen } : null,
     d1: balWindow(list, 864e5, now),
@@ -517,6 +548,7 @@ function balanceSummary(live = liveConnection()) {
 function balClear(live = liveConnection()) {
   try { localStorage.removeItem(balStoreKey(balIdent(live))); } catch {}
   BAL.err = "";
+  BAL.siteErr.delete(balIdent(live));
   balEmit();
 }
 function fmtMoney(v, cur = "$") {
@@ -531,6 +563,9 @@ function bindBalanceWatch(on, et2) {
   on(et2.GENERATION_ENDED, () => {
     if (!settings().balanceAuto || !balShown()) return;
     if (Date.now() - (balRecords().at(-1)?.t || 0) < 1e4) return;
-    setTimeout(() => balanceQuery({ gen: true, quiet: true }), 1500);
+    const id = balIdent();
+    setTimeout(() => {
+      if (settings().balanceAuto && balShown() && id === balIdent()) balanceQuery({ gen: true, quiet: true });
+    }, 1500);
   });
 }

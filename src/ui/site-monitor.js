@@ -1,0 +1,95 @@
+function monitorSheet(initial=balSiteOf()) {
+  const sites=monitorSites();
+  if (!sites.length) return toast("先保存一个自定义站点","info");
+  const body=el(`<div class="pa-six-panel">
+    <select class="pa-input" aria-label="查看站点">${sites.map((s,i)=>`<option value="${i}">${esc(s.name || "未命名")}</option>`).join("")}<option value="all">跨站对比</option></select>
+    <div class="pa-six-top"><span class="pa-hint" data-summary></span><a class="pa-link" target="_blank" rel="noopener noreferrer">打开监控页 ↗</a></div>
+    <div data-single>
+      <details><summary>粘贴状态表</summary><p class="pa-hint">复制表头和数据。至少包含模型名和成功率（%），可带耗时、最后调用和价格。</p>
+        <textarea class="pa-input" rows="3" maxlength="500000" aria-label="状态表"></textarea>
+        <button type="button" class="pa-btn pa-btn-primary" data-import>导入状态</button></details>
+      <details data-config><summary>设置来源与清除记录</summary>
+        <p class="pa-hint">同域名可留空；独立页面填写完整网址，改动后请重新连接助手。</p>
+        <label>监控页<input class="pa-input" type="url" data-url="status" placeholder="例如 https://status.example.com/models"></label>
+        <label>钱包页<input class="pa-input" type="url" data-url="wallet" placeholder="例如 https://example.com/wallet"></label>
+        <button type="button" class="pa-btn pa-btn-primary" data-save>保存来源</button>
+        <button type="button" class="pa-link" data-clear>清除本站网页记录</button>
+      </details><span role="status" class="pa-hint"></span>
+    </div>
+    <input class="pa-input" type="search" aria-label="搜索渠道" placeholder="搜索模型、渠道或站点">
+    <div data-rows></div></div>`);
+  const q=sel=>body.querySelector(sel);
+  const select=q("select"), search=q("input[type=search]"), note=q("[role=status]");
+  select.value=initial && sites.includes(initial)?String(sites.indexOf(initial)):"all";
+  const chosen=()=>sites[Number(select.value)];
+  function paint() {
+    const site=chosen(), summary=q("[data-summary]"), list=q("[data-rows]"), link=q("a");
+    const data=monitorGet(site);
+    const {table, balance}=data;
+    const url=site && (site.readStatusUrl || (sixSite(site)?"https://api.sixai.cc/pricing":""));
+    link.hidden=!monitorUrl(url);
+    if (!link.hidden) link.href=url;
+    else link.removeAttribute("href");
+    q("[data-single]").hidden=!site;
+    summary.textContent=!site?"跨站对比 · 仅显示 15 分钟内的记录" : [
+      table ? [table.group,table.rows.length+" 条",monitorTime(table.t)+(monitorStale(table)?" 已过期":"")].filter(Boolean).join(" · ") : "等待状态表",
+      balShown()?monitorWallet(balance):""
+    ].filter(Boolean).join(" ｜ ");
+    const query=search.value.trim().toLowerCase();
+    const items=[];
+    for (const s of site?[site]:sites) {
+      const snapshot=site?data:monitorGet(s);
+      if (!snapshot.table || (!site && monitorStale(snapshot.table))) continue;
+      for (const row of snapshot.table.rows) {
+        if ((s.name+" "+row.name).toLowerCase().includes(query)) items.push({s,row,snapshot});
+      }
+    }
+    items.sort((a,b)=>b.row.rate-a.row.rate || (a.row.seconds??Infinity)-(b.row.seconds??Infinity));
+    if (!items.length) {
+      list.innerHTML=`<p class="pa-hint">${query?"没有匹配的渠道":site?"在酒馆点读取助手连接，再到监控或钱包页面预览并发送。也可以粘贴状态表。":"请先导入有效状态表。"}</p>`;
+      return;
+    }
+    list.innerHTML=`<p class="pa-hint">${site?"成功率 · 平均耗时 · 最后调用":"按成功率排列。请核对各站点统计窗口与价格单位。"}</p>` +
+      items.map(({s,row,snapshot})=>{
+        const detail=[!site?s.name:"",row.price,!site?snapshot.table.group:"",!site?monitorTime(snapshot.table.t):"",!site&&balShown()?monitorWallet(snapshot.balance):""].filter(Boolean).join(" · ");
+        return `<div class="pa-six-row"><div class="pa-monitor-label">${modelLabel(row.name)}<small>${esc(detail)}</small></div><span>${monitorMetric(row)}<small>${esc(row.last)}</small></span></div>`;
+      }).join("");
+  }
+  function change() {
+    const site=chosen();
+    q("[data-url=status]").value=site?.readStatusUrl||"";
+    q("[data-url=wallet]").value=site?.readWalletUrl||"";
+    note.textContent="";
+    q("textarea").value="";
+    search.value="";
+    paint();
+  }
+  q("[data-import]").onclick=()=>{
+    const value=monitorPaste(q("textarea").value);
+    if (!value || !monitorSave(chosen(),{table:value})) return note.textContent="未找到有效数据，或记录比现有数据更旧";
+    q("textarea").value="";
+    note.textContent="已导入 "+monitorGet(chosen()).table.rows.length+" 条";
+    paint();
+  };
+  q("[data-save]").onclick=()=>{
+    const s=chosen();
+    const status=monitorUrl(q("[data-url=status]").value.trim());
+    const wallet=monitorUrl(q("[data-url=wallet]").value.trim());
+    if (status===null || wallet===null) return note.textContent="请填写有效的 http 或 https 地址";
+    s.readStatusUrl=status;
+    s.readWalletUrl=wallet;
+    saveSettings();
+    note.textContent="已保存，请重新连接浏览器助手";
+    balEmit("all");
+    scheduleConnSync();
+  };
+  q("[data-clear]").onclick=()=>{
+    if (monitorSave(chosen(),{clear:Date.now()})) note.textContent="已清除。若助手仍在跟随，请同时停止跟随。";
+  };
+  select.onchange=change;
+  search.oninput=paint;
+  change();
+  const off=onBalance(paint);
+  const timer=setInterval(paint,30000);
+  return sheet({title:"站点监控",body,actions:[]}).finally(()=>{off();clearInterval(timer);});
+}

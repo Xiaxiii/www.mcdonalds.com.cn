@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "SixAI 读取助手 · 麦当劳",
+  "description": "读取 SixAI 模型广场显示的运行状态。点击工具栏图标，将本次结果和后续变化发送到当前酒馆标签页。",
+  "version": "1.0.0",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "content_scripts": [{
+    "matches": ["https://api.sixai.cc/pricing*"],
+    "js": ["parser.js", "reader.js"]
+  }],
+  "background": { "service_worker": "worker.js" },
+  "action": { "default_title": "在酒馆点我接收 SixAI 状态" }
+}

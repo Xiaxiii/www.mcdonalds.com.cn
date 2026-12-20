@@ -1090,12 +1090,12 @@ function paneSplit(host, splitter, key, def = 44) {
   splitter.addEventListener("dblclick", () => save(apply(def)));
 }
 const splitterHtml = (label) => `<div class="pa-splitter pa-vsplit" role="separator" tabindex="0" aria-label="${esc(label)}" title="拖动调整两栏宽度，双击恢复"><span></span></div>`;
-async function promptBox(title, value = "", placeholder = "") {
+async function promptBox(title, value = "", placeholder = "", { allowEmpty = false } = {}) {
   return sheet({
     title,
     place: "center",
     body: `<input class="pa-input" value="${esc(value)}" placeholder="${esc(placeholder)}" maxlength="120" aria-label="${esc(title)}" autocomplete="off">`,
-    actions: [{ label: "取消", value: null }, { label: "确定", kind: "primary", value: (w) => w.querySelector("input").value.trim() || null }],
+    actions: [{ label: "取消", value: null }, { label: "确定", kind: "primary", value: (w) => w.querySelector("input").value.trim() || (allowEmpty ? "" : null) }],
     onMount: (w) => {
       const i = w.querySelector("input");
       i.addEventListener("keydown", (e) => {

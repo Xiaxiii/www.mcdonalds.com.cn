@@ -46,6 +46,15 @@ try {
   const mb = await page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.sites[0].manualBalance);
   assert.deepEqual([mb.amount, mb.cur], [300, '¥']);
   ok('编辑窗口显示当前余额；充值后改成新余额重新计算');
+  await bal.getByText("币种不同，已暂停扣减").waitFor({ timeout: 5000 });
+  await page.route('https://example.com/**', r => r.abort());
+  await page.route('**/api/backends/chat-completions/status', r => r.fulfill({ json: { error: true } }));
+  await page.route('**/proxy/**', r => r.fulfill({ status: 404 }));
+  await bal.locator('[data-a=balq]').click();
+  await bal.getByText("查询失败，手填余额未更新").waitFor({ timeout: 5000 });
+  assert.match(await bal.innerText(), /¥300.00/);
+  assert.doesNotMatch(await bal.innerText(), /上一轮/);
+  ok('币种不同暂停扣减，直连及转发失败保留手填金额，不显示过期的单轮用量');
   assert.deepEqual(errors, []);
   console.log('手填余额检查通过');
 } finally {

@@ -768,3 +768,4 @@ require("./regex-host.cjs");
 require("./merge-core.cjs");
 require("./compat-floor.cjs");
 require("./batch-rename-core.cjs");
+require("./balance-accuracy.cjs");

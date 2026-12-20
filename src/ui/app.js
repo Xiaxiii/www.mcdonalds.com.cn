@@ -442,6 +442,7 @@ function show(key, sub) {
   const wasVisible = !rootEl2.hidden && (PAGE_EL[current] || current) === (PAGE_EL[k] || k) && rootEl2.dataset.paShown === "1";
   const prevSec = rootEl2.dataset.paSec || "";
   current = k;
+  if (k === "conn" && !wasVisible) scheduleConnSync();
   if (k !== "organize") rootEl2.classList.remove("pa-selecting");
   if (sec === "check") lastCheckPage = k;
   if (sec === "preset") lastPresetPage = k;
@@ -990,6 +991,10 @@ function addSettingsEntry() {
           say(disk !== VERSION ? `<span>已是最新版本（${esc(disk)}），刷新页面后生效。</span><div class="menu_button menu_button_icon pa-set-mini" data-a="reload" tabindex="0" role="button">${PA_SET_ICO.sync}<span>刷新页面</span></div>` : `<span>已是最新版本（${esc(VERSION)}）。</span>`, "ok");
         } else {
           const remote = await manifestVersion(`https://raw.githubusercontent.com/Xiaxiii/www.mcdonalds.com.cn/${encodeURIComponent(v.currentBranchName || "main")}/manifest.json`);
+          if (remote && cmpVer(remote.split(".").map(Number), VERSION.split(".").map(Number)) < 0) {
+            say(`<span>当前版本 ${esc(VERSION)} 高于仓库版本 ${esc(remote)}，无需更新。</span>`, "ok");
+            return;
+          }
           say(`<span>检测到新版本${remote ? `（${esc(remote)}）` : ""}。</span><div class="menu_button menu_button_icon pa-set-mini pa-set-mini-ok" data-a="update" tabindex="0" role="button">${PA_SET_ICO.down}<span>更新</span></div>`, "new");
         }
       } else if (a === "update") {
@@ -1331,6 +1336,9 @@ function bindEvents() {
   bindSemanticReview(on, et2);
   bindAuxApi(on, et2);
   bindBalanceWatch(on, et2);
+  bindModelHistory(on, et2);
+  bindConnSync();
+  bindSiteReader();
 }
 async function start() {
   const prev = globalThis.__mcdonalds;

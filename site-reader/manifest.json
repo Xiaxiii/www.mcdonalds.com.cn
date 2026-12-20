@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "麦当劳 · 站点读取助手",
+  "version": "1.0.0",
+  "description": "从选中的页面读取模型状态和钱包余额，预览后发往选定的酒馆标签页。",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "minimum_chrome_version": "102",
+  "background": {"service_worker": "worker.js"},
+  "action": {"default_popup": "popup.html", "default_title": "麦当劳 · 站点读取助手"}
+}
