@@ -132,6 +132,56 @@ try {
   await page.waitForSelector('.pa-sheet-mask', { state: 'detached', timeout: 3000 });
   ok('自建分类：多选新建、加入、编辑、改名、删除；没分进去的按系列自动分段');
 
+  // 关键词独立于手选名单，刷新时按最新结果重新计算
+  await page.click('[data-a=livemodel]');
+  await page.click('.pa-keyword-add');
+  const form = page.locator('.pa-keyword-form');
+  await form.locator('input').first().fill('Gemini 4 Carbon');
+  await form.locator('[name=include]').fill(' Carbon ');
+  assert.match(await form.innerText(), /匹配 0 个/);
+  await topSheet().locator('.pa-btn-primary').click();
+  await page.locator('.pa-ksec', { hasText: 'Gemini 4 Carbon' }).waitFor();
+  assert.equal((await cats())[1].keyword, 'Carbon');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.pa-sheet-mask', { state: 'detached' });
+  await page.route('**/api/backends/chat-completions/status', r => r.fulfill({ json: { data: [
+    { id: 'claude-y' }, { id: 'gemini-4-carbon' }, { id: 'gemini-4-CARBON-pro' }, { id: 'gemini-z' }
+  ] } }));
+  await page.click('[data-a=livefetch]');
+  await page.waitForFunction(() => window.SillyTavern.getContext().extensionSettings.mcdonalds.sites[0].models.length === 4);
+  await page.click('[data-a=livemodel]');
+  await page.locator('.pa-keyword-add').waitFor();
+  assert.deepEqual(await heads(), ['我的 Claude', 'Gemini 4 Carbon', 'Gemini']);
+  assert.deepEqual(await page.locator('.pa-ksec-n').allTextContents(), ['1', '2', '1']);
+  assert.deepEqual((await cats())[1].models, []);
+  const setWord = async (value) => {
+    await page.locator('.pa-cat-more').first().click();
+    await topSheet().locator('.pa-pick-item', { hasText: '设置关键词' }).click();
+    await form.locator('[name=include]').fill(value);
+    await form.locator('[name=include]').press('Enter');
+    await form.waitFor({ state: 'detached' });
+  };
+  await setWord('gemini');
+  assert.deepEqual(await page.locator('.pa-ksec-n').allTextContents(), ['4', '2']);
+  await page.locator('.pa-cat-more').last().click();
+  await topSheet().locator('.pa-pick-item', { hasText: '设置关键词' }).click();
+  await form.locator('[name=include]').fill(' Carbon，gemini、4, ,');
+  assert.match(await form.innerText(), /匹配 3 个/);
+  await form.locator('[data-match=all]').click();
+  assert.match(await form.innerText(), /匹配 2 个/);
+  await form.locator('[name=exclude]').fill('Preview, PRO');
+  assert.match(await form.innerText(), /匹配 1 个/);
+  await topSheet().locator('.pa-btn-primary').click();
+  await form.waitFor({ state: 'detached' });
+  assert.equal((await cats())[1].matchMode, 'all');
+  assert.deepEqual(await page.locator('.pa-ksec-n').allTextContents(), ['4', '1']);
+  await setWord('');
+  assert.deepEqual(await page.locator('.pa-ksec-n').allTextContents(), ['1', '1', '2']);
+  assert.deepEqual((await cats())[0].models, ['claude-x', 'claude-y']);
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.pa-sheet-mask', { state: 'detached' });
+  ok('关键词分类：刷新、大小写、多分类、清空规则后保留手选名单');
+
   // 2.5.0 测试：用选中的模型发一句「Hi」，回了就算能用；失败时第二行用最简单的话解释状态码
   let reply = { status: 200, json: { choices: [{ message: { content: 'Hello!  How can I help?' } }] } };
   const sent = [];

@@ -55,7 +55,7 @@ try {
   assert.equal(await page.locator("[data-a=sitesedit], [data-a=exportsitesnow]").count(), 0, "没有站点时没有导出、排序与删除");
   assert.equal(await page.locator(".pa-plan-sites .pa-empty [data-a=importsites]").isEnabled(), true, "没有站点时照样能导入");
   await importFile("my-apis.json", JSON.stringify([
-    { name: "A站", baseUrl: "https://a.example.com/v1", apiKey: "sk-aaaa1111", model: "m1", models: ["m1", "m2"], remark: "月卡" },
+    { name: "A站", baseUrl: "https://a.example.com/v1", apiKey: "sk-aaaa1111", model: "m1", models: ["m1", "m2"], remark: "月卡", cats: [{ name: "碳", keyword: "Carbon", models: [] }, { name: "正式版", keyword: "Gemini,Carbon", matchMode: "all", exclude: "Preview,Test", models: [] }] },
     { title: "B站", api_url: "https://b.example.com/v1/", keys: [{ name: "按次", key: "sk-bbbb0001" }, { name: "按量", key: "sk-bbbb0002" }] },
     { name: "不是站点", foo: 1 }
   ]));
@@ -84,6 +84,7 @@ try {
   assert.equal(file.format, "麦当劳-站点");
   assert.deepEqual(file.sites.map((x) => [x.name, x.url, x.keys.map((k) => k.key).join(",")]), [["A站", "https://a.example.com/v1", "sk-aaaa1111"], ["B站", "https://b.example.com/v1/", "sk-bbbb0001,sk-bbbb0002"]]);
   assert.deepEqual(file.sites[0].keys[0].balance, jcRecs, "导出带余额记录");
+  assert.deepEqual(file.sites[0].cats, [{ name: "碳", keyword: "Carbon", models: [] }, { name: "正式版", keyword: "Gemini,Carbon", matchMode: "all", exclude: "Preview,Test", models: [] }], "没有手选模型的关键词分类也能导入和导出");
   assert.equal(file.sites[1].keys[0].balance, undefined, "没有记录的密钥不写");
   ok("导出含密钥：文件里是全文密钥、网址、模型");
 

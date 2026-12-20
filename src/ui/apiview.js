@@ -48,6 +48,18 @@ const ICON_GRIP = '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" s
 const CHECK_MARK = '<span class="pa-mcheck" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg></span>';
 // 2.15.0 模型框右端的上下双箭头（RareUI 选择器的 ChevronsUpDown）：面板以当前模型为中心向上下展开
 const UPDOWN_SVG = '<svg viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>';
+// 分类规则与手动选择分开保存。旧版只有 keyword，继续按单个字面字符串匹配。
+function modelTerms(value) {
+  return value.split(/[,，、]/).map((v) => v.trim()).filter(Boolean);
+}
+function modelRule(c) {
+  if (typeof c.keyword !== "string" || !c.keyword.trim()) return {};
+  const keyword = c.keyword.trim();
+  if (!["any", "all"].includes(c.matchMode)) return { keyword };
+  if (!modelTerms(keyword).length) return {};
+  const exclude = typeof c.exclude === "string" ? c.exclude.trim() : "";
+  return { keyword, matchMode: c.matchMode, ...(exclude ? { exclude } : {}) };
+}
 // 1.4.0：模型选择框。系统下拉框在平板上又宽又长，改为带搜索的列表，高度限制在屏幕内
 // 2.5.0：一个选择框管单密钥和多密钥站点。
 // 「按模型」平铺；「按分类」自建分类在前，没分进去的按系列（Claude、Gemini…）自动分段；「按分组」（多密钥）一个分组一段。
@@ -61,7 +73,19 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
   const allSet = new Set(all);
   const ownersOf = new Map(all.map((m) => [m, []]));
   if (multi) for (const k of keys) for (const m of new Set(k.models || [])) ownersOf.get(m).push(k);
-  const fams = () => familyGroups(all.filter((m) => !cats().some((c) => c.models.includes(m))));
+  // 只保存手选名单和关键词。每次打开用最新模型列表匹配，不把命中结果写回手选名单。
+  const matches = (rule) => {
+    if (!rule.keyword) return [];
+    const raw = rule.keyword.toLowerCase();
+    const include = rule.matchMode ? modelTerms(raw) : [raw];
+    const exclude = modelTerms((rule.exclude || "").toLowerCase());
+    return all.filter((m) => {
+      const name = m.toLowerCase();
+      const has = (term) => name.includes(term);
+      return (rule.matchMode === "all" ? include.every(has) : include.some(has)) && !exclude.some(has);
+    });
+  };
+  const members = (c) => new Set([...c.models.filter((m) => allSet.has(m)), ...matches(c)]);
   const cats = () => site?.modelCats || [];
   const canCat = !!site || familyGroups(all).length > 1;
   const views = [["model", "按模型"], ...canCat ? [["cat", "按分类"]] : [], ...multi ? [["group", "按分组"]] : []];
@@ -69,7 +93,7 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
   let mode = { family: "cat", cat: "cat", group: "group" }[saved] || "model";
   if (!views.some(([v]) => v === mode)) mode = "model";
   // 默认展开：多密钥的第一个分组；当前模型所在的第一个分类，没有就是它的系列
-  const firstCat = cats().find((c) => c.models.includes(cur));
+  const firstCat = cats().find((c) => members(c).has(cur));
   // 2.6.8 段落的展开、收起记住最后一次的状态（按站点存在设置 fold.mpick 里）；没动过的段落按默认：多密钥的第一个分组、当前模型所在的分类或系列
   const secDefault = new Set([multi ? keys[0].id : "", firstCat ? `c:${firstCat.id}` : `f:${modelFamily(cur || all[0])}`]);
   const secKey = (id) => `${site?.id || "live"}\u0001${id}`;
@@ -87,7 +111,7 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
   let editing = null;
   const sel = new Set();
   const body = el(`<div class="pa-mpick" style="${LIST_STYLE}">${viewSeg(views)}
-      <div class="pa-mfind pa-mfind-ghost"><div class="pa-mfind-box"><svg class="pa-mfind-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-mfind-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" placeholder="搜索或输入模型名" autocapitalize="off" autocomplete="off"></div>${site ? '<button type="button" class="pa-swpill pa-edit-pill pa-selbtn">多选</button>' : ""}</div>
+      <div class="pa-mfind pa-mfind-ghost"><div class="pa-mfind-box"><svg class="pa-mfind-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input class="pa-input pa-mfind-in" type="text" inputmode="search" enterkeyhint="search" autocorrect="off" spellcheck="false" aria-label="搜索或输入模型名" placeholder="搜索或输入模型名" autocapitalize="off" autocomplete="off"></div>${site ? '<button type="button" class="pa-swpill pa-edit-pill pa-keyword-add" hidden>关键词分类</button><button type="button" class="pa-swpill pa-edit-pill pa-selbtn">多选</button>' : ""}</div>
       <div class="pa-mseltools" hidden><span class="pa-selcnt"></span><button type="button" class="pa-link pa-selall"></button><button type="button" class="pa-link pa-selnone">清空</button><span class="pa-selacts"></span>
         <div class="pa-newcat" hidden><input class="pa-input" placeholder="分类名，如 Gemini 逆向、0.07/次" maxlength="60" aria-label="新分类名"><button type="button" class="pa-swpill pa-edit-pill" data-act="newcancel">取消</button><button type="button" class="pa-swpill" data-act="newok">确定</button></div></div>
       ${cur && (list.length || fetched || multi && keys.some((k) => k.modelsFetched)) && !allSet.has(cur) ? `<p class="pa-hint pa-mcur-miss">当前模型「${esc(cur)}」不在此站点的列表中</p>` : ""}
@@ -141,17 +165,19 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
     if (mode === "model") {
       box.innerHTML = custom() + all.filter(hit).map(row).join("") || none;
     } else if (mode === "cat") {
+      const grouped = new Set();
       const tagAuto = cats().length > 0;
       let html = "";
       for (const c of cats()) {
-        const present = c.models.filter((m) => allSet.has(m));
+        const present = [...members(c)];
+        for (const m of present) grouped.add(m);
         const ms = present.filter(hit);
         if (q && !ms.length) continue;
         const id = `c:${c.id}`;
         const open = isOpen(id);
-        html += `<div class="pa-ksec-wrap">${secHead(id, c.name, present.length, open)}<button type="button" class="pa-icon-btn pa-cat-more" data-catmenu="${esc(c.id)}" aria-label="分类「${esc(c.name)}」的操作">⋯</button></div>${open ? ms.map(row).join("") : ""}`;
+        html += `<div class="pa-ksec-wrap">${secHead(id, c.name, present.length, open, c.keyword ? "关键词" : "")}<button type="button" class="pa-icon-btn pa-cat-more" data-catmenu="${esc(c.id)}" aria-label="分类「${esc(c.name)}」的操作">⋯</button></div>${open ? ms.map(row).join("") : ""}`;
       }
-      for (const f of fams()) {
+      for (const f of familyGroups(all.filter((m) => !grouped.has(m)))) {
         const ms = f.list.filter(hit);
         if (q && !ms.length) continue;
         const id = `f:${f.name}`;
@@ -175,6 +201,9 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
     if (!selecting) bar.querySelector(".pa-newcat").hidden = true;
     const btn = body.querySelector(".pa-selbtn");
     if (btn) {
+      const showKeyword = mode === "cat" && !selecting;
+      body.querySelector(".pa-keyword-add").hidden = !showKeyword;
+      input.placeholder = showKeyword ? "搜索模型" : "搜索或输入模型名";
       btn.textContent = selecting ? "取消" : "多选";
       btn.classList.toggle("pa-edit-pill", !selecting);
     }
@@ -182,7 +211,7 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
       const n = all.filter(hit).length;
       bar.querySelector(".pa-selall").textContent = q ? `全选搜索结果（${n}）` : `全选（${n}）`;
       bar.querySelector(".pa-selnone").hidden = !sel.size;
-      bar.querySelector(".pa-selcnt").textContent = editing ? `「${editing.name}」已选 ${sel.size}` : `已选 ${sel.size}`;
+      bar.querySelector(".pa-selcnt").textContent = editing ? `「${editing.name}」${editing.keyword ? "手动" : ""}已选 ${sel.size}` : `已选 ${sel.size}`;
       bar.querySelector(".pa-selacts").innerHTML = editing
         ? '<button type="button" class="pa-swpill pa-edit-pill" data-act="cancel">取消</button><button type="button" class="pa-swpill" data-act="save">保存</button>'
         : `${cats().length ? '<button type="button" class="pa-swpill pa-edit-pill" data-act="addto">加入</button>' : ""}<button type="button" class="pa-swpill" data-act="newcat">新建分类</button>`;
@@ -197,6 +226,82 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
     if (!site.modelCats) site.modelCats = [];
     saveSettings();
   };
+  const editKeyword = async (cat) => {
+    const form = el(`<div class="pa-keyword-form">
+      ${cat ? "" : '<label class="pa-field"><span>分类名</span><input class="pa-input" maxlength="60" placeholder="如 Gemini 4 Carbon"></label>'}
+      <label class="pa-field"><span>模型名包含</span><input class="pa-input" name="include" value="${esc(cat ? cat.keyword || "" : input.value.trim())}" placeholder="如 Gemini，4，Carbon"></label>
+      <div class="pa-seg pa-seg-s" role="group" aria-label="匹配方式">
+        <button type="button" data-match="any">满足任一</button>
+        <button type="button" data-match="all">满足全部</button>
+      </div>
+      <label class="pa-field"><span>排除关键词（可选）</span><input class="pa-input" name="exclude" value="${esc(cat?.exclude || "")}" placeholder="如 Preview，Test"></label>
+      <p class="pa-hint">多个词用逗号或顿号分隔，不区分大小写。命中任一排除词就跳过。手动加入的模型不受影响。</p>
+      <p class="pa-hint" aria-live="polite"></p></div>`);
+    const fields = form.querySelectorAll("input");
+    const word = form.querySelector("[name=include]");
+    const exclude = form.querySelector("[name=exclude]");
+    const preview = form.querySelector("[aria-live]");
+    const buttons = form.querySelectorAll("[data-match]");
+    let matchMode = cat?.matchMode || "any";
+    const readRule = () => modelRule({ keyword: word.value, matchMode, exclude: exclude.value });
+    const update = () => {
+      for (const b of buttons) {
+        const on = b.dataset.match === matchMode;
+        b.classList.toggle("on", on);
+        b.setAttribute("aria-pressed", on);
+      }
+      const rule = readRule();
+      preview.textContent = rule.keyword ? `当前匹配 ${matches(rule).length} 个模型` : cat ? "清空包含词后只保留手动加入的模型" : "请填写包含词";
+    };
+    for (const b of buttons) b.addEventListener("click", () => {
+      matchMode = b.dataset.match;
+      update();
+    });
+    form.addEventListener("input", update);
+    update();
+    const saved = await sheet({
+      title: cat ? `「${cat.name}」的关键词` : "新建关键词分类", place: "center", body: form,
+      actions: [{ label: "取消", value: null }, { label: "保存", kind: "primary", value: true, validate: () => {
+        if (!readRule().keyword && exclude.value.trim()) {
+          toast("请填写包含词，或同时清空排除词", "info");
+          softFocus(word);
+          return false;
+        }
+        if (cat) return true;
+        const name = fields[0].value.trim();
+        const duplicate = cats().some((c) => c.name === name);
+        if (name && !duplicate && readRule().keyword) return true;
+        toast(!name ? "请填写分类名" : duplicate ? "分类已存在，可在 ⋯ 里设置关键词" : "请填写关键词", "info");
+        softFocus(!name || duplicate ? fields[0] : word);
+        return false;
+      } }],
+      onMount: (w) => {
+        form.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || imeEnter(e)) return;
+          if (!e.target.matches("input")) return;
+          e.preventDefault();
+          if (e.target !== word && e.target !== exclude) softFocus(word);
+          else w.querySelector(".pa-btn-primary").click();
+        });
+        softFocus(fields[0]);
+      }
+    });
+    if (!saved) return;
+    if (!cat) {
+      cat = { id: uid(), name: fields[0].value.trim(), models: [] };
+      (site.modelCats ||= []).push(cat);
+    }
+    for (const key of ["keyword", "matchMode", "exclude"]) delete cat[key];
+    Object.assign(cat, readRule());
+    site.modelView = "cat";
+    secOpen.set(`c:${cat.id}`, true);
+    saveCats();
+    input.value = "";
+    paint();
+    const heading = [...box.querySelectorAll("[data-catmenu]")].find((b) => b.dataset.catmenu === cat.id);
+    heading?.scrollIntoView({ block: "nearest" });
+  };
+  body.querySelector(".pa-keyword-add")?.addEventListener("click", () => editKeyword());
   onSearchInput(input, () => paint(), all.length > 150 ? 120 : 0);
   paint();
   // 列表长时窗口固定高度，只滚列表，搜索框和工具条一直在上面
@@ -266,7 +371,7 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
       if (act === "save") {
         editing.models = [...editing.models.filter((m) => !allSet.has(m)), ...all.filter((m) => sel.has(m))];
         saveCats();
-        toast(`「${editing.name}」已保存，${sel.size} 个模型`, "success");
+        toast(`「${editing.name}」已保存，${members(editing).size} 个模型`, "success");
         stopSelect();
         return paint();
       }
@@ -277,7 +382,7 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
         return;
       }
       if (act === "addto") {
-        const id = await pickBox("加入哪个分类", cats().map((c) => ({ label: c.name, sub: `${c.models.filter((m) => allSet.has(m)).length} 个模型`, value: c.id })));
+        const id = await pickBox("加入哪个分类", cats().map((c) => ({ label: c.name, sub: `${members(c).size} 个模型`, value: c.id })));
         const c = cats().find((x) => x.id === id);
         if (!c) return;
         const before = c.models.length;
@@ -301,7 +406,8 @@ async function modelPicker({ site = null, keys = null, list = [], fetched = fals
       if (cm) {
         const c = cats().find((x) => x.id === cm.dataset.catmenu);
         if (!c) return;
-        const a = await pickBox(`分类「${c.name}」`, [{ label: "编辑模型", sub: "勾选要留下的模型", value: "edit" }, { label: "改名", value: "rename" }, { label: "删除分类", sub: "长按删除 · 模型不受影响", value: "del", danger: true, holdDelete: true }]);
+        const a = await pickBox(`分类「${c.name}」`, [{ label: "编辑模型", sub: c.keyword ? "只调整手动加入的模型" : "勾选要留下的模型", value: "edit" }, { label: "设置关键词", sub: c.keyword || "按模型名自动匹配", value: "keyword" }, { label: "改名", value: "rename" }, { label: "删除分类", sub: "长按删除 · 模型不受影响", value: "del", danger: true, holdDelete: true }]);
+        if (a === "keyword") return editKeyword(c);
         if (a === "edit") {
           selecting = true;
           editing = c;
@@ -574,7 +680,12 @@ function siteFromObject(o, fallbackName = "", catNames = new Map()) {
   const model = String(sitePick(o, SITE_MODEL_FIELDS) || (active && siteModelId(active)) || "").trim();
   // 分类：我们自己的文件是 cats: [{ name, models }]；别处是模型上的 categoryIds
   const cats = new Map();
-  for (const c of Array.isArray(o.cats) ? o.cats : []) if (c?.name) cats.set(String(c.name), new Set(siteModelsOf(c.models)));
+  const keywords = new Map();
+  for (const c of Array.isArray(o.cats) ? o.cats : []) if (c?.name) {
+    const name = String(c.name);
+    cats.set(name, new Set(siteModelsOf(c.models)));
+    keywords.set(name, modelRule(c));
+  }
   if (Array.isArray(rawModels)) for (const m of rawModels) {
     if (!m || typeof m !== "object" || m.isPlaceholder) continue;
     const id = siteModelId(m);
@@ -592,7 +703,7 @@ function siteFromObject(o, fallbackName = "", catNames = new Map()) {
     if (!k.models?.length) k.models = models;
   }
   const name = String(sitePick(o, SITE_NAME_FIELDS) || fallbackName || host || SOURCES[source].label).trim();
-  return { name, source, url: source === "custom" ? url : "", note: String(sitePick(o, SITE_NOTE_FIELDS) || "").trim(), keys, cats: [...cats].map(([n, ms]) => ({ name: n, models: [...ms] })).filter((c) => c.models.length) };
+  return { name, source, url: source === "custom" ? url : "", note: String(sitePick(o, SITE_NOTE_FIELDS) || "").trim(), keys, cats: [...cats].map(([n, ms]) => ({ name: n, models: [...ms], ...keywords.get(n) })).filter((c) => c.models.length || c.keyword) };
 }
 function parseSiteFile(text) {
   const data = JSON.parse(String(text).replace(/^\uFEFF/, ""));
@@ -1460,7 +1571,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
         }
         keys.push(item);
       }
-      out.push({ name: s.name, source: s.source, url: s.url || "", note: s.note || "", keys, ...(s.modelCats?.length ? { cats: s.modelCats.map((c) => ({ name: c.name, models: c.models || [] })) } : {}) });
+      out.push({ name: s.name, source: s.source, url: s.url || "", note: s.note || "", keys, ...(s.modelCats?.length ? { cats: s.modelCats.map((c) => ({ name: c.name, models: c.models || [], ...modelRule(c) })) } : {}) });
     }
     // 文件名只用英文数字：有的浏览器遇到中文文件名会存成「download」
     const d = new Date(), two = (n) => String(n).padStart(2, "0");
@@ -1551,8 +1662,10 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       const mine = s.modelCats || (s.modelCats = []);
       for (const c of f.cats) {
         const hit = mine.find((x) => x.name === c.name);
-        if (hit) hit.models = [...new Set([...(hit.models || []), ...c.models])];
-        else mine.push({ id: uid(), name: c.name, models: [...c.models] });
+        if (hit) {
+          hit.models = [...new Set([...(hit.models || []), ...c.models])];
+          if (c.keyword && !hit.keyword) Object.assign(hit, modelRule(c));
+        } else mine.push({ id: uid(), ...c });
       }
     }
     for (const x of ["secretId", "keyMask", "localKey", "localId", "legacyKey", "model", "models", "modelsFetched", "keys", "keyId"]) delete s[x];

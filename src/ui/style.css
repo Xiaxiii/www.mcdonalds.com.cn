@@ -1495,6 +1495,9 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
 #mcd-root .pa-ksec small { color: var(--pa-dim); font-size: var(--pa-fs-s); }
 #mcd-root .pa-ksec .pa-ksec-n { margin-left: auto; color: var(--pa-dim); font-size: var(--pa-fs-s); }
 /* 2.5.0 自建分类：搜索框旁「多选」，勾选后在底部新建分类或加入已有分类；分类标题右边 ⋯ */
+#mcd-root .pa-ksec-wrap .pa-ksec b { min-width: 0; overflow-wrap: anywhere; }
+#mcd-root .pa-ksec-wrap .pa-ksec small { flex: none; }
+#mcd-root .pa-keyword-form { display: grid; gap: 8px; }
 #mcd-root .pa-mfind { display: flex; align-items: center; gap: 8px; }
 #mcd-root .pa-mfind > .pa-input { flex: 1 1 auto; min-width: 0; }
 #mcd-root .pa-mfind > .pa-swpill { height: 30px; }
