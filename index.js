@@ -5109,7 +5109,7 @@ function mergePromptItems(base, next) {
     }
     return out;
   };
-  const aList = live(base), bList = live(next);
+  const aList = base.withReadIndex(() => live(base)), bList = next.withReadIndex(() => live(next));
   const sets = new Map(bList.map((p) => [p.identifier, mergeLineSet(p.content)]));
   const bucket = (list) => {
     const m = new Map();
@@ -5314,17 +5314,22 @@ function mergeGroupMap(plan) {
   }
   const addedKeys = new Set(prompts.filter((it) => it.type === "added").map((it) => it.key));
   // 新版里没写分组的：看它在新版里前后最近的、已经有组的条目
+  const rank = new Map(bOrder.map((k, i) => [k, i]));
   const nearby = (key, skip) => {
-    const i = bOrder.indexOf(key);
-    if (i < 0) return null;
+    const i = rank.get(key);
+    if (i == null) return null;
     for (let k = i - 1; k >= 0; k--) if (!skip?.has(bOrder[k]) && map[bOrder[k]]) return map[bOrder[k]];
     for (let k = i + 1; k < bOrder.length; k++) if (!skip?.has(bOrder[k]) && map[bOrder[k]]) return map[bOrder[k]];
     return null;
   };
-  for (const it of prompts) {
-    if (it.type !== "added") continue;
-    const g = mergeOutGroup(plan, next.groupOf(it.b.identifier)) || nearby(it.key, addedKeys);
-    if (g) map[it.key] = g;
+  const added = new Map(prompts.filter((it) => addedKeys.has(it.key)).map((it) => [it.key, it]));
+  const firstGroup = bOrder.map((k) => map[k]).find(Boolean);
+  let previous;
+  for (const key of bOrder) {
+    const it = added.get(key);
+    if (!it) { if (map[key]) previous = map[key]; continue; }
+    const g = mergeOutGroup(plan, next.groupOf(it.b.identifier)) || previous || firstGroup;
+    if (g) map[key] = g;
   }
   // 改动的条目选了新版：分组跟新版走
   for (const it of prompts) {
@@ -5338,45 +5343,71 @@ function mergeGroupMap(plan) {
   }
   return map;
 }
-// 把一条放进已排好的 seq：优先挨着同组的条目，其次挨着它在新版里的前一条、后一条
-// home：这一条在旧版里的位置（改动的条目才有）。新版里找不到可参照的邻居时，同组的留在原位
-function mergeInsertIndex(seq, key, bOrder, groupMap, home) {
-  const g = groupMap[key] || null, bi = bOrder.indexOf(key);
-  if (g) {
-    if (bi >= 0) {
-      for (let k = bi - 1; k >= 0; k--) if (groupMap[bOrder[k]] === g) { const p = seq.indexOf(bOrder[k]); if (p >= 0) return p + 1; }
-      for (let k = bi + 1; k < bOrder.length; k++) if (groupMap[bOrder[k]] === g) { const p = seq.indexOf(bOrder[k]); if (p >= 0) return p; }
-    }
-    if (home && home.gid === g) return home.at(seq);
-    let last = -1;
-    for (let i = 0; i < seq.length; i++) if (groupMap[seq[i]] === g) last = i;
-    if (last >= 0) return last + 1;
-  }
-  if (bi >= 0) {
-    for (let k = bi - 1; k >= 0; k--) { const p = seq.indexOf(bOrder[k]); if (p >= 0) return p + 1; }
-    for (let k = bi + 1; k < bOrder.length; k++) { const p = seq.indexOf(bOrder[k]); if (p >= 0) return p; }
-  }
-  return home ? home.at(seq) : seq.length;
-}
-// 默认顺序：旧版的条目保持原位；新增的、选了新版的改动条目按新版里的位置插进去
+// 按新版顺序插入。先逆向记录右侧固定邻居，正向维护左邻居。
+// 用双向链表保留旧版顺序，避免每插一条就搜索、搬移余下的所有条目。
 function mergeNaturalOrder(plan, tab) {
   const items = mergeItems(plan, tab), prompts = tab === "prompts";
-  const movable = new Set(items.filter((it) => it.type === "added" || prompts && it.type === "changed" && it.choice === "new").map((it) => it.key));
-  const seq = items.filter((it) => !movable.has(it.key)).map((it) => it.key);
-  const bOrder = prompts ? plan.bOrder : plan.bRegexOrder;
-  const groupMap = prompts ? mergeGroupMap(plan) : {};
-  const rank = new Map(bOrder.map((k, i) => [k, i]));
-  const moving = items.filter((it) => movable.has(it.key)).sort((x, y) => (rank.get(x.key) ?? 1e9) - (rank.get(y.key) ?? 1e9));
-  const aOrder = items.filter((it) => it.a).map((it) => it.key);
-  const home = (it) => it.a && {
-    gid: plan.base.groupOf(it.a.identifier),
-    at(list) {
-      for (let k = aOrder.indexOf(it.key) - 1; k >= 0; k--) { const p = list.indexOf(aOrder[k]); if (p >= 0) return p + 1; }
-      return 0;
+  const groups = prompts ? mergeGroupMap(plan) : {};
+  const byKey = new Map(items.map((it) => [it.key, it]));
+  const order = [...new Set(prompts ? plan.bOrder : plan.bRegexOrder)];
+  const moving = new Set(items.filter((it) => it.type === "added" || prompts && it.type === "changed" && it.choice === "new").map((it) => it.key));
+  const right = new Map(), rightGroup = new Map(), ahead = new Map();
+  let next = null;
+  for (let i = order.length - 1; i >= 0; i--) {
+    const k = order[i], g = groups[k];
+    if (moving.has(k)) {
+      right.set(k, next);
+      rightGroup.set(k, ahead.get(g));
+    } else {
+      next = k;
+      if (g) ahead.set(g, k);
     }
+  }
+  const prev = new Map(), following = new Map(), tails = new Map();
+  const insert = (k, left) => {
+    const r = following.get(left) ?? null;
+    following.set(left, k);
+    following.set(k, r);
+    prev.set(k, left);
+    prev.set(r, k);
   };
-  for (const it of moving) seq.splice(mergeInsertIndex(seq, it.key, bOrder, groupMap, home(it) || void 0), 0, it.key);
-  return seq;
+  for (const { key } of items) {
+    if (!moving.has(key)) {
+      insert(key, prev.get(null) ?? null);
+      if (groups[key]) tails.set(groups[key], key);
+    }
+  }
+  // 同组在新版没有邻居时，改动项沿用旧版中最近的已放置前驱。
+  const home = new Map(), stack = [], ranks = new Map(order.map((k, i) => [k, i]));
+  for (const { a, key } of items) {
+    if (!a) continue;
+    const rank = moving.has(key) ? ranks.get(key) : -1;
+    while (stack.length && stack[stack.length - 1].rank >= rank) stack.pop();
+    home.set(key, stack[stack.length - 1]?.key ?? null);
+    stack.push({ key, rank });
+  }
+  const leftGroup = new Map();
+  let left = null;
+  for (const k of order) {
+    const g = groups[k];
+    if (moving.has(k)) {
+      const it = byKey.get(k);
+      let anchor;
+      if (g && leftGroup.has(g)) anchor = leftGroup.get(g);
+      else if (g && rightGroup.has(k) && rightGroup.get(k) != null) anchor = prev.get(rightGroup.get(k));
+      else if (g && it.a && plan.base.groupOf(it.a.identifier) === g) anchor = home.get(k);
+      else if (g && tails.has(g)) anchor = tails.get(g);
+      else if (left != null) anchor = left;
+      else if (right.get(k) != null) anchor = prev.get(right.get(k));
+      else anchor = it.a ? home.get(k) : prev.get(null) ?? null;
+      insert(k, anchor);
+    }
+    left = k;
+    if (g) leftGroup.set(g, k);
+  }
+  const out = [];
+  for (let k = following.get(null); k != null; k = following.get(k)) out.push(k);
+  return out;
 }
 /** 让排序和当前的条目、选择对上：已经排好的不动，新出现的插到默认顺序里相邻条目的旁边 */
 function mergeSyncOrder(plan, tab) {
@@ -5390,20 +5421,17 @@ function mergeSyncOrder(plan, tab) {
   }
   const has = new Set(natural);
   const kept = plan.order[tab].filter((k) => has.has(k));
-  const placed = new Set(kept);
-  natural.forEach((k, i) => {
-    if (placed.has(k)) return;
-    let at = kept.length;
-    for (let p = i - 1; p >= 0; p--) {
-      const pos = kept.indexOf(natural[p]);
-      if (pos >= 0) { at = pos + 1; break; }
+  const fixed = new Set(kept), after = new Map();
+  let anchor = null;
+  for (const k of natural) {
+    if (fixed.has(k)) anchor = k;
+    else {
+      if (!after.has(anchor)) after.set(anchor, []);
+      after.get(anchor).push(k);
     }
-    if (at === kept.length && i === 0) at = 0;
-    kept.splice(at, 0, k);
-    placed.add(k);
-  });
-  plan.order[tab] = kept;
-  return kept;
+  }
+  plan.order[tab] = [...after.get(null) || [], ...kept.flatMap((k) => [k, ...after.get(k) || []])];
+  return plan.order[tab];
 }
 /** 只重新定位真正切换版本的提示词。批量选择时收集完再排一次，保留其余条目的手动顺序和分组。 */
 function mergeChooseItems(plan, tab, items, choice) {
@@ -5483,7 +5511,8 @@ function applyMerge(plan, d = plan.base) {
   const R = plan.regex;
   if (R.some((it) => it.a && rules[it.ai] === void 0)) throw new Error("目标预设的正则已变化，请重新比对");
   const P = plan.prompts;
-  if (P.some((it) => it.a && !d.prompt(it.a.identifier))) throw new Error("目标预设的条目已变化，请重新比对");
+  const existing = d.withReadIndex(() => new Map(P.filter((it) => it.a).map(({ a }) => [a.identifier, d.prompt(a.identifier)])));
+  if ([...existing.values()].some((p) => !p)) throw new Error("目标预设的条目已变化，请重新比对");
   const order = mergeSyncOrder(plan, "prompts"), regexOrder = mergeSyncOrder(plan, "regex");
   const groupMap = mergeGroupMap(plan);
   const stats = { prompts: mergeStats(plan, "prompts"), regex: mergeStats(plan, "regex"), scripts: mergeStats(plan, "scripts") };
@@ -5534,7 +5563,7 @@ function applyMerge(plan, d = plan.base) {
   // 提示词：采用新版
   for (const it of P) {
     if (it.type !== "changed" || it.choice !== "new") continue;
-    const t = d.prompt(it.a.identifier);
+    const t = existing.get(it.a.identifier);
     t.content = it.b.content;
     t.name = it.b.name;
     for (const field of MERGE_PROMPT_FIELDS) {
@@ -5564,16 +5593,21 @@ function applyMerge(plan, d = plan.base) {
   for (const po of d.preset.prompt_order) {
     if (po === main || !Array.isArray(po.order)) continue;
     const has = new Set(po.order.map((o) => o.identifier));
-    final.forEach((k, i) => {
-      if (!addedKeys.has(k) || has.has(k)) return;
-      let at = po.order.length;
-      for (let p = i - 1; p >= 0; p--) {
-        const pos = po.order.findIndex((o) => o.identifier === final[p]);
-        if (pos >= 0) { at = pos + 1; break; }
+    const after = new Map();
+    let anchor = null;
+    for (const k of final) {
+      if (has.has(k)) anchor = k;
+      else if (addedKeys.has(k)) {
+        if (!after.has(anchor)) after.set(anchor, []);
+        after.get(anchor).push({ identifier: k, enabled: entry.get(k).enabled });
       }
-      po.order.splice(at, 0, { identifier: k, enabled: entry.get(k).enabled });
-      has.add(k);
-    });
+    }
+    po.order = po.order.flatMap((o) => {
+      const rows = after.get(o.identifier);
+      if (!rows) return [o];
+      after.delete(o.identifier);
+      return [o, ...rows];
+    }).concat(after.get(null) || []);
   }
   // 分组：改了名字的组跟新版；新版独有的组有成员时才建
   for (const [aId, k] of plan.groups.keptA) if (k.renamed && d.group(aId)) d.group(aId).name = k.b.name;
@@ -6385,12 +6419,16 @@ function entryHandles(p) {
 }
 /** 思维链原文有没有"点名"这个标签：<tag>、[tag]、`tag`、「tag」都算；带下划线的标识符（writing_style）直接出现也算。
  *  普通英文单词（narrative、style）只是碰巧出现在句子里，不算。 */
+const tagPatterns = new Map();
 function mentionsTag(text, key) {
+  const cached = tagPatterns.get(key);
+  if (cached) return cached.test(text);
   const t = String(key || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!t) return false;
-  if (new RegExp(`[<\\[\`「【]\\s*\\/?${t}(?![\\w-])`, "i").test(text)) return true;
-  if (/[_-]/.test(key) && new RegExp(`(^|[^\\w-])${t}(?![\\w-])`, "i").test(text)) return true;
-  return false;
+  const re = new RegExp(/[_-]/.test(key) ? `[<\\[\`「【]\\s*\\/?${t}(?![\\w-])` + "|" + `(^|[^\\w-])${t}(?![\\w-])` : `[<\\[\`「【]\\s*\\/?${t}(?![\\w-])`, "i");
+  if (tagPatterns.size >= 512) tagPatterns.clear();
+  tagPatterns.set(key, re);
+  return re.test(text);
 }
 function cotPlainText(content) {
   return String(content || "").replace(/\{\{(?:get|set|add)(?:global)?var::[^{}]*\}\}/gi, "");
@@ -6406,6 +6444,9 @@ function analyze(draft, manual = draft.cotManual || {}) {
 }
 function analyzeIndexed(draft, manual) {
   const order = draft.order.map((o) => o.identifier);
+  const positions = new Map(order.map((id, i) => [id, i]));
+  const macrosById = new Map();
+  for (const id of positions.keys()) macrosById.set(id, listVarMacros(draft.prompt(id)?.content || ""));
   const active = order.filter((id) => draft.isActive(id));
   const activeSet = new Set(active);
   const region = cotRegion(draft);
@@ -6419,8 +6460,7 @@ function analyzeIndexed(draft, manual) {
   const writesOf = /* @__PURE__ */ new Map();
   const readsOf = /* @__PURE__ */ new Map();
   for (const id of active) {
-    const p = draft.prompt(id);
-    const macros = listVarMacros(p?.content || "");
+    const macros = macrosById.get(id);
     const w = /* @__PURE__ */ new Set();
     const r = /* @__PURE__ */ new Set();
     for (const m of macros) {
@@ -6464,7 +6504,6 @@ function analyzeIndexed(draft, manual) {
     const mentions = [...mentionedTags(draft.prompt(id)?.content)].filter((t) => !IGNORE_TAGS.has(t));
     return { id, reads, mentions };
   });
-  const cotMentions = new Map(cot.map((c2) => [c2.id, new Set(c2.mentions)]));
   const coverage = /* @__PURE__ */ new Map();
   const tagCache = /* @__PURE__ */ new Map();
   const tagsOf = (id) => {
@@ -6493,9 +6532,10 @@ function analyzeIndexed(draft, manual) {
   // 外层结构标签/注释分区。像 <text_style>、<!-- START: WRITING_STYLE --> 这种由前一个条目开、后面条目关的区段，
   // 中间的条目（例如缝进来的文风）本身不带标签，思维链提到这个区段名就算想到了它。
   const enclosing = /* @__PURE__ */ new Map();
+  const sections = structureSections(draft, { skip: cotSet });
   {
-    const secs = structureSections(draft, { skip: cotSet });
-    const idxOf = new Map(draft.order.map((o, i) => [o.identifier, i]));
+    const secs = sections;
+    const idxOf = positions;
     for (const id of active) {
       const i = idxOf.get(id);
       enclosing.set(id, secs.filter((x) => x.openIdx < i && i < x.closeIdx).sort((a2, b2) => a2.openIdx - b2.openIdx));
@@ -6554,22 +6594,17 @@ function analyzeIndexed(draft, manual) {
     coverage.set(id, hit || { level: "none", via: "", cot: "" });
   }
   const allReaders = /* @__PURE__ */ new Map();
-  for (const id of order) {
-    if (activeSet.has(id)) continue;
-    for (const m of listVarMacros(draft.prompt(id)?.content || "")) {
-      if (m.op !== "get" || !m.name) continue;
-      const key = (m.scope === "global" ? "全局:" : "") + m.name;
-      if (!allReaders.has(key)) allReaders.set(key, /* @__PURE__ */ new Set());
-      allReaders.get(key).add(id);
-    }
-  }
   // 名字只差大小写或空格的变量：酒馆变量名区分大小写，{{setvar::NSFWcot}} 和 {{getvar::NSFWCoT}} 是两个变量
   const normName = (key) => key.toLowerCase().replace(/\s+/g, "");
   const readNames = /* @__PURE__ */ new Map();
   for (const id of order) {
-    for (const m of listVarMacros(draft.prompt(id)?.content || "")) {
+    for (const m of macrosById.get(id)) {
       if (m.op !== "get" || !m.name) continue;
       const key = (m.scope === "global" ? "全局:" : "") + m.name;
+      if (!activeSet.has(id)) {
+        if (!allReaders.has(key)) allReaders.set(key, new Set());
+        allReaders.get(key).add(id);
+      }
       if (!readNames.has(normName(key))) readNames.set(normName(key), new Set());
       readNames.get(normName(key)).add(key);
     }
@@ -6597,7 +6632,7 @@ function analyzeIndexed(draft, manual) {
   }
   // 同时开着几套思维链：开启条目里单独一行的 <thinking>、<think>、<ECoT> 这类开头各算一套
   const openers = active.filter((id) => !draft.isMarker(id) && /^[ \t]*<\s*(?:thinking|think|[\w-]*cot[\w-]*)\s*>[ \t]*$/im.test(String(draft.prompt(id)?.content || "")));
-  return { cotIds, vars, cot, coverage, issues, optional, activeSet, openers };
+  return { cotIds, vars, cot, coverage, issues, optional, activeSet, openers, macrosById, positions, sections, region, order };
 }
 
 
@@ -7048,7 +7083,18 @@ function replyLines(text) {
 // 按出现顺序进入代码或注释，代码里的注释符、注释里的围栏不改变外层状态。
 // 同时屏蔽常见的单行 Markdown 反引号代码示例。
 // 保留字符位置与换行；preserveCode 用于检查可见正文，保留代码内容。
+const replyMasks = [new Map(), new Map()];
 function replyCheckMask(text, preserveCode = false) {
+  const cache = replyMasks[preserveCode ? 1 : 0];
+  if (cache.has(text)) return cache.get(text);
+  const result = buildReplyMask(text, preserveCode);
+  if (text.length <= 500000) {
+    if (cache.size >= 3) cache.delete(cache.keys().next().value);
+    cache.set(text, result);
+  }
+  return result;
+}
+function buildReplyMask(text, preserveCode) {
   const blank = (part) => part.replace(/[^\r\n]/g, " ");
   let fence = null;
   let inComment = false;
@@ -7928,7 +7974,9 @@ function replyTagsInUse(name = currentPresetName()) {
   const scan = (text) => { for (const m of String(text || "").matchAll(tagRe)) tags.add(m[1].toLowerCase()); };
   try {
     const d = getDraft(name);
-    for (const o of d.order) if (d.isActive(o.identifier)) scan(d.prompt(o.identifier)?.content);
+    d.withReadIndex(() => {
+      for (const o of d.order) if (d.isActive(o.identifier)) scan(d.prompt(o.identifier)?.content);
+    });
   } catch { return null; }
   const ch = replyCurrentChar(c);
   if (ch) for (const f of [ch.description, ch.personality, ch.scenario, ch.first_mes, ch.mes_example, ch.data?.system_prompt, ch.data?.post_history_instructions, ...(ch.data?.alternate_greetings || [])]) scan(f);
@@ -7984,7 +8032,9 @@ function replyKnownTags(name = currentPresetName(), want = []) {
   };
   try {
     const d = getDraft(name);
-    for (const o of d.order) if (d.isActive(o.identifier)) scan(d.prompt(o.identifier)?.content);
+    d.withReadIndex(() => {
+      for (const o of d.order) if (d.isActive(o.identifier)) scan(d.prompt(o.identifier)?.content);
+    });
     try { rules(presetRegexList(d)); } catch {}
   } catch { return null; }
   try {
@@ -10280,6 +10330,11 @@ function renderIndexedList(draft, o) {
   const mark = `<div class="pa-insert-mark">${esc(o.markLabel || "插入位置")}</div>`;
   // 搜索：先看看得见的（条目名、标签、分组名）；只在正文里出现的另算，默认不列出，
   // 打开「正文里还有 N 条」后列出来，并在名称下面显示正文里匹配的那一句，免得看不出为什么会搜到它
+  const shapes = new Map();
+  const shapeOf = (id) => {
+    if (!shapes.has(id)) shapes.set(id, detectShape(draft.prompt(id)?.content));
+    return shapes.get(id);
+  };
   const hits = new Map();
   let nameHits = 0, bodyHits = 0;
   if (q) {
@@ -10287,7 +10342,7 @@ function renderIndexedList(draft, o) {
       const id = o2.identifier;
       const p = draft.prompt(id);
       const gName = String(draft.group(draft.groupOf(id))?.name || "").toLowerCase();
-      if ((p?.name || id).toLowerCase().includes(q) || tagText(draft, id).toLowerCase().includes(q) || gName.includes(q)) {
+      if ((p?.name || id).toLowerCase().includes(q) || tagText(draft, id, shapeOf).toLowerCase().includes(q) || gName.includes(q)) {
         hits.set(id, { body: false });
         nameHits++;
       } else {
@@ -10302,6 +10357,8 @@ function renderIndexedList(draft, o) {
   }
   const matches = (id) => !q || hits.has(id);
   const enabledMap = new Map(draft.order.map((x) => [x.identifier, x.enabled !== false]));
+  const partial = new Set();
+  for (const o of draft.order) if (o.enabled === false) partial.add(draft.groupOf(o.identifier));
   const manual = draft.cotManual || {};
   let region;
   const row = (id) => {
@@ -10314,8 +10371,8 @@ function renderIndexedList(draft, o) {
     let badge = "";
     if (o.badge) badge = o.badge(id);
     else if (!marker && !empty) {
-      const s = detectShape(p?.content);
-      if (s.shape === "wrap" || s.shape === "tagname") badge = `<span class="pa-chip" title="写入变量">${markText(tagText(draft, id), q)}</span>`;
+      const s = shapeOf(id);
+      if (s.shape === "wrap" || s.shape === "tagname") badge = `<span class="pa-chip" title="写入变量">${markText(tagText(draft, id, shapeOf), q)}</span>`;
       else if (s.shape === "init") badge = '<span class="pa-chip pa-chip-dim">变量初始化</span>';
       if (isCotEntry(draft, id, manual, region || (region = cotRegion(draft)))) badge += '<span class="pa-chip pa-chip-cot">CoT</span>';
     }
@@ -10364,7 +10421,7 @@ function renderIndexedList(draft, o) {
     const caret = place || o.mode === "target";
     const startSlot = inside && !isCol && b.part === 1 ? atStart ? mark : `<button class="pa-slot pa-slot-in" data-act="gstart" data-gid="${esc(b.groupId)}">${b.empty ? "↓ 放入此组" : "↑ 组内最前"}</button>` : "";
     const emptyNote = b.empty && !startSlot ? '<p class="pa-gempty">空分组</p>' : "";
-    const triState = draft.groupTriState ? draft.groupTriState(b.groupId) : draft.groupOff(b.groupId) ? "off" : (b.empty || onCount === b.ids.length ? "all" : "mid");
+    const triState = draft.groupOff(b.groupId) ? "off" : partial.has(b.groupId) ? "mid" : "all";
     html += `<section class="pa-group${hasAt ? " pa-has-at" : ""}${afterHere ? " pa-after-at" : ""}${isCol ? " pa-collapsed" : ""}${b.empty ? " pa-gempty-box" : ""}${draft.groupOff(b.groupId) ? " pa-goff" : ""}${allSel && !b.empty ? " pa-gsel" : ""}" data-gid="${esc(b.groupId)}">
             <header class="pa-ghead" data-gid="${esc(b.groupId)}" data-first="${esc(first)}" data-last="${esc(last)}" tabindex="0">
                 ${caret ? `<button class="pa-icon-btn pa-caret${isCol ? "" : " open"}" data-act="collapse" aria-label="展开或折叠" aria-expanded="${!isCol}">${ICON.caret}</button>` : `<button class="pa-icon-btn pa-group-select" data-act="gselect" aria-label="选择整组" aria-pressed="${!!allSel && !b.empty}"><span class="pa-check"></span></button>`}
@@ -10415,10 +10472,10 @@ function readyTris(box) {
 }
 // 条目的标签（列表右侧显示的变量名）
 var ROLE_TEXT = { system: "系统", user: "用户", assistant: "AI" };
-function tagText(draft, id) {
+function tagText(draft, id, shapeOf = null) {
   const p = draft.prompt(id);
   if (!p || draft.isMarker(id) || !String(p.content || "").trim()) return "";
-  const s = detectShape(p.content);
+  const s = shapeOf ? shapeOf(id) : detectShape(p.content);
   return s.shape === "wrap" || s.shape === "tagname" ? String(draft.preset.extensions.presetAtelierEntryLabels?.[id] || s.varName || "") : "";
 }
 // 把文字里搜到的部分标出来（先拆开再分别转义，不会把转义后的 &amp; 之类拆坏）
@@ -10811,13 +10868,17 @@ function decorativeGroupDivider(name, content) {
   const n = String(name || "").trim();
   return n.length >= 4 && /[─━╌┄┅┈┉—–=-]{2}/u.test(n) && !/[\p{L}\p{N}]/u.test(n) && String(content || "").trim().length < 60;
 }
+const groupSegmenter = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("zh", { granularity: "grapheme" }) : null;
 function leadingSymbol(name) {
   const m = /^\s*([^\p{L}\p{N}\s]+)/u.exec(String(name || ""));
   if (!m) return "";
-  const seg = typeof Intl !== "undefined" && Intl.Segmenter ? [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(m[1])][0]?.segment : [...m[1]][0];
+  const seg = groupSegmenter ? groupSegmenter.segment(m[1])[Symbol.iterator]().next().value?.segment : [...m[1]][0];
   return seg || "";
 }
-function suggestGroups(draft, { minSize = 3, onlyUngrouped = true } = {}) {
+function suggestGroups(draft, options) {
+  return draft.withReadIndex(() => suggestGroupsIndexed(draft, options));
+}
+function suggestGroupsIndexed(draft, { minSize = 3, onlyUngrouped = true } = {}) {
   const order = draft.order.map((o) => o.identifier);
   const free = (id) => (!onlyUngrouped || !draft.groupOf(id)) && !draft.isMarker(id);
   const used = /* @__PURE__ */ new Set();
@@ -11750,7 +11811,7 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     if (go) go.disabled = !mergeTouches(plan);
   };
 
-  const paint = () => {
+  const paint = (movedKey = null) => {
     paintHead();
     list.dataset.tab = tab;
     const rows = shown();
@@ -11766,6 +11827,11 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     const groupMap = mergeGroupMap(plan), info = mergeGroupInfo(plan);
     const count = new Map();
     for (const it of rows) count.set(groupMap[it.key] || "", (count.get(groupMap[it.key] || "") || 0) + 1);
+    const existing = movedKey == null ? null : new Map([...list.querySelectorAll(".pa-mgrow")].map((r) => [r.dataset.key, r]));
+    if (existing) {
+      list.querySelectorAll(".pa-mgroup").forEach((node) => node.remove());
+      existing.get(movedKey).remove();
+    }
     let last = null, html = "";
     rows.forEach((it, i) => {
       const gid = groupMap[it.key] || "";
@@ -11775,9 +11841,17 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
         html += `<div class="pa-mgroup"><b>${gid ? esc(g?.newName ? `${g.name} → ${g.newName}` : g?.name || "（未命名分组）") : "未分组"}</b>${chip}<small>${count.get(gid)} 条</small></div>`;
         last = gid;
       }
-      html += rowHtml(it, i + 1);
+      if (!existing) html += rowHtml(it, i + 1);
+      else {
+        const row = existing.get(it.key);
+        if (it.key === movedKey) list.insertBefore(row, existing.get(rows[i + 1]?.key) || null);
+        const number = row.querySelector(".pa-mname-txt small");
+        if (number.textContent !== `${i + 1}.`) number.textContent = `${i + 1}.`;
+        if (html) row.insertAdjacentHTML("beforebegin", html);
+        html = "";
+      }
     });
-    list.innerHTML = html;
+    if (!existing) list.innerHTML = html;
   };
 
   const keyOf = (node) => node.closest(".pa-mgrow")?.dataset.key;
@@ -11824,10 +11898,16 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     if (c) {
       const key = keyOf(c);
       if (!mergeChoose(plan, tab, key, c.dataset.mc)) return;
-      paint();
-      // 整个列表重画了，把焦点放回刚点的按钮
-      const again = [...list.querySelectorAll(".pa-mgrow")].find((r) => r.dataset.key === key)?.querySelector(`[data-mc="${c.dataset.mc}"]`);
-      again?.focus({ preventScroll: true });
+      const row = c.closest(".pa-mgrow");
+      row.classList.toggle("pa-mgrow-off", c.dataset.mc === "skip");
+      for (const btn of row.querySelectorAll("[data-mc]")) {
+        btn.classList.toggle("on", btn === c);
+        btn.setAttribute("aria-checked", String(btn === c));
+        btn.tabIndex = btn === c ? 0 : -1;
+      }
+      if (tab === "prompts" && row.dataset.type === "changed") paint(key);
+      else paintHead();
+      c.focus({ preventScroll: true });
       return;
     }
     const o = e.target.closest("[data-mopen]");
@@ -13362,23 +13442,24 @@ var HEADER_RE = /^\s*(#{1,4})\s*([A-Za-z_][\w-]*)\s*([：:])\s*(.+)$/;
 // [Writing Style: 来点生活] 这种方括号标题（Ariadne）
 var BRACKET_RE = /^\s*(\[([A-Za-z\u4e00-\u9fff][A-Za-z\u4e00-\u9fff _-]{0,30}?)\s*([：:])\s*)([^\]\n]{1,40})\]\s*$/;
 /** 插入位置所在的最内层区段（标签或注释分区） */
-function sectionAt(draft, idx) {
-  const secs = structureSections(draft).filter((x) => x.openIdx < idx && idx <= x.closeIdx);
+function sectionAt(draft, idx, sections = structureSections(draft)) {
+  const secs = sections.filter((x) => x.openIdx < idx && idx <= x.closeIdx);
   return secs.sort((a, b) => b.openIdx - a.openIdx)[0] || null;
 }
 /** 参照范围：分组成员 / 前后几条；如果落在某个区段里，就只看同一区段（Ariadne 没有分组，靠区段区分基调、笔法、氛围） */
-function neighborhood(draft, where, groupId, radius = 6) {
-  const order = draft.order.map((o) => o.identifier);
-  const idx = insertionIndex(draft, where);
-  let ids = groupId ? order.filter((id) => draft.groupOf(id) === groupId) : order.slice(Math.max(0, idx - radius), idx + radius);
-  const sec = sectionAt(draft, idx);
+function neighborhood(draft, where, groupId, radius = 6, a = null) {
+  const order = a?.order || draft.order.map((o) => o.identifier);
+  const positions = a?.positions || new Map(order.map((id, i) => [id, i]));
+  const idx = insertionIndex(draft, where, a);
+  let ids = groupId ? a?.hookIndex?.groups.get(groupId) ?? order.filter((id) => draft.groupOf(id) === groupId) : order.slice(Math.max(0, idx - radius), idx + radius);
+  const sec = sectionAt(draft, idx, a?.hookIndex?.sections);
   if (sec) {
     const inSec = (groupId ? ids : order).filter((id) => {
-      const i = order.indexOf(id);
+      const i = positions.get(id);
       return i > sec.openIdx && i < sec.closeIdx;
     });
     if (inSec.length >= 2 || !groupId) ids = inSec.length ? inSec : ids;
-    if (!groupId && ids.length > radius * 2) ids = [...ids].sort((x, y) => Math.abs(order.indexOf(x) - idx) - Math.abs(order.indexOf(y) - idx)).slice(0, radius * 2);
+    if (!groupId && ids.length > radius * 2) ids = [...ids].sort((x, y) => Math.abs(positions.get(x) - idx) - Math.abs(positions.get(y) - idx)).slice(0, radius * 2);
   }
   return { ids, idx, sec };
 }
@@ -13730,14 +13811,14 @@ function hookVarName(label, used) {
   while (used.has(name)) name = base + i++;
   return name;
 }
-function insertionIndex(draft, where) {
-  const order = draft.order.map((o) => o.identifier);
+function insertionIndex(draft, where, a = null) {
+  const order = a?.order || draft.order.map((o) => o.identifier);
   if (where.after) {
-    const i = order.indexOf(where.after);
+    const i = a ? a.positions.get(where.after) ?? -1 : order.indexOf(where.after);
     return i < 0 ? order.length : i + 1;
   }
   if (where.before) {
-    const i = order.indexOf(where.before);
+    const i = a ? a.positions.get(where.before) ?? -1 : order.indexOf(where.before);
     return i < 0 ? order.length : i;
   }
   if (where.groupEnd) {
@@ -13754,10 +13835,11 @@ function insertionIndex(draft, where) {
   if (typeof where.index === "number") return where.index;
   return order.length;
 }
-function enclosingTagsAt(draft, idx, cotSet, skipId) {
-  const skip = new Set(cotSet);
-  if (skipId) skip.add(skipId);
-  return structureSections(draft, { skip }).filter((x) => x.openIdx < idx && idx <= x.closeIdx).sort((a, b) => a.openIdx - b.openIdx);
+function enclosingTagsAt(draft, idx, a, skipId) {
+  // 跳过自身只会在它包含区段边界时改变配对。
+  const sections = skipId && structureMarks(draft.prompt(skipId)?.content).length
+    ? structureSections(draft, { skip: new Set([...a.cotIds, skipId]) }) : a.sections;
+  return sections.filter((x) => x.openIdx < idx && idx <= x.closeIdx).sort((a, b) => a.openIdx - b.openIdx);
 }
 function looksLikeQuestion(v) {
   const s = String(v || "").trim();
@@ -13846,6 +13928,34 @@ function hookSkip(item) {
 function planHook(draft, where, gid, item, options = {}) {
   return draft.withReadIndex(() => planHookIndexed(draft, where, gid, item, options));
 }
+// 生命周期跟随本轮分析。未在顺序表中的条目也可能占用变量名。
+function hookIndex(draft, a) {
+  if (a.hookIndex) return a.hookIndex;
+  const owners = new Map(), readers = new Map(), writers = new Map(), groups = new Map();
+  const add = (map, name, id) => {
+    if (!map.has(name)) map.set(name, new Set());
+    map.get(name).add(id);
+  };
+  for (const p of draft.preset.prompts) {
+    const id = p.identifier;
+    const macros = draft.prompt(id) === p && a.macrosById.get(id) || listVarMacros(p.content || "");
+    for (const m of macros) {
+      if (!m.name) continue;
+      add(owners, m.name, id);
+      if (m.op === "get") add(readers, m.name, id);
+      if ((m.op === "set" || m.op === "add") && !isBlankValue(m.value)) add(writers, m.name, id);
+    }
+  }
+  for (const id of a.order) {
+    const gid = draft.groupOf(id);
+    if (!groups.has(gid)) groups.set(gid, []);
+    groups.get(gid).push(id);
+  }
+  const cotLike = cotLikeIds(draft, a.region);
+  const sections = structureSections(draft);
+  const initId = "initId" in a ? a.initId : findInitEntry(draft);
+  return a.hookIndex = { owners, readers, writers, groups, sections, initId, cotLike };
+}
 function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new Set(), varName: wantVar, question: wantQ, srcCot = null, allowSlot = true, collector = null, analysis = null, viaVar = false, cotId: wantCot = null, line: wantLine = null } = {}) {
   const content = String(item.content || "");
   const why0 = hookSkip(item);
@@ -13855,22 +13965,26 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const cotIds = a.cotIds.filter((id) => id !== item.selfId);
   if (!cotIds.length) return { status: "nocot", on: false, text: "目标中未识别到开启的思维链。如名称特殊，可在「思维链」页手动指定后再缝合" };
   if (wantCot && !cotIds.includes(wantCot)) return { status: "nocot", on: false, text: "所选思维链未开启" };
-  const varCots = cotIds.filter((id) => listVarMacros(draft.prompt(id)?.content || "").some((m) => m.op === "get" && m.name));
-  const order = draft.order.map((o) => o.identifier);
-  const idx = insertionIndex(draft, where);
+  const index = hookIndex(draft, a);
+  const varCots = cotIds.filter((id) => a.macrosById.get(id).some((m) => m.op === "get" && m.name));
+  const { order, positions } = a;
+  const idx = insertionIndex(draft, where, a);
   // 酒馆按条目顺序处理变量宏：写变量的条目排在读它的思维链后面时，思维链读到的是上一轮的值
   const lateWarn = (cid) => {
-    const ci = order.indexOf(cid);
+    const ci = positions.get(cid) ?? -1;
     if (ci < 0 || idx <= ci) return null;
     return `条目排在「${draft.prompt(cid)?.name || cid}」之后。酒馆按条目顺序处理变量，思维链读到的会是上一轮的内容，请把条目放到思维链前面`;
   };
-  const before = order.slice(0, idx).filter((id) => id !== item.selfId && draft.isActive(id));
-  const after = order.slice(idx).filter((id) => id !== item.selfId && draft.isActive(id));
-  if (before.length && after.length && cotSet.has(before[before.length - 1]) && cotSet.has(after[0])) {
+  const nearest = (start, step) => {
+    for (let i = start; i >= 0 && i < order.length; i += step) {
+      if (order[i] !== item.selfId && a.activeSet.has(order[i])) return order[i];
+    }
+  };
+  if (cotSet.has(nearest(idx - 1, -1)) && cotSet.has(nearest(idx, 1))) {
     return { status: "cot", on: false, text: "位于思维链之内，属于思维链的一部分" };
   }
   // ---- 已经能被读到/提到？
-  const writes = listVarMacros(content).filter((m) => m.depth === 0 && m.name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value));
+  const writes = (item.selfId && content === draft.prompt(item.selfId)?.content && a.macrosById.get(item.selfId) || listVarMacros(content)).filter((m) => m.depth === 0 && m.name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value));
   for (const m of writes) {
     const r = (a.vars.get(VAR_KEY(m))?.readers || []).find((x) => cotSet.has(x) && x !== item.selfId);
     if (r) return { status: "covered", on: false, text: `已通过变量「${m.name}」由「${draft.prompt(r)?.name}」读取，无需接入` };
@@ -13879,7 +13993,7 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   for (const c2 of a.cot) mentions.set(c2.id, new Set(c2.mentions));
   const tags = [...exposedTags(content)].filter((t) => !IGNORE_TAGS.has(t));
   const myHandles = entryHandles({ name: item.name, content }).filter((h) => h.cjk);
-  const outer = enclosingTagsAt(draft, idx, cotSet, item.selfId).filter((t) => !IGNORE_TAGS.has(t.key));
+  const outer = enclosingTagsAt(draft, idx, a, item.selfId).filter((t) => !IGNORE_TAGS.has(t.key));
   const secLabel = (w) => w.comment ? `「${w.name}」分区` : `<${w.name}>`;
   // 用变量接入时，已被文字提及也照样接入（文字提及就是这时要换掉的写法）
   if (!viaVar) {
@@ -13901,12 +14015,12 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
     }
   }
   // ---- 找挂的位置：离得最近、已经和思维链连上的邻居
-  const near = neighborhood(draft, where, gid, 10).ids.filter((id) => id !== item.selfId && !cotSet.has(id));
-  const dist = (id) => Math.abs(order.indexOf(id) - idx);
+  const near = neighborhood(draft, where, gid, 10, a).ids.filter((id) => id !== item.selfId && !cotSet.has(id));
+  const dist = (id) => Math.abs(positions.get(id) - idx);
   near.sort((x, y) => dist(x) - dist(y));
   let pick = null;
   for (const n of near) {
-    for (const m of listVarMacros(draft.prompt(n)?.content || "")) {
+    for (const m of a.macrosById.get(n)) {
       if (!m.name || !(m.op === "set" || m.op === "add") || isBlankValue(m.value)) continue;
       const cots = (a.vars.get(VAR_KEY(m))?.readers || []).filter((r) => cotSet.has(r) && varCots.includes(r) && (!wantCot || r === wantCot));
       if (cots.length) {
@@ -13926,14 +14040,11 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   }
   const neighborHooked = !!pick;
   // ---- 问句：优先用来源自带的（末尾那句目标里没人读的问句），没有就生成一句
-  const used = /* @__PURE__ */ new Set(taken);
-  for (const p of draft.preset.prompts) {
-    if (p.identifier === item.selfId) continue;
-    for (const m of listVarMacros(p.content || "")) if (m.name) used.add(m.name);
-  }
+  const others = (ids) => !!ids && (ids.size > 1 || !ids.has(item.selfId));
+  const used = { has: (name) => taken.has(name) || others(index.owners.get(name)) };
   let reuse = null;
   for (const m of [...writes].reverse()) {
-    const readAnywhere = draft.preset.prompts.some((p) => p.identifier !== item.selfId && listVarMacros(p.content || "").some((x) => x.op === "get" && x.name === m.name));
+    const readAnywhere = others(index.readers.get(m.name));
     const isWholeBody = content.slice(0, m.start).trim() === "" && content.slice(m.end).trim() === "";
     if (!readAnywhere && !isWholeBody && looksLikeQuestion(m.value)) {
       reuse = m;
@@ -13961,7 +14072,7 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
     const question = wantQ ?? (reuse ? reuse.value.trim() : sec ? `如何落实 ${sec.name} 中开启的内容？具体体现在哪里？` : `${myRef}：本段如何落实？具体体现在哪里？`);
     const step = info ? null : nextStep(cot);
     const prefix = info?.prefix ?? step?.prefix ?? "- ";
-    const cotList = pick ? cotVersionsMentioning(draft, pick.needle, cotId) : [cotId];
+    const cotList = pick ? cotVersionsMentioning(draft, pick.needle, cotId, index) : [cotId];
     return {
       ...common, mode: "text", cotId, cotIds: cotList, needle: pick?.needle || null, prefix, question, line: prefix + question.replace(/\n+/g, " "), varName: null, section: sec?.name || null,
       on: common.on || !!sec && !!srcCot,
@@ -13974,7 +14085,7 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   }
   // ---- 目标思维链读变量
   if (!pick) {
-    const count = (id) => listVarMacros(draft.prompt(id)?.content || "").filter((m) => m.op === "get").length;
+    const count = (id) => a.macrosById.get(id).filter((m) => m.op === "get").length;
     pick = { kind: "var", cotId: wantCot || [...varCots].sort((x, y) => count(y) - count(x))[0] || mainCotOf(draft, cotIds), anchorVar: null, neighbor: null, scope: "local" };
   }
   // 2.11.19 用变量接入：getvar 放在哪一行之后。思维链不读变量时，问句照这一行的列表写法写，点名这条自己（不用思维链已经提到的共用标签）
@@ -13987,24 +14098,24 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const question = wantQ ?? (reuse ? reuse.value.trim() : plainCot ? `${bulletPrefix(at.prev)}${ownRef}：本段如何落实？具体体现在哪里？` : `### 根据${myRef}，本段如何落实？具体体现在哪里？`);
   const cotName = draft.prompt(pick.cotId)?.name || pick.cotId;
   const anchorKey = (pick.scope === "global" ? "全局:" : "") + pick.anchorVar;
-  const anchorWriters = pick.anchorVar ? [...new Set([...(a.vars.get(anchorKey)?.writers || []), ...draft.order.map((o) => o.identifier).filter((id) => listVarMacros(draft.prompt(id)?.content || "").some((m) => m.name === pick.anchorVar && (m.op === "set" || m.op === "add") && !isBlankValue(m.value)))])] : [];
+  const anchorWriters = pick.anchorVar ? new Set([...(a.vars.get(anchorKey)?.writers || []), ...[...index.writers.get(pick.anchorVar) || []].filter((id) => positions.has(id))]) : new Set();
   // 单选槽位：附近好几条都 setvar 同一个变量（Ariadne 的 叙事风格1），新条目也登记进这个槽位，照邻居的问句换个名字
-  if (pick.op === "set" && anchorWriters.length >= 2 && !wantVar && allowSlot) {
+  if (pick.op === "set" && anchorWriters.size >= 2 && !wantVar && allowSlot) {
     const mim = mimicValue(neighborValue(draft, pick.neighbor, pick.anchorVar, "set"), draft.prompt(pick.neighbor)?.name, item.name);
     const q2 = wantQ ?? (reuse ? reuse.value.trim() : mim != null ? mim.trim() : question);
     const late = lateWarn(pick.cotId);
     return {
       ...common, on: common.on && !late, warns: late ? [late] : [], clash: false, mode: "slot", cotId: pick.cotId, anchorVar: pick.anchorVar, varName: pick.anchorVar, scope: pick.scope, question: q2,
-      text: `${why}附近 ${anchorWriters.length} 条向变量「${pick.anchorVar}」登记问句（多选一：开启多条时只有最后一条生效），由「${cotName}」读取。按此登记`
+      text: `${why}附近 ${anchorWriters.size} 条向变量「${pick.anchorVar}」登记问句（多选一：开启多条时只有最后一条生效），由「${cotName}」读取。按此登记`
     };
   }
-  if (pick.op === "add" && anchorWriters.length >= 2 && !wantVar) {
+  if (pick.op === "add" && anchorWriters.size >= 2 && !wantVar) {
     const raw = neighborValue(draft, pick.neighbor, pick.anchorVar, "add");
     const mim = wantQ == null && !reuse ? mimicValue(raw, draft.prompt(pick.neighbor)?.name, item.name) : null;
     const late = lateWarn(pick.cotId);
     return {
       ...common, on: common.on && !late, warns: late ? [late] : [], clash: false, mode: "append", cotId: pick.cotId, anchorVar: pick.anchorVar, varName: pick.anchorVar, scope: pick.scope, lead: mim != null ? "" : pick.lead, question: mim != null ? mim : question,
-      text: `${why}附近 ${anchorWriters.length} 条用 addvar 向变量「${pick.anchorVar}」追加思维链内容，由「${cotName}」统一读取。按此追加一句`
+      text: `${why}附近 ${anchorWriters.size} 条用 addvar 向变量「${pick.anchorVar}」追加思维链内容，由「${cotName}」统一读取。按此追加一句`
     };
   }
   // 邻居的变量是编号的（修复模式1…17），新变量接着编号
@@ -14012,7 +14123,8 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const nm = /^(.*?\D)(\d+)$/.exec(pick.anchorVar || "");
   if (nm) {
     let max = 0, n = 0;
-    for (const u of used) {
+    for (const u of new Set([...index.owners.keys(), ...taken])) {
+      if (!used.has(u)) continue;
       const m2 = u.startsWith(nm[1]) && /^\d+$/.test(u.slice(nm[1].length)) ? Number(u.slice(nm[1].length)) : null;
       if (m2 != null) { max = Math.max(max, m2); n++; }
     }
@@ -14022,13 +14134,13 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const clash = !!wantVar && used.has(wantVar) && !(reuse && reuse.name === wantVar);
   const ownMim = wantQ == null && !reuse && pick.anchorVar ? mimicValue(neighborValue(draft, pick.neighbor, pick.anchorVar), draft.prompt(pick.neighbor)?.name, item.name) : null;
   // 思维链有好几个"选一"版本、都读同一组变量时（V2.61），每个版本都加上，换版本也不会丢
-  const cotList = pick.anchorVar ? cotVersionsReading(draft, pick.anchorVar, pick.cotId) : [pick.cotId];
+  const cotList = pick.anchorVar ? cotVersionsReading(draft, pick.anchorVar, pick.cotId, index) : [pick.cotId];
   const warns = [];
   const late = lateWarn(pick.cotId);
   if (late) warns.push(late);
   // 用变量接入时没有初始化条目就新建一条（放在最前面），否则关掉这条以后问句还留在思维链里
-  const createInit = viaVar && !findInitEntry(draft);
-  if (!findInitEntry(draft) && !createInit) warns.push("预设里没有每轮清空变量的初始化条目，问句变量不会被清空：之后关掉这条，思维链里仍会一直出现它的问句");
+  const createInit = viaVar && !index.initId;
+  if (!index.initId && !createInit) warns.push("预设里没有每轮清空变量的初始化条目，问句变量不会被清空：之后关掉这条，思维链里仍会一直出现它的问句");
   const selfName = item.name || item.label || "此条目";
   return {
     ...common, on: common.on && !late, warns, clash, mode: "own", cotIds: cotList, scope: pick.anchorVar ? pick.scope : "local", cotId: pick.cotId, anchorVar: pick.anchorVar, varName, question: ownMim != null ? ownMim.trim() : question,
@@ -14089,17 +14201,16 @@ function insertLine(text, needle, line) {
   return s.slice(0, pos) + "\n" + line + s.slice(pos);
 }
 /** 所有算思维链的条目（开着的、关着的"选一"版本都算） */
-function cotLikeIds(draft) {
-  const region = cotRegion(draft);
+function cotLikeIds(draft, region = cotRegion(draft)) {
   return draft.order.map((o) => o.identifier).filter((id) => region.has(id) || isCotEntry(draft, id, undefined, region));
 }
-function cotVersionsReading(draft, varName, first) {
-  const list = cotLikeIds(draft).filter((id) => listVarMacros(draft.prompt(id)?.content || "").some((m) => m.op === "get" && m.name === varName));
+function cotVersionsReading(draft, varName, first, index) {
+  const list = index.cotLike.filter((id) => index.readers.get(varName)?.has(id));
   return [first, ...list.filter((x) => x !== first)].filter(Boolean);
 }
-function cotVersionsMentioning(draft, needle, first) {
+function cotVersionsMentioning(draft, needle, first, index) {
   if (!needle) return [first];
-  const list = cotLikeIds(draft).filter((id) => cotPlainText(draft.prompt(id)?.content).includes(needle));
+  const list = index.cotLike.filter((id) => cotPlainText(draft.prompt(id)?.content).includes(needle));
   return [first, ...list.filter((x) => x !== first)].filter(Boolean);
 }
 /** 在思维链里加读取/点名、在初始化条目里加清空。条目正文要先用 contentWithHook 写好。 */
@@ -14134,9 +14245,9 @@ function applyHook(draft, hook) {
 // ---------- 2.11.20：批量用变量接入 ----------
 /** 能用变量接入的条目（开着的、关着的都算）：不是思维链和酒馆位置、内容不太短、还没被思维链用变量读到。
  *  返回 [{ id, active, level }]，level 是开着的条目和思维链的关联（文字提及/未提及），关着的为 null */
-function varHookCandidates(draft) {
+function varHookCandidates(draft, analysis) {
   return draft.withReadIndex(() => {
-    const a = analyze(draft);
+    const a = analysis || analyze(draft);
     const cotSet = new Set(a.cotIds);
     const region = cotRegion(draft);
     const out = [];
@@ -14146,7 +14257,7 @@ function varHookCandidates(draft) {
       if (hookSkip({ content: p.content, name: p.name })) continue;
       const level = a.coverage.get(id)?.level || null;
       if (level === "var" || level === "chain") continue;
-      const read = listVarMacros(p.content || "").some((m) => m.depth === 0 && m.name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value) && (a.vars.get(VAR_KEY(m))?.readers || []).some((r) => cotSet.has(r)));
+      const read = a.macrosById.get(id).some((m) => m.depth === 0 && m.name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value) && (a.vars.get(VAR_KEY(m))?.readers || []).some((r) => cotSet.has(r)));
       if (read) continue;
       out.push({ id, active: draft.isActive(id), level: draft.isActive(id) ? level : null });
     }
@@ -14156,10 +14267,10 @@ function varHookCandidates(draft) {
 /** 一次规划多条：按预设顺序，变量名互不重复，读取都放在同一行之后、按预设顺序排成一段。
  *  问句按思维链原来的样子写（不因为前面几条先接入就换写法），和逐条接入时一样。
  *  返回 { cotId, line, done: [{id, plan}], skipped: [{id, text}] } */
-function planVarHookBatch(draft, ids, { cotId = null, line = null } = {}) {
+function planVarHookBatch(draft, ids, { cotId = null, line = null, analysis = null } = {}) {
   return draft.withReadIndex(() => {
-    const a = analyze(draft);
-    const pos = new Map(draft.order.map((o, i) => [o.identifier, i]));
+    const a = analysis || analyze(draft);
+    const pos = a.positions;
     const list = [...new Set(ids)].filter((id) => draft.prompt(id) && pos.has(id)).sort((x, y) => pos.get(x) - pos.get(y));
     const taken = /* @__PURE__ */ new Set();
     const done = [], skipped = [];
@@ -14508,7 +14619,7 @@ function profilePresetIndexed(draft) {
   const active = order.filter((id) => draft.isActive(id));
   const P = (id) => draft.prompt(id);
   // 思维链怎么读条目
-  const cotVarReads = a.cotIds.reduce((n, id) => n + listVarMacros(P(id)?.content || "").filter((m) => m.op === "get").length, 0);
+  const cotVarReads = a.cotIds.reduce((n, id) => n + a.macrosById.get(id).filter((m) => m.op === "get").length, 0);
   let covVar = 0, covMention = 0;
   for (const c2 of a.coverage.values()) {
     if (c2.level === "var" || c2.level === "chain") covVar++;
@@ -14522,7 +14633,7 @@ function profilePresetIndexed(draft) {
   const writersAll = /* @__PURE__ */ new Map();
   for (const o of draft.order) {
     if (cotSet.has(o.identifier)) continue;
-    for (const m of listVarMacros(P(o.identifier)?.content || "")) {
+    for (const m of a.macrosById.get(o.identifier)) {
       if (!m.name || !(m.op === "set" || m.op === "add") || isBlankValue(m.value) || m.depth !== 0) continue;
       const k = (m.scope === "global" ? "全局:" : "") + m.name;
       if (!writersAll.has(k)) writersAll.set(k, []);
@@ -14532,7 +14643,7 @@ function profilePresetIndexed(draft) {
   }
   const readersAll = /* @__PURE__ */ new Map();
   for (const o of draft.order) {
-    for (const m of listVarMacros(P(o.identifier)?.content || "")) {
+    for (const m of a.macrosById.get(o.identifier)) {
       if (m.op !== "get" || !m.name) continue;
       const k = (m.scope === "global" ? "全局:" : "") + m.name;
       if (!readersAll.has(k)) readersAll.set(k, []);
@@ -14548,13 +14659,13 @@ function profilePresetIndexed(draft) {
     if (!writers.length) continue;
     if (writers.length === 1 && cotReaders.length) perEntry.push(name);
     if (writers.length >= 2) {
-      const ops = writers.flatMap((w) => listVarMacros(P(w)?.content || "").filter((m) => m.name === name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value)).map((m) => m.op));
+      const ops = writers.flatMap((w) => a.macrosById.get(w).filter((m) => m.name === name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value)).map((m) => m.op));
       // 按"这个变量"在每条里扮演的角色分类：整段包裹 / 末尾登记 / 附带的
       const shapes = writers.map((w) => {
         const sh = detectShape(P(w)?.content);
         return sh.varName === name ? sh.shape : "extra";
       });
-      const vals = writers.flatMap((w) => listVarMacros(P(w)?.content || "").filter((m) => m.name === name && !isBlankValue(m.value)).map((m) => m.value.trim()));
+      const vals = writers.flatMap((w) => a.macrosById.get(w).filter((m) => m.name === name && !isBlankValue(m.value)).map((m) => m.value.trim()));
       const avgLen = vals.length ? vals.reduce((n, x) => n + x.length, 0) / vals.length : 0;
       const op = mostCommon(ops) || "set";
       const wrap = shapes.filter((s) => s === "wrap").length >= writers.length / 2;
@@ -14564,9 +14675,9 @@ function profilePresetIndexed(draft) {
   const rank = (x) => x.wrap && x.readers.length && x.readers.every((r) => !draft.isActive(r)) ? 0 : x.wrap ? 1 : x.slot ? 2 : 3;
   shared.sort((x, y) => rank(x) - rank(y) || y.writers.length - x.writers.length);
   const usesGlobal = [...a.vars.keys()].some((k) => k.startsWith("全局:"));
-  const initId = findInitEntry(draft);
+  const initId = a.initId = findInitEntry(draft);
   // 外层结构区段（<text_style> 这种标签，或 <!-- START: STORY_TONE --> 这种注释分区）
-  const wrappers = structureSections(draft, { skip: cotSet }).map((w) => ({ ...w, label: w.comment ? `「${w.name}」分区` : `<${w.name}>` }));
+  const wrappers = a.sections.map((w) => ({ ...w, label: w.comment ? `「${w.name}」分区` : `<${w.name}>` }));
   // 特殊触发
   const depth = active.filter((id) => P(id)?.injection_position === 1);
   const gen = active.filter((id) => (P(id)?.injection_trigger || []).length);
@@ -14645,7 +14756,8 @@ function describeEntry(draft, id, prof = null) {
     lines.push(`正文直接发送，末尾将名称登记到「${s.varName}」${rs.length ? `（由「${nm(rs[0])}」读取）` : ""}`);
   } else if (s.shape === "init") lines.push("变量初始化条目，用于清空变量");
   else lines.push("正文直写，开启即发送");
-  const extraWrites = listVarMacros(content).filter((m) => m.depth === 0 && (m.op === "set" || m.op === "add") && !isBlankValue(m.value) && m.name !== s.varName);
+  const macros = a.macrosById.get(id) || listVarMacros(content);
+  const extraWrites = macros.filter((m) => m.depth === 0 && (m.op === "set" || m.op === "add") && !isBlankValue(m.value) && m.name !== s.varName);
   for (const m of extraWrites.slice(0, 2)) {
     const rs = readersOf((m.scope === "global" ? "全局:" : "") + m.name);
     lines.push(`另登记变量「${m.name}」${rs.length ? `，由「${nm(rs[0])}」读取` : ""}`);
@@ -14655,14 +14767,14 @@ function describeEntry(draft, id, prof = null) {
   if (hasConditional(content)) lines.push("含 {{if}} 条件，满足条件时才发送相应部分");
   if (hasScript(content)) lines.push("含脚本（如 EJS），需要安装相应插件才能生效");
   if (hasRandom(content)) lines.push("含随机宏，每次发送的内容可能不同");
-  const reads = [...new Set(listVarMacros(content).filter((m) => m.op === "get" && m.name).map((m) => (m.scope === "global" ? "全局:" : "") + m.name))];
+  const reads = [...new Set(macros.filter((m) => m.op === "get" && m.name).map((m) => (m.scope === "global" ? "全局:" : "") + m.name))];
   const needsVars = reads.filter((k) => (a.vars.get(k)?.writers || []).some((w) => w !== id));
   if (needsVars.length) lines.push(`读取变量 ${needsVars.slice(0, 4).map((k) => `「${k}」`).join("")}，这些变量由其他条目写入`);
   let cov = a.coverage.get(id);
   if (!cov || cov.level === "none") {
     // 关着的条目不在分析范围里，单独看一下：它写的变量有没有思维链读、思维链里有没有提到它
     const cotSet = new Set(a.cotIds);
-    for (const m of listVarMacros(content)) {
+    for (const m of macros) {
       if (!m.name || !(m.op === "set" || m.op === "add") || isBlankValue(m.value)) continue;
       const r = (a.vars.get((m.scope === "global" ? "全局:" : "") + m.name)?.readers || []).find((x) => cotSet.has(x));
       if (r) { cov = { level: "var", via: m.name, cot: r }; break; }
@@ -14680,27 +14792,19 @@ function describeEntry(draft, id, prof = null) {
     }
   }
   let cot = null;
-  if (a.cotIds.includes(id) || isCotEntry(draft, id)) cot = { level: "self", text: "本身是思维链条目" };
+  if (a.cotIds.includes(id) || isCotEntry(draft, id, undefined, a.region)) cot = { level: "self", text: "本身是思维链条目" };
   else if (cov && cov.level !== "none") cot = { level: cov.level, text: cov.level === "mention" ? `思维链「${nm(cov.cot)}」中提及（${cov.via}）` : `思维链「${nm(cov.cot)}」通过「${cov.via}」读取` };
   else if (pr.cotStyle !== "none") cot = { level: "none", text: "原预设的思维链未读取或提及" };
   // 在原预设里位于哪个外层标签里
-  const pos = draft.order.findIndex((o) => o.identifier === id);
-  const inside = pr.wrappers.filter((w) => {
-    const i1 = draft.order.findIndex((o) => o.identifier === w.openId);
-    const i2 = draft.order.findIndex((o) => o.identifier === w.closeId);
-    return i1 < pos && pos < i2;
-  }).map((w) => w.name);
+  const pos = a.positions.get(id);
+  const inside = pr.wrappers.filter((w) => w.openIdx < pos && pos < w.closeIdx).map((w) => w.name);
   if (inside.length) lines.push(`在原预设中位于 ${inside.map((n) => pr.wrappers.find((w) => w.name === n)?.label || `<${n}>`).join(" / ")} 之内`);
   return { lines, cot, needsVars, inside };
 }
 
 /** 缝到目标的某个位置后，会在哪些外层标签里 */
 function wrappersAt(draft, prof, idx) {
-  return prof.wrappers.filter((w) => {
-    const i1 = draft.order.findIndex((o) => o.identifier === w.openId);
-    const i2 = draft.order.findIndex((o) => o.identifier === w.closeId);
-    return i1 < idx && idx <= i2;
-  }).map((w) => w.name);
+  return prof.wrappers.filter((w) => w.openIdx < idx && idx <= w.closeIdx).map((w) => w.name);
 }
 
 // src/core/presetscan.js
@@ -16174,14 +16278,29 @@ function mountSuture(page, app) {
     renderSrc();
   }
   // 这条材料所在的来源分组是不是整组都选了（酒馆位置条目不算）
-  function wholeGroupOf(src) {
-    const sd = src.srcDraft;
-    if (!sd || !src.srcId) return null;
-    const g = sd.groupOf(src.srcId);
-    if (!g) return null;
-    const picked = new Set([...st.picked.values()].filter((v) => v.srcDraft?.name === sd.name).map((v) => v.srcId));
-    const mem = sd.order.map((o) => o.identifier).filter((x) => sd.groupOf(x) === g && !sd.isMarker(x));
-    return mem.length && mem.every((x) => picked.has(x)) ? { key: `${sd.name}|${g}`, name: sd.group(g)?.name || "分组" } : null;
+  function sourceGroups(entries) {
+    const picked = new Map(), complete = new Map();
+    for (const { src } of entries) {
+      const sd = src.srcDraft;
+      if (!sd) continue;
+      if (!picked.has(sd.name)) picked.set(sd.name, new Set());
+      picked.get(sd.name).add(src.srcId);
+    }
+    for (const { src } of entries) {
+      const sd = src.srcDraft;
+      if (!sd || complete.has(sd)) continue;
+      const groups = new Map();
+      sd.withReadIndex(() => {
+        for (const { identifier: id } of sd.order) {
+          const g = sd.groupOf(id);
+          if (!g || sd.isMarker(id)) continue;
+          if (!picked.get(sd.name).has(id)) groups.set(g, null);
+          else if (!groups.has(g)) groups.set(g, { key: `${sd.name}|${g}`, name: sd.group(g)?.name || "分组" });
+        }
+      });
+      complete.set(sd, groups);
+    }
+    return complete;
   }
   // spec（1.6.0 搬到新版用）：{ entries: [{ src, marker, hook }] }，每条可以有自己的位置；不传时用左边选中的条目和右边选的位置
   async function review(spec = null) {
@@ -16195,6 +16314,8 @@ function mountSuture(page, app) {
     }
     if (!entries.length) return;
     const tgtProf = profilePreset(d);
+    const targetVars = d.withReadIndex(() => hookIndex(d, tgtProf.a));
+    const complete = spec ? null : sourceGroups(entries);
     const posCache = /* @__PURE__ */ new Map();
     const posOf = (marker) => {
       const k = JSON.stringify(marker);
@@ -16217,17 +16338,25 @@ function mountSuture(page, app) {
       }
       // 缝后开关默认与来源条目一致：来源开着就勾选，关着就不勾选（看条目自身开关，不看分组总开关）
       const from = enabled ?? (src.srcDraft && src.srcId ? src.srcDraft.order.find((o) => o.identifier === src.srcId)?.enabled !== false : true);
-      return { src: { ...src, sections: desc?.inside || [] }, desc, choice: hook ? { hook: true } : {}, autoHook: !!spec && !hook, manual: null, enabled: from, srcEnabled: from, srcGroup: spec ? null : wholeGroupOf(src), pos: posOf(marker) };
+      return { src: { ...src, sections: desc?.inside || [] }, desc, choice: hook ? { hook: true } : {}, autoHook: !!spec && !hook, manual: null, enabled: from, srcEnabled: from, srcGroup: complete?.get(src.srcDraft)?.get(src.srcDraft.groupOf(src.srcId)) || null, pos: posOf(marker) };
     });
     // 缝来的格式条目要靠来源预设的显示正则美化；目标没有对应正则时提醒，缝完可一起缝正则
     const regexDeps = /* @__PURE__ */ new Map();
+    const bySource = new Map();
     for (const it of items) {
       const sd = it.src.srcDraft;
       if (!sd || sd === d) continue;
-      it.regexDeps = presetRegexFormatDeps(sd, d, [it.src.content])[0];
-      if (!it.regexDeps.length) continue;
-      if (!regexDeps.has(sd)) regexDeps.set(sd, new Set());
-      it.regexDeps.forEach((x) => regexDeps.get(sd).add(x.index));
+      if (!bySource.has(sd)) bySource.set(sd, []);
+      bySource.get(sd).push(it);
+    }
+    for (const [sd, rows] of bySource) {
+      const deps = presetRegexFormatDeps(sd, d, rows.map((it) => it.src.content));
+      const indices = new Set();
+      rows.forEach((it, i) => {
+        it.regexDeps = deps[i];
+        deps[i].forEach((x) => indices.add(x.index));
+      });
+      if (indices.size) regexDeps.set(sd, indices);
     }
     const single = posCache.size === 1;
     const P0 = items[0].pos;
@@ -16317,7 +16446,7 @@ function mountSuture(page, app) {
             <label class="pa-inline-check"><input type="checkbox" data-c="hook" ${it.hookOn ? "checked" : ""}> <b>接入思维链</b>${h.on ? '<span class="pa-chip pa-chip-cot">推荐</span>' : ""}</label>
             <small>${esc(h.text)}${it.hookOn || h.on ? "" : "。" + esc(h.offHint || "")}</small>${(h.warns || []).map((w) => `<p class="pa-warn">${esc(w)}</p>`).join("")}${detail}</div>`;
     };
-    const renderItem = (it, i, analysis = null) => {
+    const renderItem = (it, i, analysis = tgtProf.a) => {
       const { t, where, gid, tgtWr } = it.pos;
       const src = { ...it.src, name: it.src.name };
       const base = { ...it.choice };
@@ -16359,7 +16488,7 @@ function mountSuture(page, app) {
       for (const dep of it.regexDeps || []) warns.push(`这条要求输出 ${dep.mark}，来源预设靠正则「${dep.name}」显示成美化，目标预设没有对应正则，缝入后只显示原文。确认缝合后可一起缝入`);
       for (const k of it.desc?.needsVars || []) {
         const nm2 = k.replace(/^全局:/, "");
-        const has = d.preset.prompts.some((p) => listVarMacros(p.content || "").some((m) => m.name === nm2 && (m.op === "set" || m.op === "add") && !isBlankValue(m.value)));
+        const has = targetVars.writers.has(nm2);
         if (!has) warns.push(`读取变量「${nm2}」，目标中没有条目写入此变量，该部分将为空`);
       }
       for (const w of it.desc?.inside || []) {
@@ -16408,11 +16537,8 @@ function mountSuture(page, app) {
       it.choice.adv = art.querySelector(".pa-adv")?.open || void 0;
       repaint(art, d.withReadIndex(() => renderItem(it, i)));
     };
-    const renderItems = (analysis = null) => d.withReadIndex(() => {
-      const currentAnalysis = analysis || analyze(d);
-      return items.map((it, i) => renderItem(it, i, currentAnalysis)).join("");
-    });
-    box.innerHTML = renderItems(tgtProf.a);
+    const renderItems = () => d.withReadIndex(() => items.map((it, i) => renderItem(it, i)).join(""));
+    box.innerHTML = renderItems();
     // 思维链批量选择：全部接入 / 推荐接入 / 全部不接入
     const hookable = () => items.filter((it) => it.hook?.status === "hook");
     // 缝后关着的条目不推荐接入：思维链会去想一条没开的内容
@@ -17208,7 +17334,7 @@ function parseCotRecommendReply(raw, entryCount, lineCount) {
 async function batchVarHookDialog(d, cotId = null, app = null) {
   const a = analyze(d);
   if (!a.cotIds.length) return toast("未识别到开启的思维链，可在「手动指定思维链」中指定", "warning");
-  const cands = varHookCandidates(d);
+  const cands = varHookCandidates(d, a);
   if (!cands.length) {
     await sheet({ place: "center", title: "批量用变量接入", body: `<p class="pa-p">暂无可接入条目（其余条目已通过变量读取，或为思维链与分隔条目）。</p>`, actions: [{ label: "确定", value: true }] });
     return;
@@ -17260,8 +17386,11 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
   cotSel.value = st.cot;
   const fillLines = () => { lineSel.innerHTML = cotLineOptions(d.prompt(st.cot)?.content); };
   let batch = null, aiCtrl = null, aiTick = 0, wrapRef = null;
+  let paintFrame = 0;
   const paint = () => {
-    batch = planVarHookBatch(d, [...st.sel], { cotId: st.cot, line: st.line });
+    cancelAnimationFrame(paintFrame);
+    paintFrame = 0;
+    batch = planVarHookBatch(d, [...st.sel], { cotId: st.cot, line: st.line, analysis: a });
     const own = batch.done.filter((x) => x.plan.mode === "own" && x.plan.cotId === st.cot);
     const at = Number.isInteger(batch.line) ? batch.line : hookLine(d, { cotId: st.cot }, st.line).line;
     lineSel.value = String(at);
@@ -17291,7 +17420,7 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
     const macros = own.map((x) => `{{get${x.plan.scope === "global" ? "global" : ""}var::${x.plan.varName}}}`);
     $("[data-k=preview]").innerHTML = [...lines.slice(0, pos).map(esc), ...macros.map((m) => `<mark>${esc(m)}</mark>`), ...lines.slice(pos).map(esc)].join("\n");
     const others = batch.done.filter((x) => !own.includes(x));
-    const initId = findInitEntry(d);
+    const initId = a.hookIndex?.initId;
     const init = !own.length ? "" : own.some((x) => x.plan.createInit) ? "顶部新增「变量初始化」用于每轮清空；" : initId ? `「${nm(initId)}」补充清空；` : "";
     $("[data-k=how]").innerHTML = !batch.done.length ? "勾选要接入的条目，或点击上方「AI 推荐接入」。" : `${own.length ? `为 ${own.length} 条写入 <code translate="no">{{setvar::变量::问句}}</code>；${init}「${nm(st.cot)}」${at ? `第 ${at} 行后` : "开头"}插入 ${own.length} 行读取。` : ""}${others.map((x) => `「${nm(x.id)}」沿用已有变量「${esc(x.plan.varName)}」。`).join("")}支持页头撤销。`;
     const ok = body.closest(".pa-sheet")?.querySelector(".pa-btn-primary");
@@ -17365,9 +17494,10 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
       for (const id of g.ids) t.checked ? st.sel.add(id) : st.sel.delete(id);
       for (const id of g.ids) { const b = body.querySelector(`[data-vid="${CSS.escape(id)}"]`); if (b) b.checked = t.checked; }
     } else return;
-    paint();
+    if (!paintFrame) paintFrame = requestAnimationFrame(paint);
   });
-  const ok = await sheet({ title: "批量用变量接入", body, wide: true, noFocus: true, guardDirty: true, onMount: (w) => { wrapRef = w; paint(); w.addEventListener("pa-closed", () => aiCtrl?.abort(), { once: true }); }, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: () => !!batch?.done.length }] });
+  const ok = await sheet({ title: "批量用变量接入", body, wide: true, noFocus: true, guardDirty: true, onMount: (w) => { wrapRef = w; paint(); w.addEventListener("pa-closed", () => aiCtrl?.abort(), { once: true }); }, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: () => { if (paintFrame) paint(); return !!batch?.done.length; } }] });
+  cancelAnimationFrame(paintFrame);
   if (!ok) return;
   if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
   let r = null;
@@ -17920,7 +18050,9 @@ function replyForm(name, { onSaved } = {}) {
     else if (firstUser < 0 || floorNum - 1 < firstUser) floorErr = `第 ${floorNum} 楼是开场白，不检查`;
     return floorErr ? null : { index: floorNum - 1, message: m };
   };
+  let floorTimer;
   const paintTarget = () => {
+    clearTimeout(floorTimer);
     const paste = body.querySelector('[data-r="mode"][data-m="paste"]').classList.contains("on");
     let chat = null;
     try { chat = ctx().chat; } catch {}
@@ -17939,7 +18071,7 @@ function replyForm(name, { onSaved } = {}) {
         const who = latest.message.name || (latest.message.is_user ? "用户" : "AI");
         const len = String(latest.message.mes || "").length;
         previewMeta.textContent = `#${latest.index + 1} · ${who} · ${len} 字（点击展开原文）`;
-        previewText.textContent = latest.message.mes || "";
+        if (previewWrap.classList.contains("open")) previewText.textContent = latest.message.mes || "";
       }
     }
   };
@@ -17947,11 +18079,13 @@ function replyForm(name, { onSaved } = {}) {
     floorInput.addEventListener("input", () => {
       const v = parseInt(floorInput.value, 10);
       floorNum = Number.isFinite(v) && v >= 1 ? v : null;
-      paintTarget();
+      clearTimeout(floorTimer);
+      floorTimer = setTimeout(paintTarget, 150);
     });
   }
   body.querySelector('[data-r="preview-toggle"]')?.addEventListener("click", (e) => {
     const open = previewWrap.classList.toggle("open");
+    if (open) paintTarget();
     e.currentTarget.setAttribute("aria-expanded", String(open));
   });
   paintTarget();
@@ -18228,7 +18362,7 @@ function replyForm(name, { onSaved } = {}) {
   // 有没有改过设置（粘贴框不算）
   const raw = () => JSON.stringify([...body.querySelectorAll("input[data-r], textarea[data-r]:not([data-r=sample])")].map((i) => i.type === "checkbox" ? i.checked : i.value));
   const initialRaw = raw();
-  return { body, read, showError, refreshTarget: () => { paintTarget(); paintLast(); }, dirty: () => raw() !== initialRaw, abort: () => reviewCancel?.abort() };
+  return { body, read, showError, refreshTarget: () => { paintTarget(); paintLast(); }, dirty: () => raw() !== initialRaw, abort: () => { clearTimeout(floorTimer); reviewCancel?.abort(); } };
 }
 function saveReplyConfig(name, value, cardKey = null) {
   const prev = settings().replyGuard?.[name] || {};

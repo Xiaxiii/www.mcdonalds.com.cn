@@ -50,6 +50,11 @@ function renderIndexedList(draft, o) {
   const mark = `<div class="pa-insert-mark">${esc(o.markLabel || "插入位置")}</div>`;
   // 搜索：先看看得见的（条目名、标签、分组名）；只在正文里出现的另算，默认不列出，
   // 打开「正文里还有 N 条」后列出来，并在名称下面显示正文里匹配的那一句，免得看不出为什么会搜到它
+  const shapes = new Map();
+  const shapeOf = (id) => {
+    if (!shapes.has(id)) shapes.set(id, detectShape(draft.prompt(id)?.content));
+    return shapes.get(id);
+  };
   const hits = new Map();
   let nameHits = 0, bodyHits = 0;
   if (q) {
@@ -57,7 +62,7 @@ function renderIndexedList(draft, o) {
       const id = o2.identifier;
       const p = draft.prompt(id);
       const gName = String(draft.group(draft.groupOf(id))?.name || "").toLowerCase();
-      if ((p?.name || id).toLowerCase().includes(q) || tagText(draft, id).toLowerCase().includes(q) || gName.includes(q)) {
+      if ((p?.name || id).toLowerCase().includes(q) || tagText(draft, id, shapeOf).toLowerCase().includes(q) || gName.includes(q)) {
         hits.set(id, { body: false });
         nameHits++;
       } else {
@@ -72,6 +77,8 @@ function renderIndexedList(draft, o) {
   }
   const matches = (id) => !q || hits.has(id);
   const enabledMap = new Map(draft.order.map((x) => [x.identifier, x.enabled !== false]));
+  const partial = new Set();
+  for (const o of draft.order) if (o.enabled === false) partial.add(draft.groupOf(o.identifier));
   const manual = draft.cotManual || {};
   let region;
   const row = (id) => {
@@ -84,8 +91,8 @@ function renderIndexedList(draft, o) {
     let badge = "";
     if (o.badge) badge = o.badge(id);
     else if (!marker && !empty) {
-      const s = detectShape(p?.content);
-      if (s.shape === "wrap" || s.shape === "tagname") badge = `<span class="pa-chip" title="写入变量">${markText(tagText(draft, id), q)}</span>`;
+      const s = shapeOf(id);
+      if (s.shape === "wrap" || s.shape === "tagname") badge = `<span class="pa-chip" title="写入变量">${markText(tagText(draft, id, shapeOf), q)}</span>`;
       else if (s.shape === "init") badge = '<span class="pa-chip pa-chip-dim">变量初始化</span>';
       if (isCotEntry(draft, id, manual, region || (region = cotRegion(draft)))) badge += '<span class="pa-chip pa-chip-cot">CoT</span>';
     }
@@ -134,7 +141,7 @@ function renderIndexedList(draft, o) {
     const caret = place || o.mode === "target";
     const startSlot = inside && !isCol && b.part === 1 ? atStart ? mark : `<button class="pa-slot pa-slot-in" data-act="gstart" data-gid="${esc(b.groupId)}">${b.empty ? "↓ 放入此组" : "↑ 组内最前"}</button>` : "";
     const emptyNote = b.empty && !startSlot ? '<p class="pa-gempty">空分组</p>' : "";
-    const triState = draft.groupTriState ? draft.groupTriState(b.groupId) : draft.groupOff(b.groupId) ? "off" : (b.empty || onCount === b.ids.length ? "all" : "mid");
+    const triState = draft.groupOff(b.groupId) ? "off" : partial.has(b.groupId) ? "mid" : "all";
     html += `<section class="pa-group${hasAt ? " pa-has-at" : ""}${afterHere ? " pa-after-at" : ""}${isCol ? " pa-collapsed" : ""}${b.empty ? " pa-gempty-box" : ""}${draft.groupOff(b.groupId) ? " pa-goff" : ""}${allSel && !b.empty ? " pa-gsel" : ""}" data-gid="${esc(b.groupId)}">
             <header class="pa-ghead" data-gid="${esc(b.groupId)}" data-first="${esc(first)}" data-last="${esc(last)}" tabindex="0">
                 ${caret ? `<button class="pa-icon-btn pa-caret${isCol ? "" : " open"}" data-act="collapse" aria-label="展开或折叠" aria-expanded="${!isCol}">${ICON.caret}</button>` : `<button class="pa-icon-btn pa-group-select" data-act="gselect" aria-label="选择整组" aria-pressed="${!!allSel && !b.empty}"><span class="pa-check"></span></button>`}
@@ -185,10 +192,10 @@ function readyTris(box) {
 }
 // 条目的标签（列表右侧显示的变量名）
 var ROLE_TEXT = { system: "系统", user: "用户", assistant: "AI" };
-function tagText(draft, id) {
+function tagText(draft, id, shapeOf = null) {
   const p = draft.prompt(id);
   if (!p || draft.isMarker(id) || !String(p.content || "").trim()) return "";
-  const s = detectShape(p.content);
+  const s = shapeOf ? shapeOf(id) : detectShape(p.content);
   return s.shape === "wrap" || s.shape === "tagname" ? String(draft.preset.extensions.presetAtelierEntryLabels?.[id] || s.varName || "") : "";
 }
 // 把文字里搜到的部分标出来（先拆开再分别转义，不会把转义后的 &amp; 之类拆坏）

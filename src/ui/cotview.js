@@ -245,7 +245,7 @@ function parseCotRecommendReply(raw, entryCount, lineCount) {
 async function batchVarHookDialog(d, cotId = null, app = null) {
   const a = analyze(d);
   if (!a.cotIds.length) return toast("未识别到开启的思维链，可在「手动指定思维链」中指定", "warning");
-  const cands = varHookCandidates(d);
+  const cands = varHookCandidates(d, a);
   if (!cands.length) {
     await sheet({ place: "center", title: "批量用变量接入", body: `<p class="pa-p">暂无可接入条目（其余条目已通过变量读取，或为思维链与分隔条目）。</p>`, actions: [{ label: "确定", value: true }] });
     return;
@@ -297,8 +297,11 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
   cotSel.value = st.cot;
   const fillLines = () => { lineSel.innerHTML = cotLineOptions(d.prompt(st.cot)?.content); };
   let batch = null, aiCtrl = null, aiTick = 0, wrapRef = null;
+  let paintFrame = 0;
   const paint = () => {
-    batch = planVarHookBatch(d, [...st.sel], { cotId: st.cot, line: st.line });
+    cancelAnimationFrame(paintFrame);
+    paintFrame = 0;
+    batch = planVarHookBatch(d, [...st.sel], { cotId: st.cot, line: st.line, analysis: a });
     const own = batch.done.filter((x) => x.plan.mode === "own" && x.plan.cotId === st.cot);
     const at = Number.isInteger(batch.line) ? batch.line : hookLine(d, { cotId: st.cot }, st.line).line;
     lineSel.value = String(at);
@@ -328,7 +331,7 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
     const macros = own.map((x) => `{{get${x.plan.scope === "global" ? "global" : ""}var::${x.plan.varName}}}`);
     $("[data-k=preview]").innerHTML = [...lines.slice(0, pos).map(esc), ...macros.map((m) => `<mark>${esc(m)}</mark>`), ...lines.slice(pos).map(esc)].join("\n");
     const others = batch.done.filter((x) => !own.includes(x));
-    const initId = findInitEntry(d);
+    const initId = a.hookIndex?.initId;
     const init = !own.length ? "" : own.some((x) => x.plan.createInit) ? "顶部新增「变量初始化」用于每轮清空；" : initId ? `「${nm(initId)}」补充清空；` : "";
     $("[data-k=how]").innerHTML = !batch.done.length ? "勾选要接入的条目，或点击上方「AI 推荐接入」。" : `${own.length ? `为 ${own.length} 条写入 <code translate="no">{{setvar::变量::问句}}</code>；${init}「${nm(st.cot)}」${at ? `第 ${at} 行后` : "开头"}插入 ${own.length} 行读取。` : ""}${others.map((x) => `「${nm(x.id)}」沿用已有变量「${esc(x.plan.varName)}」。`).join("")}支持页头撤销。`;
     const ok = body.closest(".pa-sheet")?.querySelector(".pa-btn-primary");
@@ -402,9 +405,10 @@ async function batchVarHookDialog(d, cotId = null, app = null) {
       for (const id of g.ids) t.checked ? st.sel.add(id) : st.sel.delete(id);
       for (const id of g.ids) { const b = body.querySelector(`[data-vid="${CSS.escape(id)}"]`); if (b) b.checked = t.checked; }
     } else return;
-    paint();
+    if (!paintFrame) paintFrame = requestAnimationFrame(paint);
   });
-  const ok = await sheet({ title: "批量用变量接入", body, wide: true, noFocus: true, guardDirty: true, onMount: (w) => { wrapRef = w; paint(); w.addEventListener("pa-closed", () => aiCtrl?.abort(), { once: true }); }, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: () => !!batch?.done.length }] });
+  const ok = await sheet({ title: "批量用变量接入", body, wide: true, noFocus: true, guardDirty: true, onMount: (w) => { wrapRef = w; paint(); w.addEventListener("pa-closed", () => aiCtrl?.abort(), { once: true }); }, actions: [{ label: "取消", value: false }, { label: "接入", kind: "primary", value: true, validate: () => { if (paintFrame) paint(); return !!batch?.done.length; } }] });
+  cancelAnimationFrame(paintFrame);
   if (!ok) return;
   if (JSON.stringify(d.toPreset()) !== version) return toast("预设已变化，请重新打开", "warning");
   let r = null;

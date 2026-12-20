@@ -27,7 +27,7 @@ function profilePresetIndexed(draft) {
   const active = order.filter((id) => draft.isActive(id));
   const P = (id) => draft.prompt(id);
   // 思维链怎么读条目
-  const cotVarReads = a.cotIds.reduce((n, id) => n + listVarMacros(P(id)?.content || "").filter((m) => m.op === "get").length, 0);
+  const cotVarReads = a.cotIds.reduce((n, id) => n + a.macrosById.get(id).filter((m) => m.op === "get").length, 0);
   let covVar = 0, covMention = 0;
   for (const c2 of a.coverage.values()) {
     if (c2.level === "var" || c2.level === "chain") covVar++;
@@ -41,7 +41,7 @@ function profilePresetIndexed(draft) {
   const writersAll = /* @__PURE__ */ new Map();
   for (const o of draft.order) {
     if (cotSet.has(o.identifier)) continue;
-    for (const m of listVarMacros(P(o.identifier)?.content || "")) {
+    for (const m of a.macrosById.get(o.identifier)) {
       if (!m.name || !(m.op === "set" || m.op === "add") || isBlankValue(m.value) || m.depth !== 0) continue;
       const k = (m.scope === "global" ? "全局:" : "") + m.name;
       if (!writersAll.has(k)) writersAll.set(k, []);
@@ -51,7 +51,7 @@ function profilePresetIndexed(draft) {
   }
   const readersAll = /* @__PURE__ */ new Map();
   for (const o of draft.order) {
-    for (const m of listVarMacros(P(o.identifier)?.content || "")) {
+    for (const m of a.macrosById.get(o.identifier)) {
       if (m.op !== "get" || !m.name) continue;
       const k = (m.scope === "global" ? "全局:" : "") + m.name;
       if (!readersAll.has(k)) readersAll.set(k, []);
@@ -67,13 +67,13 @@ function profilePresetIndexed(draft) {
     if (!writers.length) continue;
     if (writers.length === 1 && cotReaders.length) perEntry.push(name);
     if (writers.length >= 2) {
-      const ops = writers.flatMap((w) => listVarMacros(P(w)?.content || "").filter((m) => m.name === name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value)).map((m) => m.op));
+      const ops = writers.flatMap((w) => a.macrosById.get(w).filter((m) => m.name === name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value)).map((m) => m.op));
       // 按"这个变量"在每条里扮演的角色分类：整段包裹 / 末尾登记 / 附带的
       const shapes = writers.map((w) => {
         const sh = detectShape(P(w)?.content);
         return sh.varName === name ? sh.shape : "extra";
       });
-      const vals = writers.flatMap((w) => listVarMacros(P(w)?.content || "").filter((m) => m.name === name && !isBlankValue(m.value)).map((m) => m.value.trim()));
+      const vals = writers.flatMap((w) => a.macrosById.get(w).filter((m) => m.name === name && !isBlankValue(m.value)).map((m) => m.value.trim()));
       const avgLen = vals.length ? vals.reduce((n, x) => n + x.length, 0) / vals.length : 0;
       const op = mostCommon(ops) || "set";
       const wrap = shapes.filter((s) => s === "wrap").length >= writers.length / 2;
@@ -83,9 +83,9 @@ function profilePresetIndexed(draft) {
   const rank = (x) => x.wrap && x.readers.length && x.readers.every((r) => !draft.isActive(r)) ? 0 : x.wrap ? 1 : x.slot ? 2 : 3;
   shared.sort((x, y) => rank(x) - rank(y) || y.writers.length - x.writers.length);
   const usesGlobal = [...a.vars.keys()].some((k) => k.startsWith("全局:"));
-  const initId = findInitEntry(draft);
+  const initId = a.initId = findInitEntry(draft);
   // 外层结构区段（<text_style> 这种标签，或 <!-- START: STORY_TONE --> 这种注释分区）
-  const wrappers = structureSections(draft, { skip: cotSet }).map((w) => ({ ...w, label: w.comment ? `「${w.name}」分区` : `<${w.name}>` }));
+  const wrappers = a.sections.map((w) => ({ ...w, label: w.comment ? `「${w.name}」分区` : `<${w.name}>` }));
   // 特殊触发
   const depth = active.filter((id) => P(id)?.injection_position === 1);
   const gen = active.filter((id) => (P(id)?.injection_trigger || []).length);
@@ -164,7 +164,8 @@ function describeEntry(draft, id, prof = null) {
     lines.push(`正文直接发送，末尾将名称登记到「${s.varName}」${rs.length ? `（由「${nm(rs[0])}」读取）` : ""}`);
   } else if (s.shape === "init") lines.push("变量初始化条目，用于清空变量");
   else lines.push("正文直写，开启即发送");
-  const extraWrites = listVarMacros(content).filter((m) => m.depth === 0 && (m.op === "set" || m.op === "add") && !isBlankValue(m.value) && m.name !== s.varName);
+  const macros = a.macrosById.get(id) || listVarMacros(content);
+  const extraWrites = macros.filter((m) => m.depth === 0 && (m.op === "set" || m.op === "add") && !isBlankValue(m.value) && m.name !== s.varName);
   for (const m of extraWrites.slice(0, 2)) {
     const rs = readersOf((m.scope === "global" ? "全局:" : "") + m.name);
     lines.push(`另登记变量「${m.name}」${rs.length ? `，由「${nm(rs[0])}」读取` : ""}`);
@@ -174,14 +175,14 @@ function describeEntry(draft, id, prof = null) {
   if (hasConditional(content)) lines.push("含 {{if}} 条件，满足条件时才发送相应部分");
   if (hasScript(content)) lines.push("含脚本（如 EJS），需要安装相应插件才能生效");
   if (hasRandom(content)) lines.push("含随机宏，每次发送的内容可能不同");
-  const reads = [...new Set(listVarMacros(content).filter((m) => m.op === "get" && m.name).map((m) => (m.scope === "global" ? "全局:" : "") + m.name))];
+  const reads = [...new Set(macros.filter((m) => m.op === "get" && m.name).map((m) => (m.scope === "global" ? "全局:" : "") + m.name))];
   const needsVars = reads.filter((k) => (a.vars.get(k)?.writers || []).some((w) => w !== id));
   if (needsVars.length) lines.push(`读取变量 ${needsVars.slice(0, 4).map((k) => `「${k}」`).join("")}，这些变量由其他条目写入`);
   let cov = a.coverage.get(id);
   if (!cov || cov.level === "none") {
     // 关着的条目不在分析范围里，单独看一下：它写的变量有没有思维链读、思维链里有没有提到它
     const cotSet = new Set(a.cotIds);
-    for (const m of listVarMacros(content)) {
+    for (const m of macros) {
       if (!m.name || !(m.op === "set" || m.op === "add") || isBlankValue(m.value)) continue;
       const r = (a.vars.get((m.scope === "global" ? "全局:" : "") + m.name)?.readers || []).find((x) => cotSet.has(x));
       if (r) { cov = { level: "var", via: m.name, cot: r }; break; }
@@ -199,25 +200,17 @@ function describeEntry(draft, id, prof = null) {
     }
   }
   let cot = null;
-  if (a.cotIds.includes(id) || isCotEntry(draft, id)) cot = { level: "self", text: "本身是思维链条目" };
+  if (a.cotIds.includes(id) || isCotEntry(draft, id, undefined, a.region)) cot = { level: "self", text: "本身是思维链条目" };
   else if (cov && cov.level !== "none") cot = { level: cov.level, text: cov.level === "mention" ? `思维链「${nm(cov.cot)}」中提及（${cov.via}）` : `思维链「${nm(cov.cot)}」通过「${cov.via}」读取` };
   else if (pr.cotStyle !== "none") cot = { level: "none", text: "原预设的思维链未读取或提及" };
   // 在原预设里位于哪个外层标签里
-  const pos = draft.order.findIndex((o) => o.identifier === id);
-  const inside = pr.wrappers.filter((w) => {
-    const i1 = draft.order.findIndex((o) => o.identifier === w.openId);
-    const i2 = draft.order.findIndex((o) => o.identifier === w.closeId);
-    return i1 < pos && pos < i2;
-  }).map((w) => w.name);
+  const pos = a.positions.get(id);
+  const inside = pr.wrappers.filter((w) => w.openIdx < pos && pos < w.closeIdx).map((w) => w.name);
   if (inside.length) lines.push(`在原预设中位于 ${inside.map((n) => pr.wrappers.find((w) => w.name === n)?.label || `<${n}>`).join(" / ")} 之内`);
   return { lines, cot, needsVars, inside };
 }
 
 /** 缝到目标的某个位置后，会在哪些外层标签里 */
 function wrappersAt(draft, prof, idx) {
-  return prof.wrappers.filter((w) => {
-    const i1 = draft.order.findIndex((o) => o.identifier === w.openId);
-    const i2 = draft.order.findIndex((o) => o.identifier === w.closeId);
-    return i1 < idx && idx <= i2;
-  }).map((w) => w.name);
+  return prof.wrappers.filter((w) => w.openIdx < idx && idx <= w.closeIdx).map((w) => w.name);
 }

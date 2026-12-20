@@ -107,7 +107,7 @@ function mergePromptItems(base, next) {
     }
     return out;
   };
-  const aList = live(base), bList = live(next);
+  const aList = base.withReadIndex(() => live(base)), bList = next.withReadIndex(() => live(next));
   const sets = new Map(bList.map((p) => [p.identifier, mergeLineSet(p.content)]));
   const bucket = (list) => {
     const m = new Map();
@@ -312,17 +312,22 @@ function mergeGroupMap(plan) {
   }
   const addedKeys = new Set(prompts.filter((it) => it.type === "added").map((it) => it.key));
   // 新版里没写分组的：看它在新版里前后最近的、已经有组的条目
+  const rank = new Map(bOrder.map((k, i) => [k, i]));
   const nearby = (key, skip) => {
-    const i = bOrder.indexOf(key);
-    if (i < 0) return null;
+    const i = rank.get(key);
+    if (i == null) return null;
     for (let k = i - 1; k >= 0; k--) if (!skip?.has(bOrder[k]) && map[bOrder[k]]) return map[bOrder[k]];
     for (let k = i + 1; k < bOrder.length; k++) if (!skip?.has(bOrder[k]) && map[bOrder[k]]) return map[bOrder[k]];
     return null;
   };
-  for (const it of prompts) {
-    if (it.type !== "added") continue;
-    const g = mergeOutGroup(plan, next.groupOf(it.b.identifier)) || nearby(it.key, addedKeys);
-    if (g) map[it.key] = g;
+  const added = new Map(prompts.filter((it) => addedKeys.has(it.key)).map((it) => [it.key, it]));
+  const firstGroup = bOrder.map((k) => map[k]).find(Boolean);
+  let previous;
+  for (const key of bOrder) {
+    const it = added.get(key);
+    if (!it) { if (map[key]) previous = map[key]; continue; }
+    const g = mergeOutGroup(plan, next.groupOf(it.b.identifier)) || previous || firstGroup;
+    if (g) map[key] = g;
   }
   // 改动的条目选了新版：分组跟新版走
   for (const it of prompts) {
@@ -336,45 +341,71 @@ function mergeGroupMap(plan) {
   }
   return map;
 }
-// 把一条放进已排好的 seq：优先挨着同组的条目，其次挨着它在新版里的前一条、后一条
-// home：这一条在旧版里的位置（改动的条目才有）。新版里找不到可参照的邻居时，同组的留在原位
-function mergeInsertIndex(seq, key, bOrder, groupMap, home) {
-  const g = groupMap[key] || null, bi = bOrder.indexOf(key);
-  if (g) {
-    if (bi >= 0) {
-      for (let k = bi - 1; k >= 0; k--) if (groupMap[bOrder[k]] === g) { const p = seq.indexOf(bOrder[k]); if (p >= 0) return p + 1; }
-      for (let k = bi + 1; k < bOrder.length; k++) if (groupMap[bOrder[k]] === g) { const p = seq.indexOf(bOrder[k]); if (p >= 0) return p; }
-    }
-    if (home && home.gid === g) return home.at(seq);
-    let last = -1;
-    for (let i = 0; i < seq.length; i++) if (groupMap[seq[i]] === g) last = i;
-    if (last >= 0) return last + 1;
-  }
-  if (bi >= 0) {
-    for (let k = bi - 1; k >= 0; k--) { const p = seq.indexOf(bOrder[k]); if (p >= 0) return p + 1; }
-    for (let k = bi + 1; k < bOrder.length; k++) { const p = seq.indexOf(bOrder[k]); if (p >= 0) return p; }
-  }
-  return home ? home.at(seq) : seq.length;
-}
-// 默认顺序：旧版的条目保持原位；新增的、选了新版的改动条目按新版里的位置插进去
+// 按新版顺序插入。先逆向记录右侧固定邻居，正向维护左邻居。
+// 用双向链表保留旧版顺序，避免每插一条就搜索、搬移余下的所有条目。
 function mergeNaturalOrder(plan, tab) {
   const items = mergeItems(plan, tab), prompts = tab === "prompts";
-  const movable = new Set(items.filter((it) => it.type === "added" || prompts && it.type === "changed" && it.choice === "new").map((it) => it.key));
-  const seq = items.filter((it) => !movable.has(it.key)).map((it) => it.key);
-  const bOrder = prompts ? plan.bOrder : plan.bRegexOrder;
-  const groupMap = prompts ? mergeGroupMap(plan) : {};
-  const rank = new Map(bOrder.map((k, i) => [k, i]));
-  const moving = items.filter((it) => movable.has(it.key)).sort((x, y) => (rank.get(x.key) ?? 1e9) - (rank.get(y.key) ?? 1e9));
-  const aOrder = items.filter((it) => it.a).map((it) => it.key);
-  const home = (it) => it.a && {
-    gid: plan.base.groupOf(it.a.identifier),
-    at(list) {
-      for (let k = aOrder.indexOf(it.key) - 1; k >= 0; k--) { const p = list.indexOf(aOrder[k]); if (p >= 0) return p + 1; }
-      return 0;
+  const groups = prompts ? mergeGroupMap(plan) : {};
+  const byKey = new Map(items.map((it) => [it.key, it]));
+  const order = [...new Set(prompts ? plan.bOrder : plan.bRegexOrder)];
+  const moving = new Set(items.filter((it) => it.type === "added" || prompts && it.type === "changed" && it.choice === "new").map((it) => it.key));
+  const right = new Map(), rightGroup = new Map(), ahead = new Map();
+  let next = null;
+  for (let i = order.length - 1; i >= 0; i--) {
+    const k = order[i], g = groups[k];
+    if (moving.has(k)) {
+      right.set(k, next);
+      rightGroup.set(k, ahead.get(g));
+    } else {
+      next = k;
+      if (g) ahead.set(g, k);
     }
+  }
+  const prev = new Map(), following = new Map(), tails = new Map();
+  const insert = (k, left) => {
+    const r = following.get(left) ?? null;
+    following.set(left, k);
+    following.set(k, r);
+    prev.set(k, left);
+    prev.set(r, k);
   };
-  for (const it of moving) seq.splice(mergeInsertIndex(seq, it.key, bOrder, groupMap, home(it) || void 0), 0, it.key);
-  return seq;
+  for (const { key } of items) {
+    if (!moving.has(key)) {
+      insert(key, prev.get(null) ?? null);
+      if (groups[key]) tails.set(groups[key], key);
+    }
+  }
+  // 同组在新版没有邻居时，改动项沿用旧版中最近的已放置前驱。
+  const home = new Map(), stack = [], ranks = new Map(order.map((k, i) => [k, i]));
+  for (const { a, key } of items) {
+    if (!a) continue;
+    const rank = moving.has(key) ? ranks.get(key) : -1;
+    while (stack.length && stack[stack.length - 1].rank >= rank) stack.pop();
+    home.set(key, stack[stack.length - 1]?.key ?? null);
+    stack.push({ key, rank });
+  }
+  const leftGroup = new Map();
+  let left = null;
+  for (const k of order) {
+    const g = groups[k];
+    if (moving.has(k)) {
+      const it = byKey.get(k);
+      let anchor;
+      if (g && leftGroup.has(g)) anchor = leftGroup.get(g);
+      else if (g && rightGroup.has(k) && rightGroup.get(k) != null) anchor = prev.get(rightGroup.get(k));
+      else if (g && it.a && plan.base.groupOf(it.a.identifier) === g) anchor = home.get(k);
+      else if (g && tails.has(g)) anchor = tails.get(g);
+      else if (left != null) anchor = left;
+      else if (right.get(k) != null) anchor = prev.get(right.get(k));
+      else anchor = it.a ? home.get(k) : prev.get(null) ?? null;
+      insert(k, anchor);
+    }
+    left = k;
+    if (g) leftGroup.set(g, k);
+  }
+  const out = [];
+  for (let k = following.get(null); k != null; k = following.get(k)) out.push(k);
+  return out;
 }
 /** 让排序和当前的条目、选择对上：已经排好的不动，新出现的插到默认顺序里相邻条目的旁边 */
 function mergeSyncOrder(plan, tab) {
@@ -388,20 +419,17 @@ function mergeSyncOrder(plan, tab) {
   }
   const has = new Set(natural);
   const kept = plan.order[tab].filter((k) => has.has(k));
-  const placed = new Set(kept);
-  natural.forEach((k, i) => {
-    if (placed.has(k)) return;
-    let at = kept.length;
-    for (let p = i - 1; p >= 0; p--) {
-      const pos = kept.indexOf(natural[p]);
-      if (pos >= 0) { at = pos + 1; break; }
+  const fixed = new Set(kept), after = new Map();
+  let anchor = null;
+  for (const k of natural) {
+    if (fixed.has(k)) anchor = k;
+    else {
+      if (!after.has(anchor)) after.set(anchor, []);
+      after.get(anchor).push(k);
     }
-    if (at === kept.length && i === 0) at = 0;
-    kept.splice(at, 0, k);
-    placed.add(k);
-  });
-  plan.order[tab] = kept;
-  return kept;
+  }
+  plan.order[tab] = [...after.get(null) || [], ...kept.flatMap((k) => [k, ...after.get(k) || []])];
+  return plan.order[tab];
 }
 /** 只重新定位真正切换版本的提示词。批量选择时收集完再排一次，保留其余条目的手动顺序和分组。 */
 function mergeChooseItems(plan, tab, items, choice) {
@@ -481,7 +509,8 @@ function applyMerge(plan, d = plan.base) {
   const R = plan.regex;
   if (R.some((it) => it.a && rules[it.ai] === void 0)) throw new Error("目标预设的正则已变化，请重新比对");
   const P = plan.prompts;
-  if (P.some((it) => it.a && !d.prompt(it.a.identifier))) throw new Error("目标预设的条目已变化，请重新比对");
+  const existing = d.withReadIndex(() => new Map(P.filter((it) => it.a).map(({ a }) => [a.identifier, d.prompt(a.identifier)])));
+  if ([...existing.values()].some((p) => !p)) throw new Error("目标预设的条目已变化，请重新比对");
   const order = mergeSyncOrder(plan, "prompts"), regexOrder = mergeSyncOrder(plan, "regex");
   const groupMap = mergeGroupMap(plan);
   const stats = { prompts: mergeStats(plan, "prompts"), regex: mergeStats(plan, "regex"), scripts: mergeStats(plan, "scripts") };
@@ -532,7 +561,7 @@ function applyMerge(plan, d = plan.base) {
   // 提示词：采用新版
   for (const it of P) {
     if (it.type !== "changed" || it.choice !== "new") continue;
-    const t = d.prompt(it.a.identifier);
+    const t = existing.get(it.a.identifier);
     t.content = it.b.content;
     t.name = it.b.name;
     for (const field of MERGE_PROMPT_FIELDS) {
@@ -562,16 +591,21 @@ function applyMerge(plan, d = plan.base) {
   for (const po of d.preset.prompt_order) {
     if (po === main || !Array.isArray(po.order)) continue;
     const has = new Set(po.order.map((o) => o.identifier));
-    final.forEach((k, i) => {
-      if (!addedKeys.has(k) || has.has(k)) return;
-      let at = po.order.length;
-      for (let p = i - 1; p >= 0; p--) {
-        const pos = po.order.findIndex((o) => o.identifier === final[p]);
-        if (pos >= 0) { at = pos + 1; break; }
+    const after = new Map();
+    let anchor = null;
+    for (const k of final) {
+      if (has.has(k)) anchor = k;
+      else if (addedKeys.has(k)) {
+        if (!after.has(anchor)) after.set(anchor, []);
+        after.get(anchor).push({ identifier: k, enabled: entry.get(k).enabled });
       }
-      po.order.splice(at, 0, { identifier: k, enabled: entry.get(k).enabled });
-      has.add(k);
-    });
+    }
+    po.order = po.order.flatMap((o) => {
+      const rows = after.get(o.identifier);
+      if (!rows) return [o];
+      after.delete(o.identifier);
+      return [o, ...rows];
+    }).concat(after.get(null) || []);
   }
   // 分组：改了名字的组跟新版；新版独有的组有成员时才建
   for (const [aId, k] of plan.groups.keptA) if (k.renamed && d.group(aId)) d.group(aId).name = k.b.name;

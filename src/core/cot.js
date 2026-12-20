@@ -131,12 +131,16 @@ function entryHandles(p) {
 }
 /** 思维链原文有没有"点名"这个标签：<tag>、[tag]、`tag`、「tag」都算；带下划线的标识符（writing_style）直接出现也算。
  *  普通英文单词（narrative、style）只是碰巧出现在句子里，不算。 */
+const tagPatterns = new Map();
 function mentionsTag(text, key) {
+  const cached = tagPatterns.get(key);
+  if (cached) return cached.test(text);
   const t = String(key || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   if (!t) return false;
-  if (new RegExp(`[<\\[\`「【]\\s*\\/?${t}(?![\\w-])`, "i").test(text)) return true;
-  if (/[_-]/.test(key) && new RegExp(`(^|[^\\w-])${t}(?![\\w-])`, "i").test(text)) return true;
-  return false;
+  const re = new RegExp(/[_-]/.test(key) ? `[<\\[\`「【]\\s*\\/?${t}(?![\\w-])` + "|" + `(^|[^\\w-])${t}(?![\\w-])` : `[<\\[\`「【]\\s*\\/?${t}(?![\\w-])`, "i");
+  if (tagPatterns.size >= 512) tagPatterns.clear();
+  tagPatterns.set(key, re);
+  return re.test(text);
 }
 function cotPlainText(content) {
   return String(content || "").replace(/\{\{(?:get|set|add)(?:global)?var::[^{}]*\}\}/gi, "");
@@ -152,6 +156,9 @@ function analyze(draft, manual = draft.cotManual || {}) {
 }
 function analyzeIndexed(draft, manual) {
   const order = draft.order.map((o) => o.identifier);
+  const positions = new Map(order.map((id, i) => [id, i]));
+  const macrosById = new Map();
+  for (const id of positions.keys()) macrosById.set(id, listVarMacros(draft.prompt(id)?.content || ""));
   const active = order.filter((id) => draft.isActive(id));
   const activeSet = new Set(active);
   const region = cotRegion(draft);
@@ -165,8 +172,7 @@ function analyzeIndexed(draft, manual) {
   const writesOf = /* @__PURE__ */ new Map();
   const readsOf = /* @__PURE__ */ new Map();
   for (const id of active) {
-    const p = draft.prompt(id);
-    const macros = listVarMacros(p?.content || "");
+    const macros = macrosById.get(id);
     const w = /* @__PURE__ */ new Set();
     const r = /* @__PURE__ */ new Set();
     for (const m of macros) {
@@ -210,7 +216,6 @@ function analyzeIndexed(draft, manual) {
     const mentions = [...mentionedTags(draft.prompt(id)?.content)].filter((t) => !IGNORE_TAGS.has(t));
     return { id, reads, mentions };
   });
-  const cotMentions = new Map(cot.map((c2) => [c2.id, new Set(c2.mentions)]));
   const coverage = /* @__PURE__ */ new Map();
   const tagCache = /* @__PURE__ */ new Map();
   const tagsOf = (id) => {
@@ -239,9 +244,10 @@ function analyzeIndexed(draft, manual) {
   // 外层结构标签/注释分区。像 <text_style>、<!-- START: WRITING_STYLE --> 这种由前一个条目开、后面条目关的区段，
   // 中间的条目（例如缝进来的文风）本身不带标签，思维链提到这个区段名就算想到了它。
   const enclosing = /* @__PURE__ */ new Map();
+  const sections = structureSections(draft, { skip: cotSet });
   {
-    const secs = structureSections(draft, { skip: cotSet });
-    const idxOf = new Map(draft.order.map((o, i) => [o.identifier, i]));
+    const secs = sections;
+    const idxOf = positions;
     for (const id of active) {
       const i = idxOf.get(id);
       enclosing.set(id, secs.filter((x) => x.openIdx < i && i < x.closeIdx).sort((a2, b2) => a2.openIdx - b2.openIdx));
@@ -300,22 +306,17 @@ function analyzeIndexed(draft, manual) {
     coverage.set(id, hit || { level: "none", via: "", cot: "" });
   }
   const allReaders = /* @__PURE__ */ new Map();
-  for (const id of order) {
-    if (activeSet.has(id)) continue;
-    for (const m of listVarMacros(draft.prompt(id)?.content || "")) {
-      if (m.op !== "get" || !m.name) continue;
-      const key = (m.scope === "global" ? "全局:" : "") + m.name;
-      if (!allReaders.has(key)) allReaders.set(key, /* @__PURE__ */ new Set());
-      allReaders.get(key).add(id);
-    }
-  }
   // 名字只差大小写或空格的变量：酒馆变量名区分大小写，{{setvar::NSFWcot}} 和 {{getvar::NSFWCoT}} 是两个变量
   const normName = (key) => key.toLowerCase().replace(/\s+/g, "");
   const readNames = /* @__PURE__ */ new Map();
   for (const id of order) {
-    for (const m of listVarMacros(draft.prompt(id)?.content || "")) {
+    for (const m of macrosById.get(id)) {
       if (m.op !== "get" || !m.name) continue;
       const key = (m.scope === "global" ? "全局:" : "") + m.name;
+      if (!activeSet.has(id)) {
+        if (!allReaders.has(key)) allReaders.set(key, new Set());
+        allReaders.get(key).add(id);
+      }
       if (!readNames.has(normName(key))) readNames.set(normName(key), new Set());
       readNames.get(normName(key)).add(key);
     }
@@ -343,6 +344,6 @@ function analyzeIndexed(draft, manual) {
   }
   // 同时开着几套思维链：开启条目里单独一行的 <thinking>、<think>、<ECoT> 这类开头各算一套
   const openers = active.filter((id) => !draft.isMarker(id) && /^[ \t]*<\s*(?:thinking|think|[\w-]*cot[\w-]*)\s*>[ \t]*$/im.test(String(draft.prompt(id)?.content || "")));
-  return { cotIds, vars, cot, coverage, issues, optional, activeSet, openers };
+  return { cotIds, vars, cot, coverage, issues, optional, activeSet, openers, macrosById, positions, sections, region, order };
 }
 

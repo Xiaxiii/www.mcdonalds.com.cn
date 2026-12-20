@@ -1345,14 +1345,29 @@ function mountSuture(page, app) {
     renderSrc();
   }
   // 这条材料所在的来源分组是不是整组都选了（酒馆位置条目不算）
-  function wholeGroupOf(src) {
-    const sd = src.srcDraft;
-    if (!sd || !src.srcId) return null;
-    const g = sd.groupOf(src.srcId);
-    if (!g) return null;
-    const picked = new Set([...st.picked.values()].filter((v) => v.srcDraft?.name === sd.name).map((v) => v.srcId));
-    const mem = sd.order.map((o) => o.identifier).filter((x) => sd.groupOf(x) === g && !sd.isMarker(x));
-    return mem.length && mem.every((x) => picked.has(x)) ? { key: `${sd.name}|${g}`, name: sd.group(g)?.name || "分组" } : null;
+  function sourceGroups(entries) {
+    const picked = new Map(), complete = new Map();
+    for (const { src } of entries) {
+      const sd = src.srcDraft;
+      if (!sd) continue;
+      if (!picked.has(sd.name)) picked.set(sd.name, new Set());
+      picked.get(sd.name).add(src.srcId);
+    }
+    for (const { src } of entries) {
+      const sd = src.srcDraft;
+      if (!sd || complete.has(sd)) continue;
+      const groups = new Map();
+      sd.withReadIndex(() => {
+        for (const { identifier: id } of sd.order) {
+          const g = sd.groupOf(id);
+          if (!g || sd.isMarker(id)) continue;
+          if (!picked.get(sd.name).has(id)) groups.set(g, null);
+          else if (!groups.has(g)) groups.set(g, { key: `${sd.name}|${g}`, name: sd.group(g)?.name || "分组" });
+        }
+      });
+      complete.set(sd, groups);
+    }
+    return complete;
   }
   // spec（1.6.0 搬到新版用）：{ entries: [{ src, marker, hook }] }，每条可以有自己的位置；不传时用左边选中的条目和右边选的位置
   async function review(spec = null) {
@@ -1366,6 +1381,8 @@ function mountSuture(page, app) {
     }
     if (!entries.length) return;
     const tgtProf = profilePreset(d);
+    const targetVars = d.withReadIndex(() => hookIndex(d, tgtProf.a));
+    const complete = spec ? null : sourceGroups(entries);
     const posCache = /* @__PURE__ */ new Map();
     const posOf = (marker) => {
       const k = JSON.stringify(marker);
@@ -1388,17 +1405,25 @@ function mountSuture(page, app) {
       }
       // 缝后开关默认与来源条目一致：来源开着就勾选，关着就不勾选（看条目自身开关，不看分组总开关）
       const from = enabled ?? (src.srcDraft && src.srcId ? src.srcDraft.order.find((o) => o.identifier === src.srcId)?.enabled !== false : true);
-      return { src: { ...src, sections: desc?.inside || [] }, desc, choice: hook ? { hook: true } : {}, autoHook: !!spec && !hook, manual: null, enabled: from, srcEnabled: from, srcGroup: spec ? null : wholeGroupOf(src), pos: posOf(marker) };
+      return { src: { ...src, sections: desc?.inside || [] }, desc, choice: hook ? { hook: true } : {}, autoHook: !!spec && !hook, manual: null, enabled: from, srcEnabled: from, srcGroup: complete?.get(src.srcDraft)?.get(src.srcDraft.groupOf(src.srcId)) || null, pos: posOf(marker) };
     });
     // 缝来的格式条目要靠来源预设的显示正则美化；目标没有对应正则时提醒，缝完可一起缝正则
     const regexDeps = /* @__PURE__ */ new Map();
+    const bySource = new Map();
     for (const it of items) {
       const sd = it.src.srcDraft;
       if (!sd || sd === d) continue;
-      it.regexDeps = presetRegexFormatDeps(sd, d, [it.src.content])[0];
-      if (!it.regexDeps.length) continue;
-      if (!regexDeps.has(sd)) regexDeps.set(sd, new Set());
-      it.regexDeps.forEach((x) => regexDeps.get(sd).add(x.index));
+      if (!bySource.has(sd)) bySource.set(sd, []);
+      bySource.get(sd).push(it);
+    }
+    for (const [sd, rows] of bySource) {
+      const deps = presetRegexFormatDeps(sd, d, rows.map((it) => it.src.content));
+      const indices = new Set();
+      rows.forEach((it, i) => {
+        it.regexDeps = deps[i];
+        deps[i].forEach((x) => indices.add(x.index));
+      });
+      if (indices.size) regexDeps.set(sd, indices);
     }
     const single = posCache.size === 1;
     const P0 = items[0].pos;
@@ -1488,7 +1513,7 @@ function mountSuture(page, app) {
             <label class="pa-inline-check"><input type="checkbox" data-c="hook" ${it.hookOn ? "checked" : ""}> <b>接入思维链</b>${h.on ? '<span class="pa-chip pa-chip-cot">推荐</span>' : ""}</label>
             <small>${esc(h.text)}${it.hookOn || h.on ? "" : "。" + esc(h.offHint || "")}</small>${(h.warns || []).map((w) => `<p class="pa-warn">${esc(w)}</p>`).join("")}${detail}</div>`;
     };
-    const renderItem = (it, i, analysis = null) => {
+    const renderItem = (it, i, analysis = tgtProf.a) => {
       const { t, where, gid, tgtWr } = it.pos;
       const src = { ...it.src, name: it.src.name };
       const base = { ...it.choice };
@@ -1530,7 +1555,7 @@ function mountSuture(page, app) {
       for (const dep of it.regexDeps || []) warns.push(`这条要求输出 ${dep.mark}，来源预设靠正则「${dep.name}」显示成美化，目标预设没有对应正则，缝入后只显示原文。确认缝合后可一起缝入`);
       for (const k of it.desc?.needsVars || []) {
         const nm2 = k.replace(/^全局:/, "");
-        const has = d.preset.prompts.some((p) => listVarMacros(p.content || "").some((m) => m.name === nm2 && (m.op === "set" || m.op === "add") && !isBlankValue(m.value)));
+        const has = targetVars.writers.has(nm2);
         if (!has) warns.push(`读取变量「${nm2}」，目标中没有条目写入此变量，该部分将为空`);
       }
       for (const w of it.desc?.inside || []) {
@@ -1579,11 +1604,8 @@ function mountSuture(page, app) {
       it.choice.adv = art.querySelector(".pa-adv")?.open || void 0;
       repaint(art, d.withReadIndex(() => renderItem(it, i)));
     };
-    const renderItems = (analysis = null) => d.withReadIndex(() => {
-      const currentAnalysis = analysis || analyze(d);
-      return items.map((it, i) => renderItem(it, i, currentAnalysis)).join("");
-    });
-    box.innerHTML = renderItems(tgtProf.a);
+    const renderItems = () => d.withReadIndex(() => items.map((it, i) => renderItem(it, i)).join(""));
+    box.innerHTML = renderItems();
     // 思维链批量选择：全部接入 / 推荐接入 / 全部不接入
     const hookable = () => items.filter((it) => it.hook?.status === "hook");
     // 缝后关着的条目不推荐接入：思维链会去想一条没开的内容

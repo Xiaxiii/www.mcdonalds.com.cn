@@ -42,13 +42,17 @@ function decorativeGroupDivider(name, content) {
   const n = String(name || "").trim();
   return n.length >= 4 && /[─━╌┄┅┈┉—–=-]{2}/u.test(n) && !/[\p{L}\p{N}]/u.test(n) && String(content || "").trim().length < 60;
 }
+const groupSegmenter = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter("zh", { granularity: "grapheme" }) : null;
 function leadingSymbol(name) {
   const m = /^\s*([^\p{L}\p{N}\s]+)/u.exec(String(name || ""));
   if (!m) return "";
-  const seg = typeof Intl !== "undefined" && Intl.Segmenter ? [...new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(m[1])][0]?.segment : [...m[1]][0];
+  const seg = groupSegmenter ? groupSegmenter.segment(m[1])[Symbol.iterator]().next().value?.segment : [...m[1]][0];
   return seg || "";
 }
-function suggestGroups(draft, { minSize = 3, onlyUngrouped = true } = {}) {
+function suggestGroups(draft, options) {
+  return draft.withReadIndex(() => suggestGroupsIndexed(draft, options));
+}
+function suggestGroupsIndexed(draft, { minSize = 3, onlyUngrouped = true } = {}) {
   const order = draft.order.map((o) => o.identifier);
   const free = (id) => (!onlyUngrouped || !draft.groupOf(id)) && !draft.isMarker(id);
   const used = /* @__PURE__ */ new Set();

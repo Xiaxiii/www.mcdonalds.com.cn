@@ -118,7 +118,9 @@ function replyForm(name, { onSaved } = {}) {
     else if (firstUser < 0 || floorNum - 1 < firstUser) floorErr = `第 ${floorNum} 楼是开场白，不检查`;
     return floorErr ? null : { index: floorNum - 1, message: m };
   };
+  let floorTimer;
   const paintTarget = () => {
+    clearTimeout(floorTimer);
     const paste = body.querySelector('[data-r="mode"][data-m="paste"]').classList.contains("on");
     let chat = null;
     try { chat = ctx().chat; } catch {}
@@ -137,7 +139,7 @@ function replyForm(name, { onSaved } = {}) {
         const who = latest.message.name || (latest.message.is_user ? "用户" : "AI");
         const len = String(latest.message.mes || "").length;
         previewMeta.textContent = `#${latest.index + 1} · ${who} · ${len} 字（点击展开原文）`;
-        previewText.textContent = latest.message.mes || "";
+        if (previewWrap.classList.contains("open")) previewText.textContent = latest.message.mes || "";
       }
     }
   };
@@ -145,11 +147,13 @@ function replyForm(name, { onSaved } = {}) {
     floorInput.addEventListener("input", () => {
       const v = parseInt(floorInput.value, 10);
       floorNum = Number.isFinite(v) && v >= 1 ? v : null;
-      paintTarget();
+      clearTimeout(floorTimer);
+      floorTimer = setTimeout(paintTarget, 150);
     });
   }
   body.querySelector('[data-r="preview-toggle"]')?.addEventListener("click", (e) => {
     const open = previewWrap.classList.toggle("open");
+    if (open) paintTarget();
     e.currentTarget.setAttribute("aria-expanded", String(open));
   });
   paintTarget();
@@ -426,7 +430,7 @@ function replyForm(name, { onSaved } = {}) {
   // 有没有改过设置（粘贴框不算）
   const raw = () => JSON.stringify([...body.querySelectorAll("input[data-r], textarea[data-r]:not([data-r=sample])")].map((i) => i.type === "checkbox" ? i.checked : i.value));
   const initialRaw = raw();
-  return { body, read, showError, refreshTarget: () => { paintTarget(); paintLast(); }, dirty: () => raw() !== initialRaw, abort: () => reviewCancel?.abort() };
+  return { body, read, showError, refreshTarget: () => { paintTarget(); paintLast(); }, dirty: () => raw() !== initialRaw, abort: () => { clearTimeout(floorTimer); reviewCancel?.abort(); } };
 }
 function saveReplyConfig(name, value, cardKey = null) {
   const prev = settings().replyGuard?.[name] || {};

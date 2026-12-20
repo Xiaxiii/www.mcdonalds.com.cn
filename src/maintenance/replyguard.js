@@ -142,7 +142,9 @@ function replyTagsInUse(name = currentPresetName()) {
   const scan = (text) => { for (const m of String(text || "").matchAll(tagRe)) tags.add(m[1].toLowerCase()); };
   try {
     const d = getDraft(name);
-    for (const o of d.order) if (d.isActive(o.identifier)) scan(d.prompt(o.identifier)?.content);
+    d.withReadIndex(() => {
+      for (const o of d.order) if (d.isActive(o.identifier)) scan(d.prompt(o.identifier)?.content);
+    });
   } catch { return null; }
   const ch = replyCurrentChar(c);
   if (ch) for (const f of [ch.description, ch.personality, ch.scenario, ch.first_mes, ch.mes_example, ch.data?.system_prompt, ch.data?.post_history_instructions, ...(ch.data?.alternate_greetings || [])]) scan(f);
@@ -198,7 +200,9 @@ function replyKnownTags(name = currentPresetName(), want = []) {
   };
   try {
     const d = getDraft(name);
-    for (const o of d.order) if (d.isActive(o.identifier)) scan(d.prompt(o.identifier)?.content);
+    d.withReadIndex(() => {
+      for (const o of d.order) if (d.isActive(o.identifier)) scan(d.prompt(o.identifier)?.content);
+    });
     try { rules(presetRegexList(d)); } catch {}
   } catch { return null; }
   try {

@@ -13,23 +13,24 @@ var HEADER_RE = /^\s*(#{1,4})\s*([A-Za-z_][\w-]*)\s*([：:])\s*(.+)$/;
 // [Writing Style: 来点生活] 这种方括号标题（Ariadne）
 var BRACKET_RE = /^\s*(\[([A-Za-z\u4e00-\u9fff][A-Za-z\u4e00-\u9fff _-]{0,30}?)\s*([：:])\s*)([^\]\n]{1,40})\]\s*$/;
 /** 插入位置所在的最内层区段（标签或注释分区） */
-function sectionAt(draft, idx) {
-  const secs = structureSections(draft).filter((x) => x.openIdx < idx && idx <= x.closeIdx);
+function sectionAt(draft, idx, sections = structureSections(draft)) {
+  const secs = sections.filter((x) => x.openIdx < idx && idx <= x.closeIdx);
   return secs.sort((a, b) => b.openIdx - a.openIdx)[0] || null;
 }
 /** 参照范围：分组成员 / 前后几条；如果落在某个区段里，就只看同一区段（Ariadne 没有分组，靠区段区分基调、笔法、氛围） */
-function neighborhood(draft, where, groupId, radius = 6) {
-  const order = draft.order.map((o) => o.identifier);
-  const idx = insertionIndex(draft, where);
-  let ids = groupId ? order.filter((id) => draft.groupOf(id) === groupId) : order.slice(Math.max(0, idx - radius), idx + radius);
-  const sec = sectionAt(draft, idx);
+function neighborhood(draft, where, groupId, radius = 6, a = null) {
+  const order = a?.order || draft.order.map((o) => o.identifier);
+  const positions = a?.positions || new Map(order.map((id, i) => [id, i]));
+  const idx = insertionIndex(draft, where, a);
+  let ids = groupId ? a?.hookIndex?.groups.get(groupId) ?? order.filter((id) => draft.groupOf(id) === groupId) : order.slice(Math.max(0, idx - radius), idx + radius);
+  const sec = sectionAt(draft, idx, a?.hookIndex?.sections);
   if (sec) {
     const inSec = (groupId ? ids : order).filter((id) => {
-      const i = order.indexOf(id);
+      const i = positions.get(id);
       return i > sec.openIdx && i < sec.closeIdx;
     });
     if (inSec.length >= 2 || !groupId) ids = inSec.length ? inSec : ids;
-    if (!groupId && ids.length > radius * 2) ids = [...ids].sort((x, y) => Math.abs(order.indexOf(x) - idx) - Math.abs(order.indexOf(y) - idx)).slice(0, radius * 2);
+    if (!groupId && ids.length > radius * 2) ids = [...ids].sort((x, y) => Math.abs(positions.get(x) - idx) - Math.abs(positions.get(y) - idx)).slice(0, radius * 2);
   }
   return { ids, idx, sec };
 }
@@ -381,14 +382,14 @@ function hookVarName(label, used) {
   while (used.has(name)) name = base + i++;
   return name;
 }
-function insertionIndex(draft, where) {
-  const order = draft.order.map((o) => o.identifier);
+function insertionIndex(draft, where, a = null) {
+  const order = a?.order || draft.order.map((o) => o.identifier);
   if (where.after) {
-    const i = order.indexOf(where.after);
+    const i = a ? a.positions.get(where.after) ?? -1 : order.indexOf(where.after);
     return i < 0 ? order.length : i + 1;
   }
   if (where.before) {
-    const i = order.indexOf(where.before);
+    const i = a ? a.positions.get(where.before) ?? -1 : order.indexOf(where.before);
     return i < 0 ? order.length : i;
   }
   if (where.groupEnd) {
@@ -405,10 +406,11 @@ function insertionIndex(draft, where) {
   if (typeof where.index === "number") return where.index;
   return order.length;
 }
-function enclosingTagsAt(draft, idx, cotSet, skipId) {
-  const skip = new Set(cotSet);
-  if (skipId) skip.add(skipId);
-  return structureSections(draft, { skip }).filter((x) => x.openIdx < idx && idx <= x.closeIdx).sort((a, b) => a.openIdx - b.openIdx);
+function enclosingTagsAt(draft, idx, a, skipId) {
+  // 跳过自身只会在它包含区段边界时改变配对。
+  const sections = skipId && structureMarks(draft.prompt(skipId)?.content).length
+    ? structureSections(draft, { skip: new Set([...a.cotIds, skipId]) }) : a.sections;
+  return sections.filter((x) => x.openIdx < idx && idx <= x.closeIdx).sort((a, b) => a.openIdx - b.openIdx);
 }
 function looksLikeQuestion(v) {
   const s = String(v || "").trim();
@@ -497,6 +499,34 @@ function hookSkip(item) {
 function planHook(draft, where, gid, item, options = {}) {
   return draft.withReadIndex(() => planHookIndexed(draft, where, gid, item, options));
 }
+// 生命周期跟随本轮分析。未在顺序表中的条目也可能占用变量名。
+function hookIndex(draft, a) {
+  if (a.hookIndex) return a.hookIndex;
+  const owners = new Map(), readers = new Map(), writers = new Map(), groups = new Map();
+  const add = (map, name, id) => {
+    if (!map.has(name)) map.set(name, new Set());
+    map.get(name).add(id);
+  };
+  for (const p of draft.preset.prompts) {
+    const id = p.identifier;
+    const macros = draft.prompt(id) === p && a.macrosById.get(id) || listVarMacros(p.content || "");
+    for (const m of macros) {
+      if (!m.name) continue;
+      add(owners, m.name, id);
+      if (m.op === "get") add(readers, m.name, id);
+      if ((m.op === "set" || m.op === "add") && !isBlankValue(m.value)) add(writers, m.name, id);
+    }
+  }
+  for (const id of a.order) {
+    const gid = draft.groupOf(id);
+    if (!groups.has(gid)) groups.set(gid, []);
+    groups.get(gid).push(id);
+  }
+  const cotLike = cotLikeIds(draft, a.region);
+  const sections = structureSections(draft);
+  const initId = "initId" in a ? a.initId : findInitEntry(draft);
+  return a.hookIndex = { owners, readers, writers, groups, sections, initId, cotLike };
+}
 function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new Set(), varName: wantVar, question: wantQ, srcCot = null, allowSlot = true, collector = null, analysis = null, viaVar = false, cotId: wantCot = null, line: wantLine = null } = {}) {
   const content = String(item.content || "");
   const why0 = hookSkip(item);
@@ -506,22 +536,26 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const cotIds = a.cotIds.filter((id) => id !== item.selfId);
   if (!cotIds.length) return { status: "nocot", on: false, text: "目标中未识别到开启的思维链。如名称特殊，可在「思维链」页手动指定后再缝合" };
   if (wantCot && !cotIds.includes(wantCot)) return { status: "nocot", on: false, text: "所选思维链未开启" };
-  const varCots = cotIds.filter((id) => listVarMacros(draft.prompt(id)?.content || "").some((m) => m.op === "get" && m.name));
-  const order = draft.order.map((o) => o.identifier);
-  const idx = insertionIndex(draft, where);
+  const index = hookIndex(draft, a);
+  const varCots = cotIds.filter((id) => a.macrosById.get(id).some((m) => m.op === "get" && m.name));
+  const { order, positions } = a;
+  const idx = insertionIndex(draft, where, a);
   // 酒馆按条目顺序处理变量宏：写变量的条目排在读它的思维链后面时，思维链读到的是上一轮的值
   const lateWarn = (cid) => {
-    const ci = order.indexOf(cid);
+    const ci = positions.get(cid) ?? -1;
     if (ci < 0 || idx <= ci) return null;
     return `条目排在「${draft.prompt(cid)?.name || cid}」之后。酒馆按条目顺序处理变量，思维链读到的会是上一轮的内容，请把条目放到思维链前面`;
   };
-  const before = order.slice(0, idx).filter((id) => id !== item.selfId && draft.isActive(id));
-  const after = order.slice(idx).filter((id) => id !== item.selfId && draft.isActive(id));
-  if (before.length && after.length && cotSet.has(before[before.length - 1]) && cotSet.has(after[0])) {
+  const nearest = (start, step) => {
+    for (let i = start; i >= 0 && i < order.length; i += step) {
+      if (order[i] !== item.selfId && a.activeSet.has(order[i])) return order[i];
+    }
+  };
+  if (cotSet.has(nearest(idx - 1, -1)) && cotSet.has(nearest(idx, 1))) {
     return { status: "cot", on: false, text: "位于思维链之内，属于思维链的一部分" };
   }
   // ---- 已经能被读到/提到？
-  const writes = listVarMacros(content).filter((m) => m.depth === 0 && m.name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value));
+  const writes = (item.selfId && content === draft.prompt(item.selfId)?.content && a.macrosById.get(item.selfId) || listVarMacros(content)).filter((m) => m.depth === 0 && m.name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value));
   for (const m of writes) {
     const r = (a.vars.get(VAR_KEY(m))?.readers || []).find((x) => cotSet.has(x) && x !== item.selfId);
     if (r) return { status: "covered", on: false, text: `已通过变量「${m.name}」由「${draft.prompt(r)?.name}」读取，无需接入` };
@@ -530,7 +564,7 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   for (const c2 of a.cot) mentions.set(c2.id, new Set(c2.mentions));
   const tags = [...exposedTags(content)].filter((t) => !IGNORE_TAGS.has(t));
   const myHandles = entryHandles({ name: item.name, content }).filter((h) => h.cjk);
-  const outer = enclosingTagsAt(draft, idx, cotSet, item.selfId).filter((t) => !IGNORE_TAGS.has(t.key));
+  const outer = enclosingTagsAt(draft, idx, a, item.selfId).filter((t) => !IGNORE_TAGS.has(t.key));
   const secLabel = (w) => w.comment ? `「${w.name}」分区` : `<${w.name}>`;
   // 用变量接入时，已被文字提及也照样接入（文字提及就是这时要换掉的写法）
   if (!viaVar) {
@@ -552,12 +586,12 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
     }
   }
   // ---- 找挂的位置：离得最近、已经和思维链连上的邻居
-  const near = neighborhood(draft, where, gid, 10).ids.filter((id) => id !== item.selfId && !cotSet.has(id));
-  const dist = (id) => Math.abs(order.indexOf(id) - idx);
+  const near = neighborhood(draft, where, gid, 10, a).ids.filter((id) => id !== item.selfId && !cotSet.has(id));
+  const dist = (id) => Math.abs(positions.get(id) - idx);
   near.sort((x, y) => dist(x) - dist(y));
   let pick = null;
   for (const n of near) {
-    for (const m of listVarMacros(draft.prompt(n)?.content || "")) {
+    for (const m of a.macrosById.get(n)) {
       if (!m.name || !(m.op === "set" || m.op === "add") || isBlankValue(m.value)) continue;
       const cots = (a.vars.get(VAR_KEY(m))?.readers || []).filter((r) => cotSet.has(r) && varCots.includes(r) && (!wantCot || r === wantCot));
       if (cots.length) {
@@ -577,14 +611,11 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   }
   const neighborHooked = !!pick;
   // ---- 问句：优先用来源自带的（末尾那句目标里没人读的问句），没有就生成一句
-  const used = /* @__PURE__ */ new Set(taken);
-  for (const p of draft.preset.prompts) {
-    if (p.identifier === item.selfId) continue;
-    for (const m of listVarMacros(p.content || "")) if (m.name) used.add(m.name);
-  }
+  const others = (ids) => !!ids && (ids.size > 1 || !ids.has(item.selfId));
+  const used = { has: (name) => taken.has(name) || others(index.owners.get(name)) };
   let reuse = null;
   for (const m of [...writes].reverse()) {
-    const readAnywhere = draft.preset.prompts.some((p) => p.identifier !== item.selfId && listVarMacros(p.content || "").some((x) => x.op === "get" && x.name === m.name));
+    const readAnywhere = others(index.readers.get(m.name));
     const isWholeBody = content.slice(0, m.start).trim() === "" && content.slice(m.end).trim() === "";
     if (!readAnywhere && !isWholeBody && looksLikeQuestion(m.value)) {
       reuse = m;
@@ -612,7 +643,7 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
     const question = wantQ ?? (reuse ? reuse.value.trim() : sec ? `如何落实 ${sec.name} 中开启的内容？具体体现在哪里？` : `${myRef}：本段如何落实？具体体现在哪里？`);
     const step = info ? null : nextStep(cot);
     const prefix = info?.prefix ?? step?.prefix ?? "- ";
-    const cotList = pick ? cotVersionsMentioning(draft, pick.needle, cotId) : [cotId];
+    const cotList = pick ? cotVersionsMentioning(draft, pick.needle, cotId, index) : [cotId];
     return {
       ...common, mode: "text", cotId, cotIds: cotList, needle: pick?.needle || null, prefix, question, line: prefix + question.replace(/\n+/g, " "), varName: null, section: sec?.name || null,
       on: common.on || !!sec && !!srcCot,
@@ -625,7 +656,7 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   }
   // ---- 目标思维链读变量
   if (!pick) {
-    const count = (id) => listVarMacros(draft.prompt(id)?.content || "").filter((m) => m.op === "get").length;
+    const count = (id) => a.macrosById.get(id).filter((m) => m.op === "get").length;
     pick = { kind: "var", cotId: wantCot || [...varCots].sort((x, y) => count(y) - count(x))[0] || mainCotOf(draft, cotIds), anchorVar: null, neighbor: null, scope: "local" };
   }
   // 2.11.19 用变量接入：getvar 放在哪一行之后。思维链不读变量时，问句照这一行的列表写法写，点名这条自己（不用思维链已经提到的共用标签）
@@ -638,24 +669,24 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const question = wantQ ?? (reuse ? reuse.value.trim() : plainCot ? `${bulletPrefix(at.prev)}${ownRef}：本段如何落实？具体体现在哪里？` : `### 根据${myRef}，本段如何落实？具体体现在哪里？`);
   const cotName = draft.prompt(pick.cotId)?.name || pick.cotId;
   const anchorKey = (pick.scope === "global" ? "全局:" : "") + pick.anchorVar;
-  const anchorWriters = pick.anchorVar ? [...new Set([...(a.vars.get(anchorKey)?.writers || []), ...draft.order.map((o) => o.identifier).filter((id) => listVarMacros(draft.prompt(id)?.content || "").some((m) => m.name === pick.anchorVar && (m.op === "set" || m.op === "add") && !isBlankValue(m.value)))])] : [];
+  const anchorWriters = pick.anchorVar ? new Set([...(a.vars.get(anchorKey)?.writers || []), ...[...index.writers.get(pick.anchorVar) || []].filter((id) => positions.has(id))]) : new Set();
   // 单选槽位：附近好几条都 setvar 同一个变量（Ariadne 的 叙事风格1），新条目也登记进这个槽位，照邻居的问句换个名字
-  if (pick.op === "set" && anchorWriters.length >= 2 && !wantVar && allowSlot) {
+  if (pick.op === "set" && anchorWriters.size >= 2 && !wantVar && allowSlot) {
     const mim = mimicValue(neighborValue(draft, pick.neighbor, pick.anchorVar, "set"), draft.prompt(pick.neighbor)?.name, item.name);
     const q2 = wantQ ?? (reuse ? reuse.value.trim() : mim != null ? mim.trim() : question);
     const late = lateWarn(pick.cotId);
     return {
       ...common, on: common.on && !late, warns: late ? [late] : [], clash: false, mode: "slot", cotId: pick.cotId, anchorVar: pick.anchorVar, varName: pick.anchorVar, scope: pick.scope, question: q2,
-      text: `${why}附近 ${anchorWriters.length} 条向变量「${pick.anchorVar}」登记问句（多选一：开启多条时只有最后一条生效），由「${cotName}」读取。按此登记`
+      text: `${why}附近 ${anchorWriters.size} 条向变量「${pick.anchorVar}」登记问句（多选一：开启多条时只有最后一条生效），由「${cotName}」读取。按此登记`
     };
   }
-  if (pick.op === "add" && anchorWriters.length >= 2 && !wantVar) {
+  if (pick.op === "add" && anchorWriters.size >= 2 && !wantVar) {
     const raw = neighborValue(draft, pick.neighbor, pick.anchorVar, "add");
     const mim = wantQ == null && !reuse ? mimicValue(raw, draft.prompt(pick.neighbor)?.name, item.name) : null;
     const late = lateWarn(pick.cotId);
     return {
       ...common, on: common.on && !late, warns: late ? [late] : [], clash: false, mode: "append", cotId: pick.cotId, anchorVar: pick.anchorVar, varName: pick.anchorVar, scope: pick.scope, lead: mim != null ? "" : pick.lead, question: mim != null ? mim : question,
-      text: `${why}附近 ${anchorWriters.length} 条用 addvar 向变量「${pick.anchorVar}」追加思维链内容，由「${cotName}」统一读取。按此追加一句`
+      text: `${why}附近 ${anchorWriters.size} 条用 addvar 向变量「${pick.anchorVar}」追加思维链内容，由「${cotName}」统一读取。按此追加一句`
     };
   }
   // 邻居的变量是编号的（修复模式1…17），新变量接着编号
@@ -663,7 +694,8 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const nm = /^(.*?\D)(\d+)$/.exec(pick.anchorVar || "");
   if (nm) {
     let max = 0, n = 0;
-    for (const u of used) {
+    for (const u of new Set([...index.owners.keys(), ...taken])) {
+      if (!used.has(u)) continue;
       const m2 = u.startsWith(nm[1]) && /^\d+$/.test(u.slice(nm[1].length)) ? Number(u.slice(nm[1].length)) : null;
       if (m2 != null) { max = Math.max(max, m2); n++; }
     }
@@ -673,13 +705,13 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const clash = !!wantVar && used.has(wantVar) && !(reuse && reuse.name === wantVar);
   const ownMim = wantQ == null && !reuse && pick.anchorVar ? mimicValue(neighborValue(draft, pick.neighbor, pick.anchorVar), draft.prompt(pick.neighbor)?.name, item.name) : null;
   // 思维链有好几个"选一"版本、都读同一组变量时（V2.61），每个版本都加上，换版本也不会丢
-  const cotList = pick.anchorVar ? cotVersionsReading(draft, pick.anchorVar, pick.cotId) : [pick.cotId];
+  const cotList = pick.anchorVar ? cotVersionsReading(draft, pick.anchorVar, pick.cotId, index) : [pick.cotId];
   const warns = [];
   const late = lateWarn(pick.cotId);
   if (late) warns.push(late);
   // 用变量接入时没有初始化条目就新建一条（放在最前面），否则关掉这条以后问句还留在思维链里
-  const createInit = viaVar && !findInitEntry(draft);
-  if (!findInitEntry(draft) && !createInit) warns.push("预设里没有每轮清空变量的初始化条目，问句变量不会被清空：之后关掉这条，思维链里仍会一直出现它的问句");
+  const createInit = viaVar && !index.initId;
+  if (!index.initId && !createInit) warns.push("预设里没有每轮清空变量的初始化条目，问句变量不会被清空：之后关掉这条，思维链里仍会一直出现它的问句");
   const selfName = item.name || item.label || "此条目";
   return {
     ...common, on: common.on && !late, warns, clash, mode: "own", cotIds: cotList, scope: pick.anchorVar ? pick.scope : "local", cotId: pick.cotId, anchorVar: pick.anchorVar, varName, question: ownMim != null ? ownMim.trim() : question,
@@ -740,17 +772,16 @@ function insertLine(text, needle, line) {
   return s.slice(0, pos) + "\n" + line + s.slice(pos);
 }
 /** 所有算思维链的条目（开着的、关着的"选一"版本都算） */
-function cotLikeIds(draft) {
-  const region = cotRegion(draft);
+function cotLikeIds(draft, region = cotRegion(draft)) {
   return draft.order.map((o) => o.identifier).filter((id) => region.has(id) || isCotEntry(draft, id, undefined, region));
 }
-function cotVersionsReading(draft, varName, first) {
-  const list = cotLikeIds(draft).filter((id) => listVarMacros(draft.prompt(id)?.content || "").some((m) => m.op === "get" && m.name === varName));
+function cotVersionsReading(draft, varName, first, index) {
+  const list = index.cotLike.filter((id) => index.readers.get(varName)?.has(id));
   return [first, ...list.filter((x) => x !== first)].filter(Boolean);
 }
-function cotVersionsMentioning(draft, needle, first) {
+function cotVersionsMentioning(draft, needle, first, index) {
   if (!needle) return [first];
-  const list = cotLikeIds(draft).filter((id) => cotPlainText(draft.prompt(id)?.content).includes(needle));
+  const list = index.cotLike.filter((id) => cotPlainText(draft.prompt(id)?.content).includes(needle));
   return [first, ...list.filter((x) => x !== first)].filter(Boolean);
 }
 /** 在思维链里加读取/点名、在初始化条目里加清空。条目正文要先用 contentWithHook 写好。 */
@@ -785,9 +816,9 @@ function applyHook(draft, hook) {
 // ---------- 2.11.20：批量用变量接入 ----------
 /** 能用变量接入的条目（开着的、关着的都算）：不是思维链和酒馆位置、内容不太短、还没被思维链用变量读到。
  *  返回 [{ id, active, level }]，level 是开着的条目和思维链的关联（文字提及/未提及），关着的为 null */
-function varHookCandidates(draft) {
+function varHookCandidates(draft, analysis) {
   return draft.withReadIndex(() => {
-    const a = analyze(draft);
+    const a = analysis || analyze(draft);
     const cotSet = new Set(a.cotIds);
     const region = cotRegion(draft);
     const out = [];
@@ -797,7 +828,7 @@ function varHookCandidates(draft) {
       if (hookSkip({ content: p.content, name: p.name })) continue;
       const level = a.coverage.get(id)?.level || null;
       if (level === "var" || level === "chain") continue;
-      const read = listVarMacros(p.content || "").some((m) => m.depth === 0 && m.name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value) && (a.vars.get(VAR_KEY(m))?.readers || []).some((r) => cotSet.has(r)));
+      const read = a.macrosById.get(id).some((m) => m.depth === 0 && m.name && (m.op === "set" || m.op === "add") && !isBlankValue(m.value) && (a.vars.get(VAR_KEY(m))?.readers || []).some((r) => cotSet.has(r)));
       if (read) continue;
       out.push({ id, active: draft.isActive(id), level: draft.isActive(id) ? level : null });
     }
@@ -807,10 +838,10 @@ function varHookCandidates(draft) {
 /** 一次规划多条：按预设顺序，变量名互不重复，读取都放在同一行之后、按预设顺序排成一段。
  *  问句按思维链原来的样子写（不因为前面几条先接入就换写法），和逐条接入时一样。
  *  返回 { cotId, line, done: [{id, plan}], skipped: [{id, text}] } */
-function planVarHookBatch(draft, ids, { cotId = null, line = null } = {}) {
+function planVarHookBatch(draft, ids, { cotId = null, line = null, analysis = null } = {}) {
   return draft.withReadIndex(() => {
-    const a = analyze(draft);
-    const pos = new Map(draft.order.map((o, i) => [o.identifier, i]));
+    const a = analysis || analyze(draft);
+    const pos = a.positions;
     const list = [...new Set(ids)].filter((id) => draft.prompt(id) && pos.has(id)).sort((x, y) => pos.get(x) - pos.get(y));
     const taken = /* @__PURE__ */ new Set();
     const done = [], skipped = [];

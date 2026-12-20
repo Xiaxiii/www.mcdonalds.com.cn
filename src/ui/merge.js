@@ -187,7 +187,7 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     if (go) go.disabled = !mergeTouches(plan);
   };
 
-  const paint = () => {
+  const paint = (movedKey = null) => {
     paintHead();
     list.dataset.tab = tab;
     const rows = shown();
@@ -203,6 +203,11 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     const groupMap = mergeGroupMap(plan), info = mergeGroupInfo(plan);
     const count = new Map();
     for (const it of rows) count.set(groupMap[it.key] || "", (count.get(groupMap[it.key] || "") || 0) + 1);
+    const existing = movedKey == null ? null : new Map([...list.querySelectorAll(".pa-mgrow")].map((r) => [r.dataset.key, r]));
+    if (existing) {
+      list.querySelectorAll(".pa-mgroup").forEach((node) => node.remove());
+      existing.get(movedKey).remove();
+    }
     let last = null, html = "";
     rows.forEach((it, i) => {
       const gid = groupMap[it.key] || "";
@@ -212,9 +217,17 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
         html += `<div class="pa-mgroup"><b>${gid ? esc(g?.newName ? `${g.name} → ${g.newName}` : g?.name || "（未命名分组）") : "未分组"}</b>${chip}<small>${count.get(gid)} 条</small></div>`;
         last = gid;
       }
-      html += rowHtml(it, i + 1);
+      if (!existing) html += rowHtml(it, i + 1);
+      else {
+        const row = existing.get(it.key);
+        if (it.key === movedKey) list.insertBefore(row, existing.get(rows[i + 1]?.key) || null);
+        const number = row.querySelector(".pa-mname-txt small");
+        if (number.textContent !== `${i + 1}.`) number.textContent = `${i + 1}.`;
+        if (html) row.insertAdjacentHTML("beforebegin", html);
+        html = "";
+      }
     });
-    list.innerHTML = html;
+    if (!existing) list.innerHTML = html;
   };
 
   const keyOf = (node) => node.closest(".pa-mgrow")?.dataset.key;
@@ -261,10 +274,16 @@ async function presetMergeDialog(nextDraft, baseDraft, { onSwap = null } = {}) {
     if (c) {
       const key = keyOf(c);
       if (!mergeChoose(plan, tab, key, c.dataset.mc)) return;
-      paint();
-      // 整个列表重画了，把焦点放回刚点的按钮
-      const again = [...list.querySelectorAll(".pa-mgrow")].find((r) => r.dataset.key === key)?.querySelector(`[data-mc="${c.dataset.mc}"]`);
-      again?.focus({ preventScroll: true });
+      const row = c.closest(".pa-mgrow");
+      row.classList.toggle("pa-mgrow-off", c.dataset.mc === "skip");
+      for (const btn of row.querySelectorAll("[data-mc]")) {
+        btn.classList.toggle("on", btn === c);
+        btn.setAttribute("aria-checked", String(btn === c));
+        btn.tabIndex = btn === c ? 0 : -1;
+      }
+      if (tab === "prompts" && row.dataset.type === "changed") paint(key);
+      else paintHead();
+      c.focus({ preventScroll: true });
       return;
     }
     const o = e.target.closest("[data-mopen]");

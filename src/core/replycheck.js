@@ -64,7 +64,18 @@ function replyLines(text) {
 // 按出现顺序进入代码或注释，代码里的注释符、注释里的围栏不改变外层状态。
 // 同时屏蔽常见的单行 Markdown 反引号代码示例。
 // 保留字符位置与换行；preserveCode 用于检查可见正文，保留代码内容。
+const replyMasks = [new Map(), new Map()];
 function replyCheckMask(text, preserveCode = false) {
+  const cache = replyMasks[preserveCode ? 1 : 0];
+  if (cache.has(text)) return cache.get(text);
+  const result = buildReplyMask(text, preserveCode);
+  if (text.length <= 500000) {
+    if (cache.size >= 3) cache.delete(cache.keys().next().value);
+    cache.set(text, result);
+  }
+  return result;
+}
+function buildReplyMask(text, preserveCode) {
   const blank = (part) => part.replace(/[^\r\n]/g, " ");
   let fence = null;
   let inComment = false;
