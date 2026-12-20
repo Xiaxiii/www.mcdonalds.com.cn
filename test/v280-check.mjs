@@ -1,4 +1,5 @@
 // 2.8.0：余额记录、提示点按关闭、模型选择框搜索时可收起与长名换行、缝合两种布局。先构建并在仓库根目录运行 8765 静态服务。
+import { fileURLToPath } from "node:url";
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const browser = await chromium.launch({ executablePath: process.env.PW_CHROME || undefined });
@@ -61,7 +62,7 @@ try {
   assert.match(txt, /上一轮\s*0\.180/);
   assert.match(txt, /24h\s*0\.300/);
   assert.doesNotMatch(txt, /48 小时/, '只列上一轮和近 24 小时');
-  await page.screenshot({ path: new URL('./shots/v280-balance.png', import.meta.url).pathname });
+  await page.screenshot({ path: fileURLToPath(new URL('./shots/v280-balance.png', import.meta.url)) });
   ok('余额：当前余额、上一轮、近 24 小时用量；生成结束自动查询');
 
   // 跨域失败给出原因
@@ -111,7 +112,7 @@ try {
   assert.equal(await page.locator('.pa-ksec', { hasText: 'Gemini' }).getAttribute('aria-expanded'), 'false');
   await page.fill('.pa-mfind input', 'gem');
   assert.equal(await page.locator('.pa-mpick-item:not(.pa-mpick-custom)').count(), 2, '换搜索词后重新展开');
-  await page.screenshot({ path: new URL('./shots/v280-picker.png', import.meta.url).pathname });
+  await page.screenshot({ path: fileURLToPath(new URL('./shots/v280-picker.png', import.meta.url)) });
   await page.keyboard.press('Escape');
   ok('模型选择框：长名换行，带标签的名字分两行；搜索时可收起段落');
 
@@ -137,7 +138,7 @@ try {
   await page.locator('.pa-swbar [data-sw=dst]').click();
   assert.ok(await page.locator('[data-page=suture] .pa-dst').isVisible());
   assert.equal(await page.locator('[data-page=suture] .pa-src').isVisible(), false);
-  await page.screenshot({ path: new URL('./shots/v280-suture-switch.png', import.meta.url).pathname });
+  await page.screenshot({ path: fileURLToPath(new URL('./shots/v280-suture-switch.png', import.meta.url)) });
   await page.evaluate(() => window.__mcdonalds.open('conn')); await page.waitForTimeout(250); // 2.15.0 布局按钮淡出后才隐藏
   assert.equal(await btn.isVisible(), false, '其他页不显示布局按钮');
   await page.evaluate(() => window.__mcdonalds.open('suture'));

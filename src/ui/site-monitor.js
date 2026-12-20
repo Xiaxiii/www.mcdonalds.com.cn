@@ -46,6 +46,7 @@ function monitorSheet(initial=balSiteOf()) {
     try { localStorage.setItem(pref,JSON.stringify([...selected])); } catch {}
     paint();
   };
+  let lastList="";
   function paint() {
     const site=chosen(), summary=q("[data-summary]"), list=q("[data-rows]"), link=q("a");
     const data=monitorGet(site);
@@ -98,14 +99,16 @@ function monitorSheet(initial=balSiteOf()) {
     }
     search.hidden=!total && !query;
     if (!items.length) {
+      lastList="";
       list.innerHTML=`<p class="pa-hint">${query?"没有匹配的渠道":total?"所选分类暂无状态，点「全部」查看其他模型":site?"在对应站点的模型广场点开读取助手，确认发送到本站。":"请先导入有效状态表。"}</p>`;
       return;
     }
-    list.innerHTML=`<p class="pa-hint">${site?"成功率 · 平均耗时 · 最后调用":"按成功率排列。请核对各站点统计窗口与价格单位。"}</p>` +
+    const html=`<p class="pa-hint">${site?"成功率 · 平均耗时 · 最后调用":"按成功率排列。请核对各站点统计窗口与价格单位。"}</p>` +
       items.map(({s,row,snapshot})=>{
         const detail=[!site?s.name:"",row.price,!site?snapshot.table.group:"",!site?monitorTime(snapshot.table.t):"",!site&&balShown()?monitorWallet(snapshot.balance):""].filter(Boolean).join(" · ");
         return `<div class="pa-six-row"><div class="pa-monitor-label">${modelLabel(row.name)}<small>${esc(detail)}</small></div><span>${monitorMetric(row)}<small>${esc(row.last)}</small></span></div>`;
       }).join("");
+    if (html!==lastList) { list.innerHTML=html; lastList=html; }
   }
   function change() {
     const site=chosen();
@@ -145,7 +148,7 @@ function monitorSheet(initial=balSiteOf()) {
   select.onchange=change;
   search.oninput=paint;
   change();
-  const off=onBalance(paint);
-  const timer=setInterval(paint,30000);
+  const off=onBalance(kind=>{ if (kind==="monitor" || kind==="all") paint(); });
+  const timer=setInterval(()=>{if (!document.hidden) paint();},30000);
   return sheet({title:"站点监控",cls:"pa-monitor-sheet",place:"center",body,actions:[]}).finally(()=>{off();clearInterval(timer);});
 }

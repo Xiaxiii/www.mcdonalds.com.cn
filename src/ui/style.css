@@ -4070,7 +4070,7 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 #mcd-root .pa-live .pa-stream > .pa-switch { margin-left: auto; }
 /* 切换后：内容轻浮入场 + 卡框一次柔绿边线回响 */
 #mcd-root .live-swap-body.is-breathing { animation: pa-live-swap 220ms var(--pa-ease-out); }
-@keyframes pa-live-swap { from { opacity: .34; transform: translateY(4px); filter: blur(2px); } }
+@keyframes pa-live-swap { from { opacity: .34; transform: translateY(4px); } }
 #mcd-root .live-card.just-switched, #mcd-root .pa-aux-fn.just-switched, #mcd-root .pa-aux-ch.just-switched, #mcd-root .pa-aux-grp.just-switched { animation: pa-route-pulse 560ms ease-out; }
 #mcd-root .pa-aux-ch.on-route, #mcd-root .pa-aux-grp.on-route, #mcd-root .pa-sitecard.pa-srow-on { --pulse-end: var(--shadow-card-active); }
 #mcd-root.pa-glass .live-card, #mcd-root.pa-glass .pa-aux-fn, #mcd-root.pa-glass .pa-aux-ch, #mcd-root.pa-glass .pa-aux-grp, #mcd-root.pa-has-bg .live-card, #mcd-root.pa-has-bg .pa-aux-fn, #mcd-root.pa-has-bg .pa-aux-ch, #mcd-root.pa-has-bg .pa-aux-grp { --pulse-end: none; }
@@ -4608,7 +4608,7 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 #mcd-root .pa-swenter { animation: pa-secin 220ms var(--pa-ease-out); }
 @keyframes pa-secin { from { opacity: 0; transform: translateX(var(--pa-sec-dx, 0)); } }
 /* 打开、关闭整个面板 */
-#mcd-root .pa-shell.pa-shell-in { animation: pa-shellin 280ms var(--pa-ease-out); }
+#mcd-root .pa-shell.pa-shell-in { animation: pa-shellin 175ms var(--pa-ease-out); }
 #mcd-root .pa-shell.pa-shell-out { animation: pa-shellout 160ms cubic-bezier(.4, 0, 1, 1) forwards; pointer-events: none; }
 @keyframes pa-shellin { from { opacity: 0; transform: translateY(16px); } }
 @keyframes pa-shellout { to { opacity: 0; transform: translateY(10px); } }
@@ -11682,3 +11682,11 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-monitor-sheet .pa-six-row:last-child { border-bottom:0; }
 #mcd-root .pa-monitor-sheet .pa-six-row > span:last-child { color:var(--pa-thread); font-weight:600; max-width:42%; overflow-wrap:anywhere; }
 #mcd-root .pa-monitor-sheet .pa-six-row small { font-weight:400; }
+
+/* Skip layout of offscreen station details on long desktop lists. */
+@supports (content-visibility: auto) and (not (-webkit-touch-callout: none)) {
+  #mcd-root .pa-plan-sites:not(.is-curating) .pa-site-list > .pa-sitecard:nth-child(n+10):not(.open) {
+    content-visibility: auto;
+    contain-intrinsic-height: auto 60px;
+  }
+}

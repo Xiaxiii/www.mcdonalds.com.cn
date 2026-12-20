@@ -459,8 +459,9 @@ function balQuerySite(site) {
 function balSiteOf(live = liveConnection()) {
   const url = (live.url || "").replace(/\/+$/, "");
   const s = settings();
-  const matches = s.sites.filter((x) => x.source === live.source && (live.source !== "custom" || (x.url || "").replace(/\/+$/, "") === url));
-  if (live.siteId) return matches.find((x) => x.id === live.siteId) || null;
+  const same = (x) => x.source === live.source && (live.source !== "custom" || (x.url || "").replace(/\/+$/, "") === url);
+  if (live.siteId) return s.sites.find(x => x.id === live.siteId && same(x)) || null;
+  const matches = s.sites.filter(same);
   const keyed = live.secretId ? matches.filter((x) => (siteMulti(x) ? x.keys : [x]).some((k) => k.secretId === live.secretId)) : [];
   const pool = keyed.length ? keyed : matches;
   return pool.find((x) => x.id === s.activeSiteId) || (pool.length === 1 ? pool[0] : null);

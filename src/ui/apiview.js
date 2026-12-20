@@ -829,6 +829,7 @@ function keyMaskOf(text) {
 // liveBox：当前连接；sitesBox：站点列表；optsBox：两个选项（「方案」页把方案放在当前连接和选项之间）
 function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   const sites = () => settings().sites;
+  const activeSite = () => { const s=settings(); return s.sites.find(x=>x.id===s.activeSiteId); };
   // 2.4.0 底部选项行、2.5.0 多密钥站点点开的：2.6.6 起记住最后一次的展开、收起（foldGet / foldSet）
   const shortLabel = (source) => (SOURCES[source]?.label || source || "—").split("（")[0];
   // 2.5.0 测试结果：写在模型那一行下面；换了模型就不显示
@@ -907,9 +908,11 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   const wallet = { st: "idle", total: 0, timer: 0 };
   let busySites = new Set();
   function render() {
-    renderLive();
-    renderSites();
-    renderOpts();
+    withRenderSettings(() => {
+      renderLive();
+      renderSites();
+      renderOpts();
+    });
   }
   function renderLive() {
     // 2.11.6 本浏览器里还有没存进酒馆密钥库的系统访问令牌：存进去，别的设备就能用
@@ -967,14 +970,29 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     if (tot && lastBalTotal && tv !== lastBalTotal) replay(tot, "bal-fresh", 900);
     lastBalTotal = tv;
     if (pendingSwap) {
-      if (pendingSwap !== "model") replay(liveBox.querySelector(".live-swap-body"), "is-breathing", 260);
+      if (pendingSwap !== "model") {
+        replay(liveBox.querySelector(".live-swap-body"), "is-breathing", 260);
+        replay(liveBox.querySelector(".live-card"), "just-switched", 600);
+      }
       pendingSwap = false;
-      replay(liveBox.querySelector(".live-card"), "just-switched", 600);
     }
   }
-  function renderSites() {
+  function renderModelChange(target) {
+    withRenderSettings(() => {
+      renderLive();
+      if (target) renderSites(target);
+    });
+  }
+  function renderSites(changedModel = null) {
     const s = settings();
-    const usedBy = (id) => [...new Set(settings().schemes.filter((sc) => schemeConn(sc)?.siteId === id).map((sc) => sc.preset))];
+    const usage = new Map();
+    for (const sc of s.schemes) {
+      const id = schemeConn(sc)?.siteId;
+      if (!id) continue;
+      if (!usage.has(id)) usage.set(id, new Set());
+      usage.get(id).add(sc.preset);
+    }
+    const usedBy = id => [...(usage.get(id) || [])];
     // 2.8.9 编辑站点时左侧出现把手，拖动或按 ↑ ↓ 调整站点顺序。2.12.19 把手槽常驻（平时宽 0），进整理态时滑出来
     const siteGrip = (x) => `<button type="button" class="pa-key-grip pa-site-grip" data-a="sitegrip" aria-label="「${esc(x.name)}」：拖动或按上下方向键调整顺序" title="拖动调整顺序">${ICON_GRIP}</button>`;
     const gripSlot = (x) => `<span class="grip-slot">${sitesEditing ? `${siteGrip(x)}<button type="button" class="pa-site-chk${sitesSel.has(x.id) ? " on" : ""}" data-a="sitetoggle" aria-label="选中站点" aria-pressed="${sitesSel.has(x.id)}">${sitesSel.has(x.id) ? "✓" : ""}</button>` : ""}</span>`;
@@ -987,7 +1005,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       const on = x.id === s.activeSiteId;
       if (siteMulti(x)) return multiRow(x, on, used);
       const st = balShown() ? balSiteState(x) : {};
-      const bal = balSiteText(x);
+      const bal = balShown() ? balSiteText(x) : "";
       const sub = !balShown() ? x.model ? splitModelName(x.model).name : "未选模型" : st.busy ? "正在查询…" : st.err ? bal ? `余额 ${bal} · 未更新` : `查询失败：${st.err}` : bal ? `余额 ${bal}` : "余额未知";
       return `<div class="pa-sgroup pa-sitecard pa-site${on ? " pa-srow-on" : ""}${sitesEditing && sitesSel.has(x.id) ? " is-selected" : ""}" data-id="${esc(x.id)}">
             ${gripSlot(x)}<div class="pa-srow-main pa-site-name site-main" data-a="edit" role="button" tabindex="${sitesEditing ? -1 : 0}" aria-label="编辑「${esc(x.name)}」" title="${esc([x.model || "未选模型", used.length ? `用于 ${used.join("、")}` : "", st.err ? `余额查询失败：${st.err}` : ""].filter(Boolean).join(" · "))}"><b>${esc(x.name)}</b><small class="pa-site-model pa-num${st.err && !st.busy ? " pa-site-bad" : ""}">${esc(sub)}</small></div>
@@ -998,7 +1016,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const multiRow = (x, on, used) => {
       const open = foldGet("sites", x.id) && !sitesEditing;
       const k = siteKey(x);
-      const bal = balSiteText(x);
+      const bal = balShown() ? balSiteText(x) : "";
       // 2.11.12 查全部站点时各分组分别查：折起时写查询中、失败几组；展开后每个分组写自己的余额。
       // 账户余额只查一次、手填余额各分组共用，都只写在上面
       const sts = balShown() ? x.keys.map((y) => balSiteState(x, y)) : [];
@@ -1023,6 +1041,13 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     };
     // 2.12.19 标题右边：[钱包]（能查余额时）[＋][⋯]，都是 32px 圆钮；⋯ 里是排序与删除、导入、导出。
     // 整理态：[＋] 加钉在 ⋯ 原位的「完成」，右边界、高度不变
+    if (changedModel && !sitesEditing) {
+      const card=sitesBox.querySelector('.pa-sitecard[data-id="'+CSS.escape(changedModel.id)+'"]');
+      if (card) {
+        morphEl(card,el(siteRow(changedModel)),chipEnter);
+        return;
+      }
+    }
     const n = sites().length;
     if (!n) sitesEditing = false;
     const balAll = balShown() && sites().some((x) => balSupported(x.source));
@@ -1105,7 +1130,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     else sitesBox.innerHTML = html;
     sitesBox._sig = sig;
     // 查全部余额时：哪个站点刚查完，那张卡轻轻泛一下淡绿
-    const nowBusy = new Set(balShown() ? sites().filter((x) => (siteMulti(x) ? x.keys : [x]).some((y) => balSiteState(x, y).busy)).map((x) => x.id) : []);
+    const nowBusy = new Set(BAL.all?.size && balShown() ? sites().filter((x) => (siteMulti(x) ? x.keys : [x]).some((y) => balSiteState(x, y).busy)).map((x) => x.id) : []);
     for (const id of busySites) if (!nowBusy.has(id)) replay(sitesBox.querySelector(`.pa-sitecard[data-id="${CSS.escape(id)}"]`), "bal-breath", 700);
     busySites = nowBusy;
   }
@@ -1937,7 +1962,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     const live = liveConnection();
     const model = usingModel(live);
     if (!model) return toast("还没有选模型", "warning");
-    const active = sites().find((x) => x.id === settings().activeSiteId);
+    const active = activeSite();
     const k = siteMulti(active) && sameModelEndpoint(active, live) ? siteKey(active) : null;
     liveBusy = "test";
     renderLive();
@@ -2036,7 +2061,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     // 2.5.0 多密钥站点正在用：选模型时一并选分组，换了分组就换密钥重新连接
     if (a === "livemodel") {
       const live = liveConnection();
-      const active = sites().find((x) => x.id === settings().activeSiteId);
+      const active = activeSite();
       if (siteMulti(active) && sameModelEndpoint(active, live)) {
         const k0 = siteKey(active);
         const r = await pickKeyModel(active, { keyId: k0.id, model: live.model });
@@ -2047,15 +2072,15 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
           setLiveModel(r.model);
           saveSettings();
           toast(`模型已切换为 ${r.model}`, "success");
-          pendingSwap = true;
-          return render();
+          pendingSwap = "model";
+          return renderModelChange(active);
         }
         return connectKey(active, k.id, btn);
       }
     }
     if (a === "livemodel" || a === "sitemodel") {
       const live = liveConnection();
-      const active = sites().find((x) => x.id === settings().activeSiteId);
+      const active = activeSite();
       const target = a === "sitemodel" ? site : sameModelEndpoint(active, live) ? active : null;
       const refreshed = a === "livemodel" ? refreshedLiveModelOptions(live) : null;
       const liveModels = a === "livemodel" ? liveModelOptions(live) : [];
@@ -2067,12 +2092,12 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       if (a === "livemodel" || target?.id === settings().activeSiteId) { setLiveModel(m); pendingSwap = "model"; }
       saveSettings();
       toast(`模型已切换为 ${m}`, "success");
-      return render();
+      return renderModelChange(target);
     }
     if (a === "livefetch") {
       if (liveBusy) return;
       const live = liveConnection();
-      const active = sites().find((x) => x.id === settings().activeSiteId);
+      const active = activeSite();
       const same = sameModelEndpoint(active, live);
       if (live.source === "custom" && !live.url) return toast("当前连接没有网址", "warning");
       liveBusy = "fetch";
@@ -2212,7 +2237,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     }
     if (a === "testraw") return liveTest?.raw && toast(`原文：${liveTest.raw.length > 300 ? liveTest.raw.slice(0, 300) + "…" : liveTest.raw}`, "info");
     if (a === "use" || a === "reconnect") {
-      const target = a === "use" ? site : sites().find((x) => x.id === settings().activeSiteId);
+      const target = a === "use" ? site : activeSite();
       if (siteMulti(target)) return connectKey(target, a === "use" ? from?.closest("[data-k]")?.dataset.k : siteKey(target).id, btn);
       busy("连接中…");
       try {
@@ -2259,6 +2284,20 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   // 余额查询前后只换余额这一块
   onBalance((kind) => {
     // 2.11.12 查全部站点：每查完一个站点原地更新站点列表（2.12.19 起不整块重画）
+    if (kind === "monitor") {
+      if (!liveBox.isConnected || liveBox.closest("[hidden]")) return;
+      const link=liveBox.querySelector(".pa-six-link");
+      const html=monitorSummary(liveConnection());
+      if (!link || !html) {
+        if (link || html) withRenderSettings(renderLive);
+        return;
+      }
+      const template=document.createElement("template");
+      template.innerHTML=html;
+      const fresh=template.content.firstElementChild;
+      if (!link.isEqualNode(fresh)) morphEl(link,fresh);
+      return;
+    }
     if (kind === "all") return sitesBox.isConnected && render();
     // 查完（手填余额可能已扣减）站点列表的余额跟着变；查询中只换余额这一块
     if (!liveBox.isConnected || !liveBox.querySelector(".pa-bal")) return;
@@ -2267,5 +2306,5 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   });
   for (const box of new Set([liveBox, sitesBox, optsBox])) box.addEventListener("click", onClick);
   for (const box of new Set([sitesBox, optsBox])) box.addEventListener("keydown", onKey);
-  return { render };
+  return { render, renderConnection: () => withRenderSettings(() => { renderLive(); renderSites(); }) };
 }

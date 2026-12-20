@@ -471,8 +471,8 @@ async function storeKey(source, key, label) {
   return id;
 }
 // 切换「使用中」的密钥，并确认真的切过去了（酒馆的 rotateSecret 出错时不会报错）
-async function activateSecret(secretKey, id) {
-  const cur = (await readSecretState())[secretKey];
+async function activateSecret(secretKey, id, freshList) {
+  const cur = freshList ?? (await readSecretState())[secretKey];
   if (Array.isArray(cur) && cur.find((x) => x.active)?.id === id) return;
   if (!await rotateSecretQuiet(secretKey, id)) await mods.secrets.rotateSecret(secretKey, id);
   const after = (await readSecretState())[secretKey];
@@ -634,7 +634,7 @@ async function applyConnectionNow(site, { connect = true } = {}) {
     const state = await readSecretState();
     const list = state[src.secret];
     if (Array.isArray(list) && list.some((x) => x.id === site.secretId)) {
-      await activateSecret(src.secret, site.secretId);
+      await activateSecret(src.secret, site.secretId, list);
     } else if (getLocalKey(site)) {
       const id = await mods.secrets.writeSecret(src.secret, getLocalKey(site), site.name);
       if (typeof id !== "string" || !id) throw new Error("酒馆没有保存这个密钥");
@@ -650,7 +650,7 @@ async function applyConnectionNow(site, { connect = true } = {}) {
   }
   if (site.model) {
     if (site.source === "custom") {
-      $("#custom_model_id").val(site.model).trigger("input");
+      if ($("#custom_model_id").val() !== site.model || mods.openai?.oai_settings?.custom_model !== site.model) $("#custom_model_id").val(site.model).trigger("input");
       setSelect("#model_custom_select", site.model);
     } else {
       setSelect(src.model, site.model);
@@ -664,7 +664,7 @@ async function applyConnectionNow(site, { connect = true } = {}) {
     $("#api_button_openai").trigger("click");
     await waitConnect(15e3);
     if (site.model && site.source === "custom") {
-      $("#custom_model_id").val(site.model).trigger("input");
+      if ($("#custom_model_id").val() !== site.model || mods.openai?.oai_settings?.custom_model !== site.model) $("#custom_model_id").val(site.model).trigger("input");
       setSelect("#model_custom_select", site.model);
     }
   }

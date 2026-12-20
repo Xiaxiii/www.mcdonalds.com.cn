@@ -50,7 +50,7 @@ function monitorSave(site, raw, remote=false) {
   const clean=monitorValid(next);
   if (JSON.stringify(prev) === JSON.stringify(clean)) return true;
   try { localStorage.setItem(monitorStore(site), JSON.stringify(clean)); } catch { return false; }
-  if (!remote) { balEmit("all"); scheduleConnSync(); }
+  if (!remote) { balEmit("monitor"); scheduleConnSync(); }
   return true;
 }
 function monitorMerge(files) {
@@ -97,7 +97,7 @@ function bindSiteReader() {
   const bindings={"mcd-reader-query":list,"mcd-reader-delivery":receive,"mcd-six-status":receive};
   for (const [name,fn] of Object.entries(bindings)) document.addEventListener(name,fn);
   const timer=setInterval(()=>{
-    if (!document.hidden && rootEl2 && !rootEl2.hidden && current==="conn" && rootEl2.querySelector("[data-monitor-time]")) balEmit("all");
+    if (!document.hidden && rootEl2 && !rootEl2.hidden && current==="conn" && rootEl2.querySelector("[data-monitor-time]")) balEmit("monitor");
   },30000);
   cleanups.push(()=>{
     for (const [name,fn] of Object.entries(bindings)) document.removeEventListener(name,fn);

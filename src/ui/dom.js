@@ -789,7 +789,7 @@ function placeRare(wrap, box, anchor) {
   box.style.minWidth = "0";
   box.style.maxWidth = "none";
   box.style.width = "max-content";
-  const natural = box.offsetWidth;
+  const natural = a.width >= 440 ? 440 : box.offsetWidth;
   const w = Math.round(Math.min(Math.max(a.width, Math.min(natural, 440), 312), host.width - edge * 2));
   box.style.width = box.style.maxWidth = w + "px";
   const capH = Math.min(availSpan, Math.max(360, Math.min(540, Math.round(host.height * 0.66))));
@@ -1359,6 +1359,8 @@ function morphChildren(live, fresh, onEnter) {
     const x = a[i], y = b[i];
     if (!x) { live.append(y); if (y.nodeType === 1) onEnter?.(y); continue; }
     if (morphKey(x) !== morphKey(y)) { x.replaceWith(y); if (y.nodeType === 1) onEnter?.(y); continue; }
+    // Unchanged site cards contain only labels and buttons, no live form fields.
+    if (y.nodeType === 1 && y.classList.contains("pa-sitecard") && x.isEqualNode(y)) continue;
     if (y.nodeType === 1) morphEl(x, y, onEnter);
     else if (x.nodeValue !== y.nodeValue) x.nodeValue = y.nodeValue;
   }

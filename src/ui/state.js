@@ -20,7 +20,15 @@ var DEFAULTS = {
   autoBackup: true,
   backupMax: 10
 };
+// Only share settings within one synchronous render, never across host events.
+let renderingSettings;
+function withRenderSettings(draw) {
+  if (renderingSettings) return draw();
+  renderingSettings = settings();
+  try { return draw(); } finally { renderingSettings = undefined; }
+}
 function settings() {
+  if (renderingSettings) return renderingSettings;
   const all = ctx().extensionSettings;
   if (!all[KEY] || typeof all[KEY] !== "object") all[KEY] = {};
   const s = all[KEY];

@@ -50,5 +50,20 @@ assert.ok(items.length >= 2 && !items.some((t) => t.includes("[A]old-model")), i
 assert.match(await page.locator(".pa-sheet .pa-mcur-miss").textContent(), /不在此站点的列表中/);
 ok("选择模型不混入不在列表里的当前模型");
 
+// A single model change should not reload every station's balance.
+await page.evaluate(() => {
+  const s = window.SillyTavern.getContext().extensionSettings.mcdonalds;
+  for (let i=0;i<36;i++) s.sites.push({id:"extra"+i, name:"extra"+i, source:"custom", url:"https://extra"+i+".example/v1"});
+  const get = Storage.prototype.getItem;
+  window.reads = 0;
+  Storage.prototype.getItem = function(key) {
+    if (this === localStorage) window.reads++;
+    return get.call(this,key);
+  };
+});
+await page.locator('.pa-sheet .pa-mpick-item[data-m="[B]m2"]').click();
+await page.waitForFunction(() => window.__mock.live.custom_model === "[B]m2");
+assert.match(await page.locator(".pa-live-model").innerText(),/m2/);
+assert.ok(await page.evaluate(() => window.reads < 30));
 assert.deepEqual(errs, []);
 await browser.close();

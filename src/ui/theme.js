@@ -80,9 +80,10 @@ var themeWatcher = null;
 function watchTheme(root) {
   if (themeWatcher?.root === root) return;
   themeWatcher?.stop();
-  let frame = 0, lastKey = "";
+  let frame = 0;
   // 2.7.8 宿主可能反复写入相同的 class、style（同值也会触发观察）；内容没变就不重算配色、不放探针
-  const hostKey = () => [document.documentElement.className, document.documentElement.getAttribute("style"), document.body.className, document.body.getAttribute("style")].join("|");
+  const hostKey = () => [[...document.documentElement.classList].filter(c=>c!=="mcd-open").join(" "), document.documentElement.getAttribute("style"), document.body.className, document.body.getAttribute("style")].join("|");
+  let lastKey = hostKey();
   const refresh = (records) => {
     if (root.hidden || !root.isConnected || frame) return;
     const key = hostKey();

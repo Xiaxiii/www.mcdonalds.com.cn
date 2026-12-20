@@ -77,7 +77,7 @@ try {
   console.log('✓ 默认关闭，电脑与手机同时写入，合并余额与两个模型，未上传凭据、网址或对话');
   usage = 170;
   await phone.click('[data-a=balq]');
-  await phone.locator('.pa-bal-total', { hasText: '$29.30' }).waitFor();
+  await phone.locator('.pa-bal-total', { hasText: /^29\.30$/ }).waitFor();
   await sync(phone);
   await sync(pc);
   const before = writes;

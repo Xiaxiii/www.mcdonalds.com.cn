@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 // 合成缝合预览：主题对比度、宿主 input 美化冲突，以及打开期间换主题。
 // BCW_TEST_URL 可使用独立静态服务；默认与现有浏览器检查一致。
 import assert from 'node:assert/strict';
@@ -139,7 +140,7 @@ try {
       for (const c of await segs.evaluateAll(xs => xs.map(x => getComputedStyle(x).color))) assert.ok(ratio(rgb(c), theme.bg) >= 3, theme.name + ': 三段的字清晰');
       await enabled.check();
       assert.equal(await enabled.isChecked(), true, '外观保护不影响开关操作');
-      if (theme.name === '浅色' || theme.name === '深色') await page.screenshot({ path: new URL(`./shots/theme-contrast-${mobile ? 'phone' : 'desktop'}-${theme.name === '浅色' ? 'light' : 'dark'}.png`, import.meta.url).pathname });
+      if (theme.name === '浅色' || theme.name === '深色') await page.screenshot({ path: fileURLToPath(new URL(`./shots/theme-contrast-${mobile ? 'phone' : 'desktop'}-${theme.name === '浅色' ? 'light' : 'dark'}.png`, import.meta.url)) });
       console.log(`✓ ${mobile ? '手机' : '桌面'} / ${theme.name}：真实缝合预览文字、勾选、未选状态及宿主覆盖均可辨认`);
     }
     // 内置浅色/深色主题也在同一个真实预览中测量实际叠加表面。
