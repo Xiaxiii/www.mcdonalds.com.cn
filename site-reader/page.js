@@ -106,8 +106,117 @@
     }
     return null;
   }
+  const cardSelector='.fc-model-card,[class*="model-card"],[class*="modelCard"]';
+  const healthSelector='[class*="health"],[class*="status"],[class*="rate"],[class*="uptime"]';
+  const windowLabel=/近\s*\d+\s*(?:分钟|小时|天)|Last\s+\d+\s+(?:minutes?|hours?|days?)/i;
+  const percentage=/(\d{1,3}(?:\.\d+)?)\s*[%％]/;
+  const bareRate=new RegExp("(?:^|[^\\d.])"+percentage.source);
+  const labeledRate=new RegExp("(?:"+windowLabel.source+"|成功率|可用率|uptime|availability)\\s*[:：]?\\s*"+percentage.source,"i");
+  function cardName(card) {
+    const title=[...card.querySelectorAll('h2,h3,h4,[class*="title"],[class*="name"]')].find(visible);
+    if (!title) return monitorName(text(card).split("\n")[0]);
+    const copy=title.cloneNode(true);
+    const originals=title.querySelectorAll("*");
+    copy.querySelectorAll("*").forEach((el,i)=>{
+      if (el.matches("button,svg") || !visible(originals[i])) el.remove();
+    });
+    return monitorName(copy.textContent);
+  }
+  function readCard(card) {
+    if (!visible(card) || card.matches("button,svg") || card.closest("table")) return null;
+    const name=cardName(card);
+    if (!/[a-z0-9]/i.test(name) || /^[¥￥$%％]|^\d+(?:\.\d+)?(?:\s*[%％]|$)/.test(name) ||
+        windowLabel.test(name) || labeledRate.test(name) || /^(?:成功率|可用率|uptime|availability|no requests|normal|down)(?:[\s:：]|$)/i.test(name)) return null;
+    const raw=text(card);
+    const health=[...card.querySelectorAll(healthSelector)].find(visible);
+    const status=health?text(health):raw;
+    // 只有独立的健康状态区允许裸百分比，整卡上的折扣、额度等百分比不能作为成功率。
+    const rate=labeledRate.exec(status) || (health && bareRate.exec(status));
+    if (!rate || Number(rate[1])>100) {
+      return health || /无请求|no requests|暂无|正常|异常|故障|normal|down/i.test(raw)?{name}:null;
+    }
+    // 相邻的行内容器在 innerText 里可能会连成一行，分开提取价格和延迟。
+    const isPrice=s=>/[¥￥$]|\/\s*(?:次|1[mK])|per\s+(?:call|1M)/i.test(s);
+    const lines=[];
+    let price="";
+    const walker=document.createTreeWalker(card,NodeFilter.SHOW_TEXT);
+    for (let node;node=walker.nextNode();) {
+      if (!node.data.trim() || !visible(node.parentElement) || node.parentElement.closest("button,svg")) continue;
+      for (const line of node.data.trim().split(/\n+/)) {
+        if (!isPrice(line)) {lines.push(line);continue;}
+        if (price) continue;
+        // 货币符号、数字和计费单位有时分别放在相邻的 span 中。
+        let value=line;
+        for (let e=node.parentElement;e && e!==card && !/\d/.test(value);e=e.parentElement) {
+          if (text(e).length>45) break;
+          value=text(e);
+        }
+        price=value.replace(/\s+/g," ").slice(0,45);
+      }
+    }
+    const duration=/(?:^|[^a-z0-9.])(\d+(?:\.\d+)?)\s*(ms|毫秒|s|秒)(?![a-z])/i.exec(lines.join(" "));
+    const seconds=duration?Number(duration[1])/(/ms|毫秒/i.test(duration[2])?1000:1):null;
+    let last=windowLabel.exec(status)?.[0] || "";
+    const bars=card.querySelectorAll('[class*="bar"] [title],[title*="%"],[title*="％"]');
+    for (let i=bars.length-1;i>=0;i--) {
+      const tip=bars[i].getAttribute("title");
+      const time=/(?:^|\D)((?:[01]?\d|2[0-3]):[0-5]\d)(?!\d)/.exec(tip);
+      if (time && /[%％]/.test(tip)) { last=time[1];break; }
+    }
+    return monitorRow({name,rate:Number(rate[1]),seconds,price,last});
+  }
+  function mainClass(el) {
+    return [...el.classList].find(c=>!/^(?:is-)?(?:active|selected|hover|focus|disabled|loading)$/i.test(c)) || "";
+  }
+  function cardCandidates(scope,allowSingle) {
+    const known=[...scope.querySelectorAll(cardSelector)].filter(visible);
+    if (known.length) return known;
+    const candidates=[];
+    for (const parent of scope.querySelectorAll("body,main,section,article,div,ul,ol,[role=list]")) {
+      if (parent.childElementCount<(allowSingle?1:2) || parent.closest(tables) || !visible(parent)) continue;
+      const groups=new Map();
+      for (const el of parent.children) {
+        // 允许单卡后，单独的指标文本也会自成一组，不能将它当成卡片。
+        if (!visible(el) || (!el.childElementCount && !text(el).includes("\n"))) continue;
+        const key=el.localName+"."+mainClass(el);
+        if (!groups.has(key)) groups.set(key,[]);
+        groups.get(key).push(el);
+      }
+      for (const group of groups.values()) if (allowSingle || group.length>=2) candidates.push(...group);
+    }
+    return candidates;
+  }
+  function hasPager(scope) {
+    if ([...scope.querySelectorAll('nav[aria-label*="page" i],nav[aria-label*="页"]')].some(visible)) return true;
+    return [...scope.querySelectorAll("nav,button,a,[role=button],span,div,p")].some(el=>
+      el.textContent.length<40 && /^(?:上一页|下一页|prev|next|\d+\s*\/\s*\d+)$/i.test(text(el)));
+  }
+  function findCards(scope,cardSel,allowSingle=false) {
+    const candidates=cardSel?[...scope.querySelectorAll(cardSel)].filter(visible):cardCandidates(scope,allowSingle);
+    // 从内向外消除同一张卡片的包装层，厂商分区共用一份结果。
+    const wrappers=new Set(), items=[];
+    for (const el of candidates.reverse()) {
+      if (wrappers.has(el)) continue;
+      const row=readCard(el);
+      if (!row) continue;
+      items.push({el,row});
+      for (let p=el.parentElement;p && !wrappers.has(p);p=p.parentElement) wrappers.add(p);
+    }
+    if (!items.length) return {};
+    const rows=[],idleNames=[];
+    for (const {row} of items.reverse()) {
+      if (row.rate==null) idleNames.push(row.name);
+      else if (rows.length<500) rows.push(row);
+    }
+    const table=rows.length?{t:Date.now(),group:"",rows}:null;
+    let root=items[0].el.parentElement;
+    for (const {el} of items) while (root && !root.contains(el)) root=root.parentElement;
+    return {table,root,isCard:true,total:items.length,idleNames,hasPager:hasPager(scope),
+      button:table?refreshButton(items[0].el.parentElement):null};
+  }
   const expanded=new WeakMap();
-  function findTable(rules) {
+  function findTable(rules,allowSingleCard=false) {
+    if (rules.card) return findCards(document,rules.card,true);
     const candidates = (rules.table ? [document.querySelector(rules.table)] : [...document.querySelectorAll(tables)].slice(0,25)).map(el=>({el}));
     if (!rules.table) {
       const grids=findGrids(document,rules.map);
@@ -158,7 +267,8 @@
         }
       }
     }
-    return found[0] || {};
+    if (found.length) return found[0];
+    return findCards(document,"",allowSingleCard);
   }
   function wallet(rules) {
     const b=readWallet(rules);
@@ -194,18 +304,30 @@
     }
     return "body > "+parts.join(" > ");
   }
+  function cardRule(el) {
+    const cls=mainClass(el);
+    const simple=el.matches(".fc-model-card")?".fc-model-card":cls?el.localName+"."+CSS.escape(cls):"";
+    if (simple && [...document.querySelectorAll(simple)].includes(el)) return simple;
+    const parent=el.parentElement;
+    const group=mainClass(parent);
+    return (group?parent.localName+"."+CSS.escape(group):parent.localName)+" > "+el.localName;
+  }
   let cancelPick=null, timer=0, listener=null;
-  let state=null, notify=null, epoch=0;
+  let state=null, notify=null, epoch=0, observer=null, pending=0;
   function stop() {
     epoch++;state=null;
+    observer?.disconnect();observer=null;clearTimeout(pending);pending=0;
     if (notify) for (const type of ["hashchange","popstate"]) removeEventListener(type,notify);
-    notify=null;clearInterval(timer); timer=0; if (listener) chrome.storage.onChanged.removeListener(listener); listener=null; }
+    notify=null;clearInterval(timer);timer=0;
+    if (listener) chrome.storage.onChanged.removeListener(listener);
+    listener=null;
+  }
   function pick(field, key, rules) {
     cancelPick?.();
     stop();
     const banner=document.createElement("div");
     banner.style.cssText="position:fixed;z-index:2147483647;top:12px;left:50%;transform:translateX(-50%);color:white;background:#155e48;padding:10px 16px;border-radius:9px;font:14px system-ui;pointer-events:none";
-    banner.textContent=field==="amount" ? "点击余额数字 · Esc 取消" : "点击表格内的文字 · Esc 取消";
+    banner.textContent=field==="amount" ? "点击余额数字 · Esc 取消" : "点击表格或模型卡片 · Esc 取消";
     document.body.append(banner);
     const escape=e=>{if(e.key==="Escape") cancelPick?.();};
     cancelPick=()=>{banner.remove();document.removeEventListener("keydown",escape,true);document.removeEventListener("click",click,true);cancelPick=null;};
@@ -214,19 +336,33 @@
       e.preventDefault();e.stopImmediatePropagation();
       let target=e.target;
       if (!visible(target)) return;
+      const next={...rules};
       if (field==="table") {
         const native=target.closest(tables);
         if (native) target=native;
         else while (target && target!==document.body && !readTable(target,rules.map)) target=target.parentElement;
+        if (target && target!==document.body) {
+          next.table=selector(target);
+          delete next.card;
+        } else {
+          target=e.target;
+          while (target && target!==document.body && !readCard(target)) target=target.parentElement;
+          if (target && target!==document.body) {
+            next.card=cardRule(target);
+            delete next.table;
+            delete next.map;
+          }
+        }
       } else {
         while (target && target!==document.body && !monitorMoney(text(target))) target=target.parentElement;
       }
-      if (!target || target===document.body || !selector(target)) {
+      if (field==="amount" && target) next.amount=selector(target);
+      const selected=field==="table"?next.card || next.table:next.amount;
+      if (!target || target===document.body || !selected) {
         banner.textContent="未识别，请核对列号或余额位置再点选 · Esc 取消"; return;
       }
-      const sel=selector(target);
       cancelPick();
-      await chrome.storage.local.set({[key]:{...rules,[field]:sel}});
+      await chrome.storage.local.set({[key]:next});
       banner.textContent="已记录位置，重新点助手确认数据";
       document.body.append(banner);
       setTimeout(()=>banner.remove(),2500);
@@ -235,9 +371,9 @@
     document.addEventListener("click",click,true);
   }
   function scan(rules) {
-    const {table,button,multiple,total}=findTable(rules);
+    const {table,button,multiple,total,isCard,hasPager}=findTable(rules,!!observer);
     const loading=!table && (document.body.innerText.includes("正在同步模型状态") || (pricing()));
-    return {total,table:table||null,balance:wallet(rules),loading,canRefresh:!!button,multiple:!!multiple};
+    return {total,isCard,hasPager,table:table||null,balance:wallet(rules),loading,canRefresh:!!button,multiple:!!multiple};
   }
   async function start(config) {
     cancelPick?.();
@@ -252,54 +388,108 @@
     };
     const leftRoute=()=>active!==epoch || !(models && allowed(locks.status) || money && allowed(locks.wallet));
     let tableSig="", moneySig="", due=Date.now()+300000, busy=false;
+    const cardCache=new Map();
+    let cardMode=false,dirty=false,cardRoot=null;
+    function observeCards(root) {
+      cardRoot=root?.isConnected?root:document.body;
+      if (!state) return;
+      if (!observer) observer=new MutationObserver(()=>{
+        if (active!==epoch || !cardMode) return;
+        if (!cardRoot.isConnected) observeCards(document.body);
+        schedule();
+      });
+      observer.disconnect();
+      observer.observe(cardRoot,{subtree:true,childList:true});
+      // 整个分区被换掉时也要收到通知，但不必扫描页面其他区域的内部变化。
+      for (let p=cardRoot.parentElement;p && p!==document.documentElement;p=p.parentElement)
+        observer.observe(p,{childList:true});
+    }
+    function mergeCards(result) {
+      cardMode=true;
+      if (cardRoot!==result.root) observeCards(result.root);
+      const now=Date.now();
+      for (const name of result.idleNames) cardCache.delete(sixKey(name));
+      for (const row of result.table?.rows || []) cardCache.set(sixKey(row.name),{row,seenAt:now});
+      for (const [key,entry] of cardCache) {
+        if (now-entry.seenAt>=900000) cardCache.delete(key);
+      }
+      if (cardCache.size>500) {
+        const newest=[...cardCache].sort((a,b)=>b[1].seenAt-a[1].seenAt);
+        for (const [key] of newest.slice(500)) cardCache.delete(key);
+      }
+      const rows=Array.from(cardCache.values(),entry=>entry.row);
+      return rows.length?{t:now,group:"",rows}:null;
+    }
+    function schedule() {
+      if (active!==epoch) return;
+      clearTimeout(pending);
+      if (busy) {dirty=true;return;}
+      pending=setTimeout(()=>update(false),350);
+    }
     async function update(first) {
       if (active!==epoch) return false;
       if (leftRoute() || !chrome.runtime?.id) {stop();return false;}
       if (busy) return false;
-      if (route()!==lastPath) {
-        lastPath=route();
-        const name="rule:"+lastPath;
-        rules=(await chrome.storage.local.get(name))[name] || {};
-        tableSig=moneySig="";
-      }
-      const current=route();
-      let result=models && allowed(locks.status)?findTable(rules):{};
-      if (result.expanding) {
-        await new Promise(resolve=>setTimeout(resolve,400));
-        if (leftRoute() || current!==route()) return false;
-        result=findTable(rules);
-      }
-      const {table,button}=result;
-      const balance=money && allowed(locks.wallet)?wallet(rules):null;
-      const nextTable=table && JSON.stringify([table.rows,table.group,table.group?table.t:null]);
-      const nextMoney=balance && JSON.stringify(balance);
-      const sendTable=table && tableSig!==nextTable;
-      const sendMoney=balance && moneySig!==nextMoney;
       busy=true;
       try {
+        const current=route();
+        if (current!==lastPath) {
+          const name="rule:"+current;
+          const saved=await chrome.storage.local.get(name);
+          if (leftRoute() || current!==route()) return false;
+          rules=saved[name] || {};
+          lastPath=current;
+          cardCache.clear();cardMode=false;cardRoot=null;
+          observer?.disconnect();observer=null;
+          tableSig=moneySig="";
+        }
+        let result=models && allowed(locks.status)?findTable(rules,cardMode):{};
+        if (result.expanding) {
+          await new Promise(resolve=>setTimeout(resolve,400));
+          if (leftRoute() || current!==route()) return false;
+          result=findTable(rules,cardMode);
+        }
+        const {button}=result;
+        const table=watch && result.isCard?mergeCards(result):result.table;
+        if (result.isCard && !table) tableSig="";
+        const balance=money && allowed(locks.wallet)?wallet(rules):null;
+        const nextTable=table && JSON.stringify([table.rows,table.group,table.group?table.t:null]);
+        const nextMoney=balance && JSON.stringify(balance);
+        const sendTable=table && tableSig!==nextTable;
+        const sendMoney=balance && moneySig!==nextMoney;
         const base={key,id,source:path()};
         if (refresh && watch && button && Date.now()>=due) {
           due=Date.now()+300000;
-          if (!await chrome.runtime.sendMessage({...base,type:"mcd-alive"})) {stop();return false;}
-          if (!timer || leftRoute() || !button.isConnected || button!==findTable(rules).button) return false;
+          const alive=await chrome.runtime.sendMessage({...base,type:"mcd-alive"});
+          if (active!==epoch) return false;
+          if (!alive) {stop();return false;}
+          if (!timer || leftRoute() || !button.isConnected || button!==findTable(rules,cardMode).button) return false;
           button.click();
           return true;
         }
         if (!sendTable && !sendMoney) return !first;
         const ok=await chrome.runtime.sendMessage({...base,type:"mcd-report",table:sendTable?table:null,
           balance:sendMoney?{...balance,t:Date.now()}:null});
-        if (!ok) {if (first && !config.resume && active===epoch) stop();return false;}
+        if (active!==epoch) return false;
+        if (!ok) {if (first && !config.resume) stop();return false;}
         if (sendTable) tableSig=nextTable;
         if (sendMoney) moneySig=nextMoney;
         return true;
-      } catch {stop();return false;} finally {busy=false;}
+      } catch {
+        if (active===epoch) stop();
+        return false;
+      } finally {
+        busy=false;
+        if (dirty && active===epoch) {dirty=false;schedule();}
+      }
     }
-    if (!await update(true) && !config.resume) return false;
-    if (leftRoute()) return false;
+    const ok=await update(true);
+    if (leftRoute() || (!ok && !config.resume)) return false;
     if (watch) {
       state={id,models,money,watch,refresh};
       listener=(changes,area)=>{if (area==="session" && changes.receiver && changes.receiver.newValue?.key!==key) stop();};
-      notify=()=>setTimeout(()=>{if (active===epoch) update(false);},400);
+      notify=schedule;
+      if (cardMode) observeCards(cardRoot);
       for (const type of ["hashchange","popstate"]) addEventListener(type,notify);
       chrome.storage.onChanged.addListener(listener);
       timer=setInterval(()=>update(false),10000);

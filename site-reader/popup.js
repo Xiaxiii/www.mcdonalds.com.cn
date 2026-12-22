@@ -8,6 +8,8 @@ const safe = fn => async () => {
   }
 };
 async function setup() {
+  const ver=chrome.runtime?.getManifest?.()?.version;
+  if (ver && by("ver")) by("ver").textContent=ver;
   const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
   if (!tab?.url || !/^https?:/i.test(tab.url)) return say("请切换到酒馆或中转站网页后再点开钦天监");
   const target={tabId:tab.id};
@@ -72,7 +74,7 @@ async function setup() {
     }
     for (const field of ["refresh","watch"]) if (!dirty.has(field)) by(field).checked=pref?.[field] ?? (field==="watch");
     refreshState();
-    by("send").disabled=!s || by("models").disabled && by("money").disabled;
+    by("send").disabled=!s || (!result.table && result.total>0) || by("models").disabled && by("money").disabled;
   }
   function refreshState(){
     by("refresh").disabled=!result.canRefresh || !by("models").checked || !by("watch").checked;
@@ -89,26 +91,29 @@ async function setup() {
     const {table,balance,multiple}=result;
     by("review").hidden=!table;
     by("rows").textContent=(table?.rows||[]).map(r=>[r.name,r.rate+"%",r.seconds==null?"":r.seconds+"s",r.last,r.price].filter(Boolean).join(" · ")).join("\n");
-    const wait=!table && !multiple && !balance && attempt<(result.loading?30:10) && ((!rules.table && !rules.map) || (result.loading && source==="https://api.sixai.cc/pricing"));
-    by("count").textContent=table ? result.total ? table.rows.length+" / "+result.total+" 条有成功率" : "识别到 "+table.rows.length+" 个模型" :
+    const idle=!table && result.total>0;
+    const wait=!idle && !table && !multiple && !balance && attempt<(result.loading?30:10) && ((!rules.card && !rules.table && !rules.map) || (result.loading && source==="https://api.sixai.cc/pricing"));
+    by("count").textContent=idle ? "0 / "+result.total+" 条有成功率" : table ? result.total ? table.rows.length+" / "+result.total+" 条有成功率" : "识别到 "+table.rows.length+" 个模型" :
       multiple ? "识别到多张表" : balance ? "已识别网页余额" : wait ? (result.loading ? "站点正在同步模型状态…" : "等待状态表加载…") : "未识别到模型状态";
-    by("preview").textContent=[
+    by("preview").textContent=idle ?
+      (result.hasPager ? "当前页暂无调用记录，可开启跟随后翻页，或手动翻页后重新扫描。" : "当前页暂无模型有成功率数据。") : [
       table ? table.rows.slice(0,2).map(r=>r.name+" · "+r.rate+"%").join("\n") :
-        multiple ? "请用「点选表格」指定其中一张。" :
+        multiple ? "请用「点选表格或卡片」指定其中一张。" :
         wait ? "正在自动重试，请保持弹窗打开。" :
-        !balance ? "请确认页面显示模型名和成功率，或手动点选表格。" : "",
-      balance ? "网页余额 "+balance.amount : ""
+        !balance ? "请确认页面显示模型名和成功率，或手动点选表格或卡片。" : "",
+      balance ? "网页余额 "+balance.amount : "",
+      table && result.isCard && result.hasPager ? `已识别当前页 ${table.rows.length} 个模型，开启跟随后翻页会自动累加` : ""
     ].filter(Boolean).join("\n");
     options();
     say(following && chosen()?.id===following.id?"正在跟随本页 → "+chosen().name:!best?"未自动匹配域名，请选择对应站点":sites.length>1 && !chosen()?"同一地址有多个站点，请先选择具体账号。":"");
     if (wait && (!by("manual").open || result.loading)) retryTimer=setTimeout(safe(()=>scan(attempt+1)),1000);
-    else if (!table && !balance) by("manual").open=true;
+    else if (!idle && !table && !balance) by("manual").open=true;
   }
   by("retry").onclick=safe(()=>scan());
   by("manual").ontoggle=()=>{
     if (by("manual").open) {
       clearTimeout(retryTimer);
-      if (result && !result.table && !result.balance && !result.multiple) {
+      if (result && !result.table && !result.total && !result.balance && !result.multiple) {
         by("count").textContent="未识别到模型状态";
         by("preview").textContent="表格加载完成后可重新扫描，或点选表格。";
       }

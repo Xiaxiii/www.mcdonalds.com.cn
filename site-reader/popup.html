@@ -18,7 +18,7 @@ button.link{background:none;border:0;color:var(--accent);font-size:12px;padding:
 #stop,#disconnect{padding:9px 4px}#disconnect{float:right}
 @media(prefers-color-scheme:dark){body{background:#191f27;color:#e6edf6;--card:#242e3a;--line:#425263;--dim:#bbc9d9;--soft:#303f52;--accent:#a9cbfe}button.main,header svg{background:#436994}}
 </style>
-<header><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M2 13h5l3-9 4 16 3-7h5"/></svg><h1>钦天监</h1><small>1.1.0</small></header>
+<header><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M2 13h5l3-9 4 16 3-7h5"/></svg><h1>钦天监</h1><small id="ver"></small></header>
 <p id="where"></p>
 <div role="status" id="message"></div>
 <section id="tavern" hidden>
@@ -33,7 +33,7 @@ button.link{background:none;border:0;color:var(--accent);font-size:12px;padding:
 <label><input type="checkbox" id="money"> 发送网页余额</label>
 <details id="manual"><summary>识别不对？手动指定位置</summary>
 <p>点选后，再打开助手确认预览。</p>
-<button id="pickTable">点选表格</button> <button id="pickMoney">点选金额</button>
+<button id="pickTable">点选表格或卡片</button> <button id="pickMoney">点选金额</button>
 <label class="field">列号顺序为模型、成功率、耗时、最后调用、价格<input type="text" id="mapping" placeholder="从 1 开始，例如 1,3,2,4"></label>
 <button id="rescan">重新识别</button> <button class="link" id="reset">清除本页规则</button></details>
 <label><input type="checkbox" id="watch" checked> 跟随本站所选数据（含切换子页）</label>
