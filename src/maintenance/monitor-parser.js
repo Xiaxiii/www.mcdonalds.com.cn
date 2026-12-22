@@ -23,12 +23,28 @@ function monitorRow(input) {
   const price = typeof input.price === "string" ? input.price.replace(/\s+/g, " ").trim().slice(0, 45) : "";
   return {name, rate:input.rate, seconds, last, price};
 }
+function monitorRatio(text) {
+  if (typeof text!=="string") return null;
+  const unit="(?:美元|美金|刀|USD|人民币|元|CNY|RMB)";
+  const item="(?:[¥￥$]\\s*\\d+(?:\\.\\d+)?|\\d+(?:\\.\\d+)?\\s*"+unit+")";
+  const re=new RegExp("(?:^|[^0-9.])("+item+"[ \\t]*[=＝][ \\t]*"+item+")(?![0-9.])","gi");
+  const parse=x=>({yuan:/[¥￥元]|人民币|CNY|RMB/i.test(x.replace("美元","刀")),n:Number(x.match(/\d+(?:\.\d+)?/)[0])});
+  let found=null;
+  for (const m of text.matchAll(re)) {
+    const [a,b]=m[1].split(/[=＝]/).map(parse);
+    if (a.yuan===b.yuan || !a.n || !b.n) continue;
+    const price=a.yuan?a.n/b.n:b.n/a.n;
+    if (!Number.isFinite(price) || price<=0 || (found && found.price!==price)) return null;
+    found={text:m[1].slice(0,80),price};
+  }
+  return found;
+}
 function monitorColumns(header) {
-  const cells = header.map(x => x.toLowerCase().replace(/[\s()（）:：%]/g,""));
+  const cells = header.map(x => x.toLowerCase().replace(/近?\s*\d+\s*(?:小时|分钟|min|h|m)/g,"").replace(/[\s()（）:：%]/g,""));
   const index = r => cells.findIndex(c => r.test(c));
-  return [index(/^(模型名?称?|模型id|渠道名?|model(name|id)?|name)$/), index(/^(成功率|可用率|请求成功率|success(rate)?|uptime|availability)$/),
-    index(/^(平均)?(耗时|响应时间|延迟|时延|用时|latency|(avg|average)(time|latency|responsetime)|responsetime)(ms|s|秒|毫秒)?$/),
-    index(/^(最后调用|最近调用|上次调用|最后请求|最近调用|last(call|used|request))$/),index(/^(价格|单价|调用价格|按次价格|price|cost)$/)];
+  return [index(/^(模型名?称?|模型id|模型\/渠道|渠道名?称?|model(name|id)?|name)$/), index(/^(成功率|可用率|请求成功率|success(rate)?|uptime|availability)$/),
+    index(/^(平均)?(响应耗时|首字延迟|耗时|响应时间|延迟|时延|用时|latency|(avg|average)(time|latency|responsetime)|responsetime)(ms|s|秒|毫秒)?$/),
+    index(/^(最后调用|最近调用时间|最后调用时间|上次调用|最后请求|最近调用|last(call|used|request))$/),index(/^(计费|倍率\/价格|pricing|价格|单价|调用价格|按次价格|price|cost)$/)];
 }
 function monitorTable(lines, mapping = null, now = Date.now()) {
   if (!Array.isArray(lines) || !lines.length) return null;

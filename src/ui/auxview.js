@@ -273,7 +273,7 @@ function mountAux(page) {
           secretId = tempId;
         }
         if (!secretId) throw new Error("先填密钥");
-        list = await withSiteKey({ source: "custom", secretId, name: f("name").value.trim() || "渠道" }, () => fetchModelList({ source: "custom", url }));
+        list = await withSiteKey({ source: "custom", secretId, name: f("name").value.trim() || "渠道" }, () => fetchModelList({ source: "custom", url, independent:true }));
       } catch (err) {
         toast(`获取模型列表失败：${err.message}`, "warning");
         return;
@@ -349,10 +349,7 @@ function mountAux(page) {
     const a = auxSettings();
     a.channels = a.channels.filter((c) => c.id !== d.id);
     for (const [k, v] of Object.entries(a.use)) if (v === d.id) delete a.use[k];
-    if (!d.site) {
-      if (d.secretId) await dropKey("custom", d.secretId);
-      setLocalKey(d.id, null);
-    }
+    // 与主站点一致，回收站不销毁可能共享的密钥。
     saveSettings();
     toast(`已删除渠道「${d.name || "渠道"}」，可在「清理 → 最近删除」恢复`, "success");
   }

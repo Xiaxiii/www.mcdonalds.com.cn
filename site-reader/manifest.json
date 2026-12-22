@@ -1,10 +1,33 @@
 {
   "manifest_version": 3,
-  "name": "麦当劳 · 站点读取助手",
-  "version": "1.0.2",
+  "name": "钦天监",
+  "version": "1.1.0",
   "description": "从选中的页面读取模型状态和钱包余额，预览后发往选定的酒馆标签页。",
-  "permissions": ["activeTab", "scripting", "storage"],
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
   "minimum_chrome_version": "102",
-  "background": {"service_worker": "worker.js"},
-  "action": {"default_popup": "popup.html", "default_title": "麦当劳 · 站点读取助手"}
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "钦天监",
+    "default_icon": {
+      "16": "icon.png",
+      "48": "icon.png",
+      "128": "icon.png"
+    }
+  },
+  "icons": {
+    "16": "icon.png",
+    "48": "icon.png",
+    "128": "icon.png"
+  },
+  "optional_host_permissions": [
+    "https://*/*",
+    "http://*/*"
+  ]
 }

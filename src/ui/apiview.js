@@ -856,30 +856,62 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
   // 2.8.8 余额三行。2.12.19「三行齐平」：余额（主数值 + 上一轮、24h 用量）……右端查询圆钮；自动（每轮对话后查询、账户设置／填余额）……右端开关；
   // 每行左边的小标题和右边的控件各对齐一条线。两行包在可收放的 .pa-bal-acc 里，勾「显示余额」时平滑展开、收起
   let lastBalTotal = "";
+  function rateField(s) {
+    return `<label class="pa-field" data-show="custom"><span>折算比例（1 额度 = ? 元）</span><input class="pa-input" data-f="rate" type="text" inputmode="decimal" placeholder="留空或填 1 不折算" value="${esc(s.rmbRate || "")}"></label>
+      <label data-show="custom"><input type="checkbox" data-f="raw" ${s.rmbMode==="raw"?"checked":""}> 直接乘网页显示数值</label>`;
+  }
+  function rateOk(v) {
+    if (!v || Number.isFinite(+v) && +v>0) return true;
+    toast("比例请填写大于零的数字","warning");
+    return false;
+  }
+  function setRate(s,v,raw) {
+    if (+v>0 && +v!==1) s.rmbRate=+v; else delete s.rmbRate;
+    if (raw && s.rmbRate) s.rmbMode="raw"; else delete s.rmbMode;
+  }
+  async function rateEditor(s) {
+    if (!s) return;
+    const w=el(`<div>${rateField(s)}<p class="pa-hint">填写购买 1 站内美元实付的人民币金额。下方参考价需核实后使用。</p></div>`);
+    const input=w.querySelector("[data-f=rate]");
+    const meta=siteMeta(s);
+    for (const [name,v] of [["网页识别",meta.webPrice],["站点接口",meta.topupPrice]]) {
+      if (!Number.isFinite(v) || v<=0) continue;
+      const b=el(`<button type="button" class="pa-btn pa-btn-s">${name} · 1 额度 = ${v} 元，填入</button>`);
+      b.onclick=()=>{input.value=v;};
+      w.append(b);
+    }
+    const ok=await sheet({place:"center",title:"实付比例",body:w,actions:[{label:"取消"},{label:"保存",kind:"primary",validate:()=>rateOk(input.value.trim()),value:true}]});
+    if (ok) {
+      setRate(s,input.value.trim(),w.querySelector("[data-f=raw]").checked);
+      saveSettings();balEmit("all");render();
+    }
+  }
   function balCard(live) {
     const b = balanceSummary(live);
     if (!b.supported || !balShown()) return "";
     const cur = b.last?.cur || "$";
-    const apiBal = (!b.manual || b.last?.acct) && b.last && !b.last.unl && b.last.bal != null ? fmtMoney(b.last.bal, cur) : "";
-    const total = apiBal || (b.manual ? fmtMoney(b.manual.amount, b.manual.cur) : b.last?.unl ? "不限额度" : "");
+    const apiBal = ["acct","api"].includes(b.display.source);
+    const total = b.display.value!=null ? fmtMoney(b.display.value) : b.last?.unl ? "不限额度" : "";
+    const rate=live.source==="custom"?b.site?.rmbRate:null;
+    const chip=rate>0 && rate!==1 ? `<button type="button" class="pa-chip pa-chip-dim pa-chip-btn" data-a="balrate" title="按 1 额度 = ${esc(rate)} 元折算，点击修改">×${esc(rate)}</button>` : "";
     let pause = "";
     if (!apiBal && b.manual) {
-      if (b.err) pause = "查询失败，手填余额未更新";
+      if (b.err) pause = "查询失败，余额未更新";
       else if (!b.last || b.last.t < b.site.manualBalance.at) pause = "等待首次同步";
       else if (b.last.used == null && b.last.bal == null) pause = "无用量数据，已暂停扣减";
       else if (b.round && b.round.v == null) pause = "用量无法比较，已重新同步起点";
     }
     const used = pause ? [pause] : b.err && b.last ? ["上次查询结果"] : b.last ? [`${b.round && !b.round.gen ? "距上次查询" : "上一轮"} ${b.round ? fmtMoney(b.round.v, cur) : "—"}`, `24h ${b.d1.pairs ? fmtMoney(b.d1.sum, cur) : "—"}`] : [];
     const canSet = !apiBal && b.site;
-    const when = b.busy ? "正在查询…" : b.last ? `${hm(b.last.t)} 更新` : "尚未查询";
-    const manual = !apiBal && b.manual ? '<span class="pa-chip pa-chip-dim" title="手填的余额，按每次查到的用量扣减">手填</span>' : b.last?.acct && apiBal ? '<span class="pa-chip pa-chip-dim" title="站点账户的余额，用系统访问令牌查询">账户</span>' : "";
+    const when = b.busy ? "正在查询…" : b.display.source==="web" ? hm(b.site.manualBalance.at)+" 网页更新" : b.last ? `${hm(b.last.t)} 更新` : "尚未查询";
+    const manual = b.display.source==="web" ? '<span class="pa-chip pa-chip-dim">网页</span>' : !apiBal && b.manual ? '<span class="pa-chip pa-chip-dim" title="手填的余额，按每次查到的用量扣减">手填</span>' : b.last?.acct && apiBal ? '<span class="pa-chip pa-chip-dim" title="站点账户的余额，用系统访问令牌查询">账户</span>' : "";
     // 2.11.4 中转站：用系统访问令牌查账户余额
     const links = [canSet ? `<button class="pa-link pa-bal-set" data-a="balset" type="button">${b.manual ? "改余额" : "填余额"}</button>` : "",
-      live.source === "custom" && b.site ? `<button class="pa-link pa-bal-set" data-a="balacct" type="button">账户设置</button>` : ""].filter(Boolean).join("");
+      live.source === "custom" && b.site ? `<button class="pa-link pa-bal-set" data-a="balacct" type="button">账户设置</button><button class="pa-link pa-bal-set" data-a="balrate" type="button">比例</button>` : ""].filter(Boolean).join("");
     const sub = used.length ? used.join(" · ") : total ? when : "";
     return `<div class="pa-bal pa-live-kv" aria-label="余额">
         <span class="pa-kv-k">余额</span>
-        <div class="pa-kv-v pa-bal-top"><span class="pa-bal-main">${total ? `<b class="pa-bal-total pa-num" title="${esc(when)}">${esc(total)}</b>${manual}` : `<span class="pa-bal-time">${esc(when)}</span>`}${sub ? `<small class="pa-bal-used pa-num" title="${esc(when)}">${esc(sub)}</small>` : ""}</span>
+        <div class="pa-kv-v pa-bal-top"><span class="pa-bal-main">${total ? `<b class="pa-bal-total pa-num" title="${esc(when)}">${esc(total)}</b>${manual}${chip}` : `<span class="pa-bal-time">${esc(when)}</span>`}${sub ? `<small class="pa-bal-used pa-num" title="${esc(when)}">${esc(sub)}</small>` : ""}</span>
           <button class="pa-icon-btn pa-bal-q has-morph" data-a="balq" type="button" aria-label="查询余额" title="查询余额（${esc(when)}）"${b.busy ? " disabled" : ""}>${icoMorph(ICON.refresh, b.busy ? "busy" : "idle")}</button></div>
         ${b.err ? `<p class="pa-live-res bad pa-kv-full">${RES_BAD}${esc(b.err)}${live.source === "custom" && b.site && !b.site.acct ? "。可在「账户设置」尝试查询账户余额。" : ""}</p>` : ""}
         <span class="pa-kv-k">自动</span>
@@ -1237,6 +1269,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
             ${balShown() ? `<div class="pa-field pa-acct" data-show="custom"><span class="pa-keyhead">账户余额查询${s.acct ? '<button class="pa-link pa-acct-off" data-f="acctoff" type="button">停用</button>' : ""}</span>
               <div class="pa-acct-row"><input class="pa-input pa-num pa-acct-uid" data-f="uid" value="${esc(s.acct?.uid || "")}" placeholder="用户 ID" aria-label="用户 ID" inputmode="numeric" autocomplete="off"><input class="pa-input pa-acct-tok" data-f="token" type="password" style="${KEY_INPUT_STYLE}" placeholder="${s.acct ? "系统访问令牌已保存，留空不改" : "系统访问令牌"}" aria-label="系统访问令牌" autocomplete="new-password" data-1p-ignore data-lpignore="true" data-bwignore autocapitalize="off" autocorrect="off" spellcheck="false"></div>
               <small class="pa-hint" data-f="accthint">${s.acct ? "已开启：查的是整个账户的余额，各个密钥共用。" : "NewAPI、OneAPI 类中转站：在站点网页「个人设置」生成系统访问令牌，用户 ID 在同一页。填好后查整个账户的余额，密钥不限额度时也能查到。"}</small></div>` : ""}
+            ${rateField(s)}
+            ${s.webBalanceAuto?'<label data-show="custom"><input type="checkbox" data-f="webauto" checked> 自动用网页余额覆盖现有金额</label>':""}
             <label class="pa-field"${balShown() ? "" : " hidden"}><span>手填余额</span><input class="pa-input pa-num" data-f="bal" value="${esc(s.manualBalance ? fmtMoney(s.manualBalance.amount, s.manualBalance.cur) : "")}" placeholder="接口查不到余额时填，如 50、300" inputmode="decimal" autocomplete="off"><small class="pa-hint">首次查询建立起点，之后按站点用量差额扣减。查不到用量时需手动更新。</small></label>
             <label class="pa-field"><span>备注</span><textarea class="pa-input pa-note" data-f="note" rows="1" placeholder="例如：月卡至 11 月">${esc(s.note || "")}</textarea></label>
             <p class="pa-hint">${multiKeySupported() ? "密钥存入酒馆密钥库，本扩展只记录编号。" : "酒馆版本较旧，没有密钥库。密钥只保存在这个浏览器里，不写进酒馆设置文件；换设备、换浏览器需要重新填写。"}</p>
@@ -1304,6 +1338,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
         url: w.querySelector("[data-f=url]").value.trim(),
         model: readModel(w),
         note: w.querySelector("[data-f=note]").value.trim(),
+        webAuto:w.querySelector("[data-f=webauto]")?.checked,
+        rate:w.querySelector("[data-f=rate]").value.trim(),rawRate:w.querySelector("[data-f=raw]").checked,
         bal: w.querySelector("[data-f=bal]").value.trim(),
         uid: w.querySelector("[data-f=uid]")?.value.trim() || "",
         token: w.querySelector("[data-f=token]")?.value.trim().replace(/^Bearer\s+/i, "") || "",
@@ -1523,6 +1559,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
             softFocus(w.querySelector("[data-f=token]"));
             return false;
           }
+          if (!rateOk(v.rate)) return false;
           if (v.bal && !balParseAmount(v.bal)) {
             toast("余额格式不对，如 50、$50.5、¥300");
             return false;
@@ -1551,6 +1588,11 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     }
     const keep = new Set(final.map((k) => k.secretId).filter(Boolean));
     for (const k of madeKeys) if (!keep.has(k.id)) await dropKey(k.source, k.id);
+    if (s.id && s.source==="custom" && balOrigin(s.url)!==balOrigin(r.url)) {
+      try {localStorage.removeItem(siteMetaKey(s));} catch {}
+      delete s.readerOrigin;
+      delete s.webBalanceAuto;
+    }
     Object.assign(s, { name: r.name, source: r.source, url: r.source === "custom" ? r.url : "", note: r.note });
     // 2.11.15 账户余额查询：令牌存进酒馆密钥库（标签用保存后的站点名）；只改了用户 ID 时只改编号
     let acctNew = false;
@@ -1567,6 +1609,8 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
       toast("令牌保存失败，账户余额查询未开启：" + e.message, "error");
     }
     // 余额框没改（仍是当前余额）时不重设起点
+    if (r.webAuto===false) delete s.webBalanceAuto;
+    if (s.source==="custom") setRate(s,r.rate,r.rawRate);
     const balWas = s.manualBalance ? fmtMoney(s.manualBalance.amount, s.manualBalance.cur) : "";
     const balNew = r.bal !== balWas;
     if (balNew) balSetManual(s, r.bal);
@@ -1906,8 +1950,25 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     if (!a) return;
     // 2.12.19 偏好卡：左边标题呼吸展开说明，右边开关独立
     if (a === "syncnow") return syncConnections(true);
-    if (a === "six-status") return monitorSheet();
-    if (a === "monitor-all") return monitorSheet(null);
+    if (a === "balrate") return rateEditor(balSiteOf());
+    if (a==="six-status" || a==="monitor-all") return monitorSheet(a==="monitor-all"?null:balSiteOf(),async (target,model)=>{
+      if (!sites().includes(target)) throw new Error("站点已删除");
+      const k=siteKey(target);
+      if (target.id!==settings().activeSiteId || !sameModelEndpoint(target,liveConnection())) {
+        const v=siteMulti(target)?keyView(target,k.id):target;
+        const old=v.model;
+        v.model=model;
+        try {await applyConnection(v);} catch(err) {v.model=old;throw err;}
+        if (siteMulti(target)) keepKeyId(target,v);
+        settings().activeSiteId=target.id;
+      }
+      k.model=model;
+      setLiveModel(model);
+      saveSettings();
+      pendingSwap="model";
+      render();
+      toast("已选择 "+model,"success");
+    });
     if (a === "optfold") {
       if (e.target.closest(".pa-optcheck")) return;
       const card = e.target.closest("[data-w]");
@@ -2330,6 +2391,7 @@ function mountApi(liveBox, sitesBox, optsBox = sitesBox) {
     render,
     renderOptions: () => withRenderSettings(renderSchemeOptions),
     renderConnection: () => withRenderSettings(() => {
+      if (pendingWebBalances.size) setTimeout(flushWebBalances,0);
       renderLive();
       renderSites();
       // 直接进入连接页时也初始化两项共用偏好，后续刷新连接不重建它们。

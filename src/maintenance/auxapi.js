@@ -78,13 +78,25 @@ function auxLabel(t) {
   return `${t.follow ? "跟随主 API" : t.name}${t.model ? ` · ${t.model}` : ""}`;
 }
 // 收到回复开头、请求结束或酒馆开始生成时，把使用中的密钥换回原来那把
-async function auxRestoreKey() {
+var siteKeyRequest = Promise.resolve();
+function withSecretLock(fn) {
+  const next = siteKeyRequest.then(fn);
+  siteKeyRequest = next.catch(() => {});
+  return next;
+}
+var auxRestoring = null;
+function auxRestoreKey() {
+  if (!auxRestoring) auxRestoring = auxRestoreActive().finally(()=>{ auxRestoring=null; });
+  return auxRestoring;
+}
+async function auxRestoreActive() {
   const s = auxSwap;
   if (!s) return;
   auxSwap = null;
   if (!s.restore) return;
   try {
-    await activateSecret(s.secretKey, s.restore);
+    const list = (await readSecretState())[s.secretKey];
+    if (Array.isArray(list) && list.find(x=>x.active)?.id === s.swappedTo) await activateSecret(s.secretKey, s.restore,list);
   } catch (e) {
     toast(`没能切回原来在用的密钥，请到酒馆的 API 设置里检查：${e.message}`, "error");
   }
@@ -116,7 +128,7 @@ async function auxUseSiteKey(view) {
   const cur = list.find((x) => x.active)?.id || null;
   if (cur === view.secretId) return false;
   await activateSecret(src.secret, view.secretId);
-  auxSwap = { secretKey: src.secret, restore: cur };
+  auxSwap = { secretKey: src.secret, swappedTo: view.secretId, restore: cur };
   return true;
 }
 function auxErrorText(e) {
@@ -151,14 +163,25 @@ async function auxSend(t, messages, { signal = null, maxTokens = 1200, timeout =
     const payload = await prepareSemanticPayload(() => svc.presetToGeneratePayload({}, {}, params), controller.signal);
     controller.signal.throwIfAborted();
     if (!t.follow) auxPointAt(payload, t);
-    const swapped = !t.follow && await auxUseSiteKey(t.view);
-    // 换了密钥就用流式：收到回复开头时酒馆后台已读过密钥，立刻换回，换着的时间只有等第一个字的那一会儿
-    payload.stream = swapped;
-    let res = await svc.sendRequest(payload, true, controller.signal);
-    let text = "";
+    let text = "", stream=null;
+    const res = await withSecretLock(async () => {
+      controller.signal.throwIfAborted();
+      if (semanticMainGenerating) throw new Error("酒馆正在生成，请结束后再试");
+      try {
+        payload.stream = !t.follow && await auxUseSiteKey(t.view);
+        controller.signal.throwIfAborted();
+        const result=await svc.sendRequest(payload, true, controller.signal);
+        if (typeof result==="function") {
+          stream=result();
+          const first=await stream.next();
+          if (typeof first.value?.text==="string") text=first.value.text;
+          if (first.done) stream=null;
+        }
+        return result;
+      } finally { await auxRestoreKey(); }
+    });
     if (typeof res === "function") {
-      await auxRestoreKey();
-      for await (const part of res()) if (typeof part?.text === "string") text = part.text;
+      if (stream) for await (const part of stream) if (typeof part?.text === "string") text = part.text;
     } else text = typeof res === "string" ? res : res?.content;
     controller.signal.throwIfAborted();
     if (typeof text !== "string" || !text.trim()) throw new Error("模型没有返回内容");

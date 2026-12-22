@@ -1,4 +1,4 @@
-// 一个已保存站点对应一个来源设置。改 API 或来源地址时不复用旧绑定。
+// 一个已保存站点对应一个来源设置。修改网页来源保留记录，API 地址改变时隔离记录。
 function monitorUrl(value) {
   if (!value) return "";
   try {
@@ -10,7 +10,11 @@ function monitorUrl(value) {
 function monitorSites() {
   return settings().sites.filter(s => s.id && s.source === "custom" && /^https?:\/\//i.test(s.url || ""));
 }
+function monitorNormUrl(u) { return String(u || "").trim().replace(/\/+$/, ""); }
 function monitorId(site) {
+  return hashStr(JSON.stringify([site.id,site.source,monitorNormUrl(site.url)]));
+}
+function legacyMonitorId(site) {
   return hashStr(JSON.stringify([site.id,site.source,site.url,site.readStatusUrl || "",site.readWalletUrl || ""]));
 }
 function monitorStore(site) {
@@ -32,7 +36,16 @@ function monitorValid(raw) {
 }
 function monitorGet(site) {
   if (!site) return {};
-  try { return monitorValid(JSON.parse(localStorage.getItem(monitorStore(site)))); } catch { return {}; }
+  try {
+    const key=monitorStore(site), raw=localStorage.getItem(key);
+    if (raw!=null) return monitorValid(JSON.parse(raw));
+    const legacy="mcdonalds:monitor:"+userHandle()+":"+legacyMonitorId(site);
+    const prior=localStorage.getItem(legacy);
+    if (!prior) return {};
+    const data=monitorValid(JSON.parse(prior));
+    try { localStorage.setItem(key,JSON.stringify(data)); localStorage.removeItem(legacy); } catch {}
+    return data;
+  } catch { return {}; }
 }
 function monitorSave(site, raw, remote=false) {
   if (!site || site.source !== "custom") return false;
@@ -60,16 +73,71 @@ function monitorMerge(files) {
   for (const file of files) {
     if (file.six && six.length===1) monitorSave(six[0],{table:file.six},true);
     if (Array.isArray(file.monitors)) for (const entry of file.monitors) {
-      const s=known.get(entry?.id);
+      const s=known.get(entry?.id) || sites.find(x=>legacyMonitorId(x)===entry?.id);
       if (s) monitorSave(s,entry,true);
     }
   }
   const monitors=[];
   for (const [id,site] of known) {
     const values=monitorGet(site);
+    if (values.table) {
+      const safe=v=>!/(?:https?:\/\/|\bsk-[\w-]{10}|authorization:)/i.test(v);
+      if (!safe(values.table.group)) values.table.group="";
+      values.table.rows=values.table.rows.filter(r=>[r.name,r.price,r.last].every(safe));
+      if (!values.table.rows.length) delete values.table;
+    }
     if (Object.keys(values).length) monitors.push({id,...values});
   }
   return monitors.length ? monitors : undefined;
+}
+var pendingWebBalances=new Map(), ignoredWebBalances=new Set(), webPrompt=false;
+function webCurrent(s) {
+  return balanceValue(s,balRecords(balLiveOf(s)).at(-1));
+}
+function acceptWeb(s,b,value) {
+  s.manualBalance={amount:value,cur:s.rmbRate && s.rmbRate!==1?"¥":b.cur,at:b.t,source:"web"};
+  delete s.manualClearedAt;
+  saveSettings();scheduleConnSync();balEmit("all");
+}
+function handleIncomingWebBalance(s,b) {
+  const id=monitorId(s), current=webCurrent(s);
+  if (b.t<Math.max(s.manualClearedAt||0,s.manualBalance?.through||0,s.manualBalance?.at||0)) return;
+  const value=balToReal(s,b.amount,b.cur);
+  if (value==null) return;
+  const key=id+":"+value.toFixed(2);
+  pendingWebBalances.delete(id);
+  if (s.webBalanceAuto || ["none","web"].includes(current.source) || Math.abs(current.value-value)<0.01-1e-9)
+    return acceptWeb(s,b,value);
+  if (ignoredWebBalances.has(key)) return;
+  pendingWebBalances.set(id,{b,key});
+  if (panelVisible()) flushWebBalances();
+}
+async function flushWebBalances() {
+  if (webPrompt || !panelVisible()) return;
+  webPrompt=true;
+  try {
+    while (panelVisible() && pendingWebBalances.size) {
+      const [id,{b,key}]=pendingWebBalances.entries().next().value;
+      pendingWebBalances.delete(id);
+      const s=monitorSites().find(x=>monitorId(x)===id);
+      if (!s || ignoredWebBalances.has(key) || monitorGet(s).balance?.t!==b.t) continue;
+      const cur=webCurrent(s), value=balToReal(s,b.amount,b.cur);
+      if (cur.value==null || s.webBalanceAuto || cur.source==="web" || Math.abs(cur.value-value)<0.01-1e-9) {handleIncomingWebBalance(s,b);continue;}
+      if (value==null || b.t<Math.max(s.manualClearedAt||0,s.manualBalance?.through||0,s.manualBalance?.at||0)) continue;
+      const label={acct:"账户",manual:"手填",api:"接口"}[cur.source];
+      const action=await sheet({place:"center",title:"同步网页余额",
+        body:"<b>"+esc(s.name)+"</b><p>当前余额 "+fmtMoney(cur.value)+" · "+label+"</p><p>网页读取 "+fmtMoney(value)+"</p>",
+        actions:[{label:"保留现有",value:"keep"},{label:"覆盖本次",value:"once"},{label:"以后自动覆盖",kind:"primary",value:"auto"}]});
+      if (!action || action==="keep") {ignoredWebBalances.add(key);continue;}
+      if (monitorId(s)!==id || !monitorSites().includes(s)) continue;
+      if (action==="auto") {s.webBalanceAuto=true;saveSettings();}
+      const latest=monitorGet(s).balance;
+      if (latest && latest.amount===b.amount && latest.cur===b.cur && latest.t>=Math.max(s.manualClearedAt||0,s.manualBalance?.through||0,s.manualBalance?.at||0)) {
+        pendingWebBalances.delete(id);
+        acceptWeb(s,latest,value);
+      }
+    }
+  } finally {webPrompt=false;}
 }
 function bindSiteReader() {
   const legacy = () => monitorSites().filter(s=>sixSite(s) && !s.readStatusUrl);
@@ -84,13 +152,27 @@ function bindSiteReader() {
       if (e.type==="mcd-six-status") {
         const list=legacy();
         if (list.length===1) monitorSave(list[0],{table:raw});
-      } else if (monitorSave(monitorSites().find(s=>monitorId(s)===raw.id),{table:raw.table,balance:raw.balance})) e.preventDefault();
+      } else {
+        const site=monitorSites().find(s=>monitorId(s)===raw.id || legacyMonitorId(s)===raw.id);
+        if (!site || !monitorSave(site,{table:raw.table,balance:raw.balance})) return;
+        e.preventDefault();
+        if (raw.boundOrigin && raw.boundOrigin!==site.readerOrigin && monitorUrl(raw.boundOrigin)===raw.boundOrigin+"/") {
+          site.readerOrigin=raw.boundOrigin;
+          saveSettings();
+        }
+        const b=monitorGet(site).balance;
+        if (b && b.t===raw.balance?.t && b.amount===raw.balance.amount && b.cur===raw.balance.cur) {
+          const ratio=monitorRatio(raw.balance.ratio?.text);
+          if (ratio) saveMeta(site,{webPrice:ratio.price,webRatioText:ratio.text});
+          handleIncomingWebBalance(site,b);
+        }
+      }
     } catch {}
   };
   const list = () => {
     const sites=monitorSites().map(s=>({
       id:monitorId(s),name:String(s.name || "未命名").slice(0,80),
-      origin:balOrigin(s.url),status:monitorUrl(s.readStatusUrl),wallet:monitorUrl(s.readWalletUrl)
+      origin:balOrigin(s.url),boundOrigin:s.readerOrigin || "",status:monitorUrl(s.readStatusUrl),wallet:monitorUrl(s.readWalletUrl)
     })).filter(s=>s.status!==null && s.wallet!==null && /^https?:\/\/[^/?#@]+$/.test(s.origin));
     document.dispatchEvent(new CustomEvent("mcd-reader-sites",{detail:JSON.stringify(sites)}));
   };
@@ -133,5 +215,5 @@ function monitorSummary(live) {
   const label=!table ? "查看、导入或配置来源" : monitorStale(table) ? monitorTime(table.t)+" 的数据已过期" :
     [table.group, row?monitorMetric(row):"当前渠道未匹配",monitorTime(table.t)].filter(Boolean).join(" · ");
   return `<button type="button" class="pa-six-link" data-a="six-status" ${table||balance?"data-monitor-time":""}>
-    <b>${sixSite(site)?"SixAI 状态":"模型状态"}</b><span>${esc(label)}${balance && balShown()?`<small>${esc(monitorWallet(balance))}</small>`:""}</span><span aria-hidden="true">›</span></button>`;
+    <b>${sixSite(site)?"SixAI 状态":"模型状态"}</b><span>${esc(label)}</span><span aria-hidden="true">›</span></button>`;
 }

@@ -1,15 +1,16 @@
 function monitorFamily(raw) {
   const model=splitModelName(raw).name.trim().toLowerCase().split("/").pop();
   const m=/^(?:gemini[-_ ]*)?4[-_ ]*(carbon|argon|hydrogen|neon|c|a|h|n)(?:$|[-_ .:])/.exec(model);
-  return m ? "4"+m[1][0].toUpperCase() : model;
+  return m ? "4"+m[1][0].toUpperCase() : modelFamily(raw);
 }
-function monitorSheet(initial=balSiteOf()) {
+function monitorSheet(initial=balSiteOf(),onPick=null) {
   const sites=monitorSites();
   if (!sites.length) return toast("先保存一个自定义站点","info");
   const body=el(`<div class="pa-six-panel">
     <select class="pa-input" aria-label="查看站点">${sites.map((s,i)=>`<option value="${i}">${esc(s.name || "未命名")}</option>`).join("")}<option value="all">跨站对比</option></select>
     <div class="pa-six-top"><span class="pa-hint" data-summary></span><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-six-refresh>刷新状态</button><a class="pa-link" target="_blank" rel="noopener noreferrer">打开监控页 ↗</a></div></div>
     <div class="pa-hint" data-feedback aria-live="polite" hidden></div>
+    <label data-group hidden>SixAI 分组<input class="pa-input" maxlength="50" placeholder="default"></label>
     <div data-arrived hidden></div>
     <div data-single>
       <details><summary>粘贴状态表</summary><p class="pa-hint">复制表头和数据。至少包含模型名和成功率（%），可带耗时、最后调用和价格。</p>
@@ -57,14 +58,16 @@ function monitorSheet(initial=balSiteOf()) {
     feedback.hidden=true;
   }
   refresh.onclick=async()=>{
-    if (request || !sixRefreshable(chosen())) return;
+    if (request || !chosen()) return;
     const ctl=request=new AbortController();
     refresh.disabled=true;
     refresh.textContent="刷新中…";
     feedback.hidden=true;
     const timeout=setTimeout(()=>ctl.abort(),15000);
     try {
-      const message=await sixRefresh(chosen(),ctl.signal);
+      const s=chosen(), group=sixSite(s)?q("[data-group] input").value.trim() || "default":"default";
+      if (sixSite(s) && (s.monitorGroup || "default")!==group) {s.monitorGroup=group;saveSettings();}
+      const message=await sixRefresh(s,ctl.signal,group);
       if (request===ctl) feedback.textContent=message;
     } catch(e) {
       if (request===ctl) feedback.textContent=e instanceof TavernAccessError?e.message:"刷新失败，请稍后重试";
@@ -77,13 +80,26 @@ function monitorSheet(initial=balSiteOf()) {
       }
     }
   };
-  let lastList="";
+  let lastList="", visibleRows=[], picking=false;
+  q("[data-rows]").onclick=async e=>{
+    const btn=e.target.closest("[data-pick]");
+    if (!btn || !onPick || picking) return;
+    const item=visibleRows[Number(btn.dataset.pick)];
+    if (!item) return;
+    picking=true;
+    try {
+      await onPick(item.s,item.row.name);
+      body.closest(".pa-sheet-mask")?._close();
+    } catch(err) {toast(err.message,"error");}
+    finally {picking=false;}
+  };
   function paint() {
     const site=chosen(), summary=q("[data-summary]"), list=q("[data-rows]"), link=q("a");
     const data=monitorGet(site);
     const {table, balance}=data;
-    const url=site && (site.readStatusUrl || (sixSite(site)?"https://api.sixai.cc/pricing":""));
-    refresh.hidden=!sixRefreshable(site);
+    const url=site && (site.readStatusUrl || balOrigin(site.url)+"/pricing");
+    refresh.hidden=!site;
+    q("[data-group]").hidden=!sixSite(site);
     link.hidden=!monitorUrl(url);
     if (!link.hidden) link.href=url;
     else link.removeAttribute("href");
@@ -104,7 +120,7 @@ function monitorSheet(initial=balSiteOf()) {
     arrived.innerHTML=others.length ? '<p class="pa-hint">已收到其他站点的状态</p>'+others.slice(0,3).map(({i,name,report})=>
       `<button type="button" class="pa-monitor-jump" data-jump="${i}"><b>${esc(name || "未命名")}</b><span>${report.rows.length} 个模型 · ${monitorTime(report.t)}${monitorStale(report)?" 已过期":""} ›</span></button>`).join("") : "";
     const query=search.value.trim().toLowerCase();
-    const counts=new Map([["4C",0],["4A",0]]);
+    const counts=new Map();
     for (const key of selected) counts.set(key,0);
     const items=[];
     let total=0;
@@ -130,15 +146,16 @@ function monitorSheet(initial=balSiteOf()) {
       filters.dataset.render=chips;
     }
     search.hidden=!total && !query;
+    visibleRows=items;
     if (!items.length) {
       lastList="";
-      list.innerHTML=`<p class="pa-hint">${query?"没有匹配的渠道":total?"所选分类暂无状态，点「全部」查看其他模型":sixRefreshable(site)?"点「刷新状态」获取 SixAI 近 60 分钟的模型状态。":site?"在对应站点的模型广场点开读取助手，确认发送到本站。":"请先导入有效状态表。"}</p>`;
+      list.innerHTML=`<p class="pa-hint">${query?"没有匹配的渠道":total?"所选分类暂无状态，点「全部」查看其他模型":sixRefreshable(site)?"点「刷新状态」获取 SixAI 近 60 分钟的模型状态。":site?"点「刷新状态」，或用钦天监读取模型广场。":"请先导入有效状态表。"}</p>`;
       return;
     }
     const html=`<p class="pa-hint">${site?"成功率 · 平均耗时 · 最后调用":"按成功率排列。请核对各站点统计窗口与价格单位。"}</p>` +
-      items.map(({s,row,snapshot})=>{
+      items.map(({s,row,snapshot},i)=>{
         const detail=[!site?s.name:"",row.price,!site?snapshot.table.group:"",!site?monitorTime(snapshot.table.t):"",!site&&balShown()?monitorWallet(snapshot.balance):""].filter(Boolean).join(" · ");
-        return `<div class="pa-six-row"><div class="pa-monitor-label">${modelLabel(row.name)}<small>${esc(detail)}</small></div><span>${monitorMetric(row)}<small>${esc(row.last)}</small></span></div>`;
+        return `<button type="button" class="pa-six-row" title="切换到此模型" data-pick="${i}"><div class="pa-monitor-label">${modelLabel(row.name)}<small>${esc(detail)}</small></div><span>${monitorMetric(row)}<small>${esc(row.last)}</small></span></button>`;
       }).join("");
     if (html!==lastList) { list.innerHTML=html; lastList=html; }
   }
@@ -150,7 +167,10 @@ function monitorSheet(initial=balSiteOf()) {
     note.textContent="";
     q("textarea").value="";
     search.value="";
+    q("[data-group] input").value=site?.monitorGroup || "default";
     paint();
+    const table=monitorGet(site).table;
+    if (sixSite(site) && (!table || monitorStale(table))) refresh.click();
   }
   q("[data-import]").onclick=()=>{
     const value=monitorPaste(q("textarea").value);

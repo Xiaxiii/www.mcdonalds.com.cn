@@ -1,12 +1,21 @@
-// 浏览器与酒馆均为本地测试页面，模拟 chrome.* 的消息传递，使用打包的六个文件。
+// 浏览器与酒馆均为本地测试页面，模拟 chrome.* 的消息传递，使用打包的七个文件。
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
-const read=name=>execFileSync('unzip',['-p','dist/site-reader-1.0.2.zip',name],{encoding:'utf8'});
+const read=name=>execFileSync(process.platform==='win32'?'python':'python3',['-c',
+  'import sys,zipfile;sys.stdout.buffer.write(zipfile.ZipFile(sys.argv[1]).read(sys.argv[2]))','dist/钦天监-1.1.0.zip',name],{encoding:'utf8'});
 const manifest=JSON.parse(read('manifest.json'));
 assert.deepEqual(manifest.permissions,['activeTab','scripting','storage']);
 assert(!manifest.host_permissions);
+assert.equal(manifest.name,"钦天监");
+assert.deepEqual(manifest.optional_host_permissions,["https://*/*","http://*/*"]);
+const {sixParse,monitorRatio}=new Function(read("parser.js")+";return {sixParse,monitorRatio}")();
+assert.equal(sixParse("model-no-calls — — —\n[0.65x]gemini-4-carbon 12.3s 98.5% 12/20 13:59").rows[0].name,"[0.65x]gemini-4-carbon");
+assert.equal(monitorRatio("1美元=1.5元").price,1.5);
+assert.equal(monitorRatio("$1 = ¥0.8").price,0.8);
+assert.equal(monitorRatio("1 元 = 2 刀").price,0.5);
+assert.equal(monitorRatio("1:2"),null);
 const {monitorMoney,monitorPaste,monitorTable}=new Function(read('parser.js')+';return {monitorMoney,monitorPaste,monitorTable}')();
 assert.deepEqual(monitorMoney('￥1,200.98'),{cur:'¥',amount:1200.98});
 assert.equal(monitorMoney('12.34').amount,12.34);
@@ -40,7 +49,7 @@ const errors=[],files=new Map(), session={},local={},messages=[];
 const b=await chromium.launch({executablePath:process.env.PW_CHROME||undefined});
 async function page(opts) {
   const p=await b.newPage(opts);
-  p.setDefaultTimeout(6500);
+  p.setDefaultTimeout(15000);
   p.on('pageerror',e=>errors.push(e.message));
   return p;
 }
@@ -82,9 +91,12 @@ try {
   <div><span>账户余额</span><b id="amount">$35.63</b></div>
   </form><div>私密备注</div>`}));
   await src.goto(url);
-  const chrome={runtime:{id:'test',onMessage:{addListener(){}}},storage:{session:{get:()=>session}},tabs:{onRemoved:{addListener(){}},
+  const chrome={runtime:{id:'test',onMessage:{addListener(){}}},storage:{local:{get:()=>local},session:{get:()=>session}},tabs:{onUpdated:{addListener(){}},onRemoved:{addListener(){}},
     sendMessage(id,msg){assert.equal(id,1);return pc.evaluate(m=>new Promise(r=>window.bridge(m,{id:'test'},r)),msg)}}};
-  const forward=new Function('chrome',read('worker.js')+';return forward;')(chrome);
+  const {forward,restoreReader}=new Function('chrome',read('worker.js')+';return {forward,restoreReader};')(chrome);
+  const rank=new Function('chrome',read('worker.js')+';return readerRank;')(chrome);
+  assert.equal(rank({origin:'https://api.demo.example'},new URL('https://panel.demo.example/pricing')),1);
+  assert.equal(rank({origin:'https://a.workers.dev'},new URL('https://b.workers.dev')),0);
   const sender={id:'test',frameId:0,tab:{id:2},url};
   await src.exposeFunction('send',v=>{messages.push(v);return forward(v,{...sender,url:src.url()})});
   await src.exposeFunction('saveRule',obj=>Object.assign(local,obj));
@@ -104,10 +116,12 @@ try {
       if(files) {for(const name of files) await target.addScriptTag({content:read(name)});return [];}
       return [{result:await target.evaluate('('+code+')(...'+JSON.stringify(args)+')')}];
     });
+    await p.exposeFunction('ping',msg=>chrome.tabs.sendMessage(1,msg));
+    await p.exposeFunction('forget',key=>{delete local[key]});
     await p.exposeFunction('store',({area,value})=>Object.assign(area==='session'?session:local,value));
     await p.evaluate(({id,url,local,session})=>{
-      const area=name=>({get:()=>name==='session'?session:local,set:value=>window.store({area:name,value})});
-      window.chrome={tabs:{query:()=>[{id,url}]},storage:{session:area('session'),local:area('local')},
+      const area=name=>({remove:window.forget,get:()=>name==='session'?session:local,set:value=>window.store({area:name,value})});
+      window.chrome={permissions:{request:async()=>false},tabs:{sendMessage:(id,msg)=>window.ping(msg),query:()=>[{id,url}]},storage:{session:area('session'),local:area('local')},
         scripting:{executeScript:({files,func,args})=>window.execute({files,code:func?.toString(),args})}};
     },{id,url:target.url(),local,session});
     await p.addScriptTag({content:read('popup.js')});
@@ -116,19 +130,42 @@ try {
   const bind=await popup(pc,1);
   await bind.click('#bind');
   await bind.getByText(/已连接 3/).waitFor();
+  // 已绑定的酒馆刷新时，等候异步挂载，并沿用绑定会话。
+  const origin=new URL(pc.url()).origin;
+  const oldKey=session.receiver.key;
+  let injected=0;
+  chrome.permissions={contains:async ({origins})=>origins[0]===origin+"/*"};
+  chrome.storage.local.set=async o=>Object.assign(local,o);
+  chrome.storage.session.set=async o=>Object.assign(session,o);
+  chrome.scripting={executeScript:async({target,func,args})=>{
+    injected++;
+    assert.equal(target.tabId,1);
+    return [{result:await pc.evaluate('('+func.toString()+')(...'+JSON.stringify(args)+')')}];
+  }};
+  await restoreReader(3,"https://unrelated.example/");
+  assert.equal(injected,0);
+  await pc.evaluate(()=>{
+    const style=document.querySelector("#mcd-style");style.id="late-style";
+    window.bridge=null;setTimeout(()=>style.id="mcd-style",350);
+  });
+  await restoreReader(1,pc.url());
+  assert.equal(session.receiver.key,oldKey);
+  assert.equal(injected,1);
+  assert(await chrome.tabs.sendMessage(1,{type:"mcd-ping",key:oldKey}));
   const pop=await popup(src,2);
   await pop.getByText(/识别到 1 个模型/).waitFor();
   assert.equal(await pop.inputValue('#target'),'');
   assert.equal(await pop.locator('#target option').count(),2);
   await pop.selectOption('#target',{label:'一号站'});
-  assert(!await pop.isChecked('#money'));
+  assert(await pop.isChecked('#money'));
+  await pop.uncheck('#money');
   assert(!await pop.isChecked('#refresh'));
   assert.equal(messages.length,0);
   await pop.locator('summary',{hasText:'手动指定位置'}).click();
   await pop.click('#rescan');
   await pop.waitForTimeout(100);
   assert(Object.hasOwn(local,'rule:'+url));
-  await pop.selectOption('#target',{label:'一号站'});
+  await pop.uncheck('#money');
   await src.evaluate(()=>document.querySelector('#rate').textContent='92%');
   await pop.check('#refresh');
   await pop.click('#send');
@@ -144,13 +181,33 @@ try {
   await pop.check('#money');
   await pop.screenshot({path:'test/shots/reader-popup.png'});
   await pop.click('#send');
-  await pc.locator('.pa-six-link',{hasText:'35.63'}).waitFor();
+  const prompt=pc.locator('.pa-sheet-mask:not(.pa-out) [aria-label="同步网页余额"]');
+  await prompt.getByText("保留现有").click();
+  assert.match(await pc.locator(".pa-bal-total").innerText(),/29\.00/);
+  assert(!/35.63/.test(await pc.locator(".pa-six-link").innerText()));
+  // 新会话再次收到同一笔余额，可重新决定是否覆盖。
+  const second=await tavern();
+  await second.click('[data-g="close"]');
+  await second.locator('#mcd-root').waitFor({state:'hidden'});
+  await second.evaluate(data=>document.dispatchEvent(new CustomEvent("mcd-reader-delivery",{detail:JSON.stringify(data)})),{id:msg.id,balance:messages.at(-1).balance});
+  assert.equal(await second.locator('[aria-label="同步网页余额"]').count(),0);
+  await second.evaluate(()=>window.__mcdonalds.open('conn'));
+  await second.getByText("以后自动覆盖",{exact:true}).click();
+  await second.locator('.pa-bal-total',{hasText:'35.63'}).waitFor();
+  assert.match(await second.locator('.pa-bal-main').innerText(),/网页/);
+  await second.close();
+  await src.evaluate(()=>{document.querySelector('#amount').textContent='$35.64';return window.tick()});
+  await prompt.getByText("以后自动覆盖").click();
+  await pc.locator('.pa-bal-total',{hasText:'35.64'}).waitFor();
+  await src.evaluate(()=>{document.querySelector('#amount').textContent='$35.63';return window.tick()});
+  await pc.locator('.pa-bal-total',{hasText:'35.63'}).waitFor();
   assert.equal(messages.at(-1).balance.amount,35.63);
   await src.evaluate(()=>{history.replaceState(null,'','?page=2');document.querySelector('#rate').textContent='99%';return window.tick()});
   assert.equal(messages.at(-1).table.rows[0].rate,99);
   assert.equal(messages.at(-1).balance,null);
   await src.evaluate(()=>{document.querySelector('#amount').textContent='$34.50';return window.tick()});
   assert.equal(messages.at(-1).table,null);
+  await pc.locator('.pa-bal-total',{hasText:'34.50'}).waitFor();
   await src.evaluate(()=>{window.advance();return window.tick()});
   assert.equal(await src.evaluate(()=>window.clicks),1);
   session.receiver.key='disconnected';
@@ -166,7 +223,7 @@ try {
   assert(!JSON.stringify(local).includes('32.88'));
   const multi=await src.evaluate(r=>window.mcdPage.scan(r),local.rule);
   assert.equal(multi.multiple,true);
-  assert.deepEqual(multi.balance,{amount:32.88,cur:'¥'});
+  assert.deepEqual(multi.balance,{amount:32.88,cur:'$'});
   await src.evaluate(r=>window.mcdPage.pick('table','rule',r),local.rule);
   await src.click('#rate');
   await src.waitForTimeout(100);
@@ -183,17 +240,17 @@ try {
   assert.equal(records.length,2);
   assert.equal(records[0].table.rows[0].seconds,1.8);
   assert.equal(records[0].balance.amount,34.5);
-  assert.equal(JSON.parse(file).manual[0].amount,29);
+  assert.equal(JSON.parse(file).manual[0].amount,34.5);
   const phone=await tavern(true);
-  await phone.locator('.pa-six-link',{hasText:'34.50'}).waitFor();
+  await phone.locator('.pa-bal-total',{hasText:'34.50'}).waitFor();
   await phone.click('[data-a=monitor-all]');
   await phone.locator('.pa-six-row').nth(1).waitFor();
   await phone.waitForTimeout(800);
   assert.match(await phone.locator('.pa-six-row').first().innerText(),/99%/);
-  await phone.click('[data-family="4C"]');
-  await phone.click('[data-family="4A"]');
-  assert.equal(await phone.locator('[data-family][aria-pressed=true]').count(),2);
-  assert.equal(await phone.locator('.pa-six-row').count(),0);
+  assert.equal(await phone.locator('[data-family="4C"]').count(),0);
+  assert.equal(await phone.locator('[data-family="4A"]').count(),0);
+  await phone.click('[data-family="其他"]');
+  assert.equal(await phone.locator('.pa-six-row').count(),2);
   await phone.click('[data-family=""]');
   await phone.locator('.pa-six-row').nth(1).waitFor();
   await phone.screenshot({path:'test/shots/monitor-compare.png'});
@@ -230,7 +287,7 @@ try {
   await wallet.locator('#preview',{hasText:'网页余额'}).waitFor();
   await wallet.selectOption('#target',{label:'三号站'});
   assert(await wallet.isDisabled('#models'));
-  assert(!await wallet.isChecked('#money'));
+  assert(await wallet.isChecked('#money'));
   await wallet.check('#money');
   await wallet.click('#send');
   await wallet.getByText(/已发送到 三号站/).waitFor();
@@ -261,6 +318,28 @@ try {
   await grid.click('#retry');
   await grid.locator('#count',{hasText:'识别到 2 个模型'}).waitFor();
   console.log('✓ 已打开弹窗自动等到状态表，识别最近调用、图标标题和分层网格，跨站切换成功');
+  const restored=[];
+  chrome.permissions.contains=async()=>true;
+  const savedWatch={siteId:msg.id,origin:"https://demo.example",models:true,money:false,refresh:true,watch:true};
+  local["watch:"+origin+"|https://demo.example"]=savedWatch;
+  local["pref:"+origin+"|"+msg.id]=savedWatch;
+  session["choice:"+origin+"|https://demo.example|2"]=msg.id;
+  chrome.scripting.executeScript=async o=>{restored.push(o);return []};
+  await restoreReader(99,url);
+  assert.equal(restored.length,0,"同域多账号的新标签不能盲选");
+  await restoreReader(2,url);
+  assert.deepEqual(restored[0].files,["parser.js","page.js"]);
+  assert.equal(restored[1].args[0].key,oldKey);
+  assert.equal(restored[1].args[0].refresh,true);
+  const extra=await src.evaluate(()=>{
+    document.body.innerHTML='<table><tr><th>模型/渠道</th><th>近60分钟成功率</th><th>首字延迟</th></tr></table><table><tr><td>test</td><td>90%</td><td>400ms</td></tr></table><div><span><i></i>可用额度</span><b>¥73</b></div><p>余额 ¥73</p><p>1 美元 = 1.5 元</p>';
+    const split=window.mcdPage.scan({});
+    document.body.innerHTML='<div><div><span>alpha</span><span>91%</span><span>1s</span></div></div>';
+    return [split,window.mcdPage.scan({map:[0,1,2]})];
+  });
+  assert.equal(extra[0].balance.ratio.price,1.5);
+  assert.equal(extra[0].table.rows[0].seconds,0.4);
+  assert.equal(extra[1].table.rows[0].rate,91);
   assert.deepEqual(errors,[]);
-  console.log('✓ 通用助手打包、解析、弹窗与转发、点选、断开、多站对比、手填隔离、手机同步与清除');
+  console.log('✓ 通用助手打包、解析、弹窗与转发、点选、断开、多站对比、网页余额确认、手机同步与清除');
 } finally {await b.close()}

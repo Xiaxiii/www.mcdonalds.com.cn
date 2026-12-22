@@ -22,7 +22,7 @@ function fixture() {
     async presetToGeneratePayload(a, b, payload) { calls.push(structuredClone(payload)); return { ...payload, model: 'current-model' }; },
     async sendRequest(payload, extract, signal) { signal.throwIfAborted(); return { content: json }; }
   };
-  const F = new Function('ctx','variableContextKey','hashStr','latestReplyForCheck','replyGuardConfig','toast','cleanups', ...Object.keys(host), code + '\nreturn {semanticReviewMessages,parseSemanticReview,reviewReplySemantics,bindSemanticReview,semanticReviewResults,semanticReplyIdentity,semanticReviewSeen};')(
+  const F = new Function('ctx','variableContextKey','hashStr','latestReplyForCheck','replyGuardConfig','toast','cleanups', ...Object.keys(host), code + '\nreturn {withSecretLock,semanticReviewMessages,parseSemanticReview,reviewReplySemantics,bindSemanticReview,semanticReviewResults,semanticReplyIdentity,semanticReviewSeen};')(
     () => context, () => key, hashStr, latest, () => config, (...a) => notices.push(a), cleanups, ...Object.values(host)
   );
   F.bindSemanticReview((e, fn) => { if (e) hooks[e] = fn; }, events);
@@ -120,6 +120,21 @@ module.exports = (async () => {
     assert.equal(sent.chat_completion_source, 'custom'); assert.equal(sent.custom_url, 'https://ark.example/v3'); assert.equal(sent.model, 'doubao-pro');
     assert.equal(sent.reverse_proxy, undefined); assert.equal(sent.active, 'k-hs'); assert.equal(sent.stream, true);
     assert.equal(f.secrets.api_key_custom.find((x) => x.active).id, 'k-main');
+  });
+  await test('副 API 换钥与拉取互斥，用户换主密钥后不回滚', async () => {
+    const f=fixture();
+    f.store.aux={channels:[{id:'c1',name:'备用',site:'hs',model:'x'}],use:{review:'c1'}};
+    let start,finish,entered=false;
+    const ready=new Promise(resolve=>start=resolve);
+    f.context.ChatCompletionService.sendRequest=()=>new Promise(resolve=>{finish=resolve;start();});
+    const request=f.reviewReplySemantics(f.context.chat.at(-1).mes);
+    await ready;
+    const queued=f.withSecretLock(()=>{entered=true;});
+    await tick();assert.equal(entered,false);
+    const list=f.secrets.api_key_custom;
+    list.forEach(k=>k.active=false);list.push({id:'chosen',active:true});
+    finish({content:f.json});await request;await queued;
+    assert.equal(entered,true);assert.equal(list.find(k=>k.active).id,'chosen');
   });
   console.log(`${passed} 项语义审查检查通过`);
 })();

@@ -732,7 +732,8 @@ async function waitConnect(ms) {
 }
 // 1.3.9：直接向酒馆后端要模型列表（酒馆自己连接时调用的也是这个接口），不等界面上的下拉框刷新
 async function fetchModelList(site) {
-  const s = mods.openai?.oai_settings || {};
+  const inherit = !site.independent && (!site.id || site.id===settings().activeSiteId) && sameModelEndpoint(site,liveConnection());
+  const s = inherit ? mods.openai?.oai_settings || {} : {};
   const body = { chat_completion_source: site.source, reverse_proxy: s.reverse_proxy, proxy_password: s.proxy_password };
   if (site.source === "custom") {
     body.custom_url = site.url;
@@ -752,11 +753,8 @@ async function fetchModelList(site) {
   return list;
 }
 // 同一时间只切换一次酒馆的密钥，避免两次拉取读到彼此的分组。
-var siteKeyRequest = Promise.resolve();
 function withSiteKey(site, fn) {
-  const next = siteKeyRequest.then(() => withSiteKeyNow(site, fn));
-  siteKeyRequest = next.catch(() => {});
-  return next;
+  return withSecretLock(() => withSiteKeyNow(site, fn));
 }
 async function withSiteKeyNow(site, fn) {
   const src = SOURCES[site.source];

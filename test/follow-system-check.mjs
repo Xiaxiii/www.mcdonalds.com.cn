@@ -21,7 +21,7 @@ assert.deepEqual([s.theme, s.follow, s.light, s.applied, s.checked, s.pressed, s
 assert.equal(await page.locator('[data-theme-id="system"]').count(), 0, "没有「跟随手机系统」卡片");
 ok("旧设置换成开关，浅色时用原来的配色");
 
-await page.emulateMedia({ colorScheme: "dark" }); await page.waitForTimeout(300);
+await page.emulateMedia({ colorScheme: "dark" }); await page.locator('#mcd-root[data-theme="night"]').waitFor();
 s = await st();
 assert.equal(s.applied, "night", "系统深色时用夜雾");
 assert.equal(s.pressed, "taro", "选中的配色不变");
@@ -36,7 +36,7 @@ await page.click('[data-theme-id="bean"]'); await page.waitForTimeout(150);
 await page.click(".pa-hswitch .pa-switch"); await page.waitForTimeout(300);
 s = await st();
 assert.deepEqual([s.theme, s.follow, s.applied], ["bean", true, "night"]);
-await page.emulateMedia({ colorScheme: "light" }); await page.waitForTimeout(300);
+await page.emulateMedia({ colorScheme: "light" }); await page.locator('#mcd-root[data-theme="bean"]').waitFor();
 assert.equal((await st()).applied, "bean");
 ok("开关打开时换配色：浅色用新选的，深色仍是夜雾");
 

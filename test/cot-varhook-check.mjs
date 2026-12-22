@@ -108,14 +108,18 @@ try {
   const primary = sheet.locator('.pa-sheet-actions .pa-btn-primary');
   assert.ok(await primary.isDisabled(), '没勾选时不能接入');
   await sheet.locator('.pa-vb-ghead', { hasText: '小说文风' }).locator('input').check();
+  await primary.filter({hasText:'接入 2 条'}).waitFor();
   assert.equal(await primary.innerText(), '接入 2 条');
   await sheet.locator('[data-vid=rain]').check();
+  await primary.filter({hasText:'接入 3 条'}).waitFor();
   assert.equal(await primary.innerText(), '接入 3 条');
   assert.equal(await sheet.locator('[data-vg="0"]').isChecked(), true);
   await sheet.locator('[data-vid=rain]').uncheck();
   await sheet.locator('[data-vid=light]').uncheck();
+  await sheet.locator('[data-vg="0"]:indeterminate').waitFor();
   assert.equal(await sheet.locator('[data-vg="0"]').evaluate((x) => x.indeterminate), true, '组里只勾了一部分时显示半选');
   await sheet.locator('[data-vid=light]').check();
+  await primary.filter({hasText:'接入 2 条'}).waitFor();
   assert.equal(await sheet.locator('[data-k=line]').inputValue(), '2');
   assert.deepEqual(await sheet.locator('[data-k=preview] mark').allInnerTexts(), ['{{getvar::饥饿}}', '{{getvar::清淡}}']);
   assert.ok(await sheet.evaluate((x) => x.scrollWidth <= x.clientWidth + 1), '手机宽度下批量窗口不横向溢出');

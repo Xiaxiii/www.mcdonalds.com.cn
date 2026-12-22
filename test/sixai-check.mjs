@@ -88,6 +88,26 @@ try {
   await phone.locator('[data-feedback]',{hasText:'已保留'}).waitFor();
   assert.equal(calls,2);
   assert.match(await phone.locator('.pa-six-row').innerText(),/93.5%/);
+  await phone.locator('.pa-six-row').first().click();
+  await phone.locator('.pa-monitor-sheet').waitFor({state:'detached'});
+  assert.equal(await phone.evaluate(()=>SillyTavern.getContext().extensionSettings.mcdonalds.sites[0].model),other);
+  const fresh=await tavern(false);
+  let requested=[];
+  await fresh.route('**/api/backends/chat-completions/status',async r=>{
+    const body=r.request().postDataJSON();
+    assert.equal(body.custom_include_headers,'Authorization: ""');
+    assert(!body.secret_id);
+    requested.push(body.custom_url);
+    await r.fulfill({json:{data:[{monitors:[{title:"Gemini",uptime:0.981,ping:235}]}]}});
+  });
+  await fresh.evaluate(()=>{const s=SillyTavern.getContext().extensionSettings.mcdonalds.sites[0];s.url="https://monitor.example/v1";});
+  await fresh.click('[data-a=monitor-all]');
+  await fresh.selectOption('.pa-six-panel select','0');
+  assert.equal(requested.length,0);
+  assert.equal(await fresh.locator('.pa-six-top a').getAttribute('href'),'https://monitor.example/pricing');
+  await fresh.click('[data-six-refresh]');
+  await fresh.locator('.pa-six-row',{hasText:'98.1%'}).waitFor();
+  assert.deepEqual(requested,['https://monitor.example/api/model-status?group=default#','https://monitor.example/api/uptime/status#']);
   assert.deepEqual(errors,[]);
   console.log('✓ 表格导入、分渠道匹配、跨设备同步、手机搜索与模型列表显示');
 } finally {await browser.close();}

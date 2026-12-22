@@ -24,7 +24,7 @@ function connAmount(r) {
 }
 function connManual(site) {
   const mb = site.manualBalance;
-  if (connAmount(mb)) return { at: mb.at, through: mb.through || mb.at, amount: mb.amount, cur: mb.cur };
+  if (connAmount(mb)) return { at: mb.at, through: mb.through || mb.at, amount: mb.amount, cur: mb.cur, ...(mb.source==="web"?{source:"web"}:{}) };
   if (site.manualClearedAt) return { at: site.manualClearedAt, cleared: true };
   return null;
 }
@@ -70,7 +70,7 @@ function mergeConnFiles(files) {
       if (!Number.isFinite(m?.at) || m.at > now + 6e4 || (!m.cleared && !connAmount(m))) continue;
       const through = Number.isFinite(m.through) && m.through <= now + 6e4 ? m.through : m.at;
       if (best && (best.at > m.at || best.at === m.at && (best.through || best.at) >= through)) continue;
-      best = m.cleared ? { at: m.at, cleared: true } : { at: m.at, through, amount: m.amount, cur: m.cur };
+      best = m.cleared ? { at: m.at, cleared: true } : { at: m.at, through, amount: m.amount, cur: m.cur, ...(m.source==="web"?{source:"web"}:{}) };
     }
     if (!best) continue;
     manual.push({ id, ...best });
@@ -96,7 +96,7 @@ function mergeConnFiles(files) {
   const models = [];
   for (const { scope, ...r } of merged) {
     const id = hashStr(scope);
-    if (scopes.has(id)) models.push({ id, ...r });
+    if (scopes.has(id) && !/https?:\/\/|\bsk-[\w-]{10}|authorization:/i.test(r.model)) models.push({ id, ...r });
   }
   return { version: 1, balances, manual, models, monitors: monitorMerge(files) };
 }
@@ -122,7 +122,10 @@ async function syncConnections(force = false) {
     for (const d of connDevices) data.push(await readConnFile(d, controller.signal));
     if (!valid() || !settings().sites.length) return;
     const own = data[connDevices.indexOf(connDevice())];
+    const manualState=()=>JSON.stringify(settings().sites.map(s=>[s.manualBalance,s.manualClearedAt]));
+    const before=manualState();
     const combined = mergeConnFiles(data.filter(Boolean));
+    if (manualState()!==before) saveSettings();
     const body = JSON.stringify(combined);
     if (body !== JSON.stringify(own) && (own || combined.monitors || combined.balances.length || combined.manual.length || combined.models.length)) {
       const name = connFile(connDevice());

@@ -180,11 +180,11 @@ async function balViaST(url, live, headers = null, signal = undefined) {
   if (live.site && !live.secretId && !/^Authorization:/im.test(headers || "")) return null;
   let r;
   try {
-    const s = headers ? { custom_include_headers: headers } : mods.openai?.oai_settings || {};
+    const customHeaders = headers ?? ((!live?.site || sameModelEndpoint(live,liveConnection())) ? mods.openai?.oai_settings?.custom_include_headers : "");
     r = await fetch(stUrl("api/backends/chat-completions/status"), {
       method: "POST",
       headers: { "Content-Type": "application/json", ...ctx().getRequestHeaders?.() || {} },
-      body: JSON.stringify({ chat_completion_source: "custom", custom_url: `${url}#`, custom_include_headers: s.custom_include_headers, ...live.secretId ? { secret_id: live.secretId } : {} }),
+      body: JSON.stringify({ chat_completion_source: "custom", custom_url: `${url}#`, custom_include_headers: customHeaders, ...live.secretId ? { secret_id: live.secretId } : {} }),
       cache: "no-store", redirect: "manual", signal
     });
   } catch {
@@ -224,6 +224,44 @@ async function balFetch(url, key, live = null) {
 }
 const balNum = (v) => typeof v === "number" && isFinite(v) ? v : typeof v === "string" && v.trim() && isFinite(+v) ? +v : null;
 // 中转站：/v1/dashboard/billing/subscription 给额度上限，/v1/dashboard/billing/usage 给累计用量（单位：美分）
+function siteMetaKey(site) { return "mcdonalds:site-meta:"+userHandle()+":"+site.id; }
+function siteMeta(site) {
+  try { return JSON.parse(localStorage.getItem(siteMetaKey(site))) || {}; } catch { return {}; }
+}
+function saveMeta(site,patch) {
+  if (!site?.id) return;
+  try { localStorage.setItem(siteMetaKey(site),JSON.stringify({...siteMeta(site),...patch})); } catch {}
+}
+function cacheBillingMeta(site,st) {
+  if (!st || !Object.keys(st).length) return;
+  saveMeta(site,{displayType:st.quota_display_type,usdRate:balNum(st.usd_exchange_rate),
+    topupPrice:balNum(st.price),updatedAt:Date.now()});
+}
+async function loadBillingMeta(site,origin) {
+  if (!site || Date.now()-siteMeta(site).updatedAt<21600000) return;
+  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),5000);
+  try {
+    const r=await balViaST(origin+"/api/status",{site:true},'Authorization: ""',ctl.signal);
+    if (balOrigin(site.url)===origin) cacheBillingMeta(site,r?.data?.data);
+  } catch {} finally { clearTimeout(timer); }
+}
+function balToReal(site,amount,cur) {
+  if (!Number.isFinite(amount)) return null;
+  const rate=site?.rmbRate;
+  if (site?.source!=="custom" || !Number.isFinite(rate) || rate<=0 || rate===1) return amount;
+  if (site.rmbMode!=="raw" && cur==="¥") {
+    const meta=siteMeta(site);
+    if (meta.displayType==="CNY" && meta.usdRate>0) amount/=meta.usdRate;
+  }
+  const value=amount*rate;
+  return Number.isFinite(value)?value:null;
+}
+function balanceValue(site,rec) {
+  const m=site?.manualBalance, finite=rec && !rec.unl && Number.isFinite(rec.bal);
+  if (m && (!finite || (m.source==="web" ? m.at>=rec.t : !rec.acct)))
+    return {value:m.amount,source:m.source==="web"?"web":"manual"};
+  return finite ? {value:balToReal(site,rec.bal,rec.cur),source:rec.acct?"acct":"api"} : {value:null,source:"none"};
+}
 async function balRelay(base, key, live = null) {
   const u = new URL(base);
   const path = u.pathname.replace(/\/+$/, "");
@@ -244,6 +282,7 @@ async function balRelay(base, key, live = null) {
       } catch (e) { if (e instanceof TavernAccessError) throw e; }
       if (used == null) { missingUsage = true; continue; }
       // 不限额度的令牌，上限是一个极大的数
+      if (live) loadBillingMeta(balSiteOf(live),u.origin).catch(()=>{});
       if (hard >= 1e7) return { bal: null, used, cur: "$", unlimited: true, meter: "billing" };
       return { bal: hard - used, used, cur: "$", meter: "billing" };
     } catch (e) {
@@ -260,6 +299,7 @@ async function balRelay(base, key, live = null) {
     if (left != null || d?.unlimited_quota) {
       let st = {};
       try { st = (await balFetch(`${u.origin}/api/status`, key, live))?.data || {}; } catch (e) { if (e instanceof TavernAccessError) throw e; }
+      if (live) cacheBillingMeta(balSiteOf(live),st);
       const { cur, convert } = balQuotaUnit(st);
       const used = spent != null ? convert(spent) : null;
       if (d.unlimited_quota) return { bal: null, used, cur, unlimited: true, meter: "token" };
@@ -322,7 +362,8 @@ async function balAccount(live, acct, tok) {
   const q = balNum(self?.data?.quota), u = balNum(self?.data?.used_quota);
   if (q == null) throw new Error("站点没有返回账户额度");
   let st = {};
-  try { st = (await get("/api/status", {}))?.data || {}; } catch (e) { if (e instanceof TavernAccessError) throw e; }
+  try { st = (await get("/api/status", {},{Authorization:""}))?.data || {}; } catch (e) { if (e instanceof TavernAccessError) throw e; }
+  cacheBillingMeta(balSiteOf(live),st);
   const { cur, convert } = balQuotaUnit(st);
   return { bal: convert(q), used: u != null ? convert(u) : null, cur, acct: true };
 }
@@ -467,9 +508,9 @@ function balSiteOf(live = liveConnection()) {
   return pool.find((x) => x.id === s.activeSiteId) || (pool.length === 1 ? pool[0] : null);
 }
 function balDeductManual(live, prev, rec) {
-  const mb = balSiteOf(live)?.manualBalance;
-  if (!mb || !prev || prev.t < mb.at || rec.acct) return;
-  const spent = balSpent(prev, rec);
+  const site=balSiteOf(live), mb=site?.manualBalance;
+  if (!mb || !prev || prev.t < mb.at || (mb.source==="web" ? !rec.unl && rec.bal!=null : rec.acct)) return;
+  const spent = balToReal(site,balSpent(prev,rec),rec.cur);
   if (!(spent > 0)) return;
   mb.amount = Math.round((mb.amount - spent) * 1e8) / 1e8;
   mb.through = rec.t;
@@ -480,13 +521,14 @@ function balParseAmount(text) {
   const t = String(text || "").trim().replace(/[,，\s]/g, "").replace(/^[−–]/, "-");
   const m = /^(-)?([$¥￥]|US\$)?(-)?(\d+(?:\.\d+)?)(元|块|CNY|RMB|USD|美元|刀)?$/i.exec(t);
   if (!m) return null;
-  const yuan = /[¥￥]/.test(m[2] || "") || /元|块|CNY|RMB/i.test(m[5] || "");
+  const yuan = /[¥￥]/.test(m[2] || "") || /^(元|块|CNY|RMB)$/i.test(m[5] || "");
   return { amount: (m[1] || m[3] ? -1 : 1) * Number(m[4]), cur: yuan ? "¥" : "$" };
 }
 function balSetManual(site, text) {
   if (!String(text || "").trim()) { delete site.manualBalance; site.manualClearedAt = Date.now(); saveSettings(); scheduleConnSync(); balEmit(); return true; }
   const p = balParseAmount(text);
-  if (!p) return false;
+  if (!p || !Number.isFinite(p.amount)) return false;
+  if (!/[$¥￥元块刀]|CNY|RMB|USD/i.test(text)) p.cur=site.manualBalance?.cur || "$";
   site.manualBalance = { amount: p.amount, cur: p.cur, at: Date.now() };
   delete site.manualClearedAt;
   scheduleConnSync();
@@ -497,28 +539,24 @@ function balSetManual(site, text) {
 // 站点列表里显示的余额：手填的优先，其次这个站点（当前密钥，或传入的分组 k）最近一次查到的余额
 function balSiteText(site, k = siteKey(site)) {
   const rec = balRecords(balLiveOf(site, k)).at(-1);
-  // 2.11.4 查得到账户余额时，以查到的为准
-  if (rec?.acct && rec.bal != null) return fmtMoney(rec.bal, rec.cur);
-  const mb = site.manualBalance;
-  if (mb) return fmtMoney(mb.amount, mb.cur);
-  if (!rec) return "";
-  return rec.unl ? "不限额度" : rec.bal != null ? fmtMoney(rec.bal, rec.cur) : "";
+  const {value}=balanceValue(site,rec);
+  return value!=null ? fmtMoney(value) : rec?.unl ? "不限额度" : "";
 }
 // 两次记录之间的用量
 function balSpent(a, b) {
-  if (a.meter !== b.meter || !!a.acct !== !!b.acct) return null;
+  if (a.cur !== b.cur || a.meter !== b.meter || !!a.acct !== !!b.acct) return null;
   if (a.used != null && b.used != null) return b.used >= a.used ? b.used - a.used : null;
   if (a.bal != null && b.bal != null) return Math.max(0, a.bal - b.bal);
   return null;
 }
-function balWindow(list, ms, now = Date.now()) {
+function balWindow(list, ms, now = Date.now(), site = null) {
   const from = now - ms;
   let sum = 0;
   let pairs = 0;
   for (let i = 1; i < list.length; i++) {
     if (list[i].t < from) continue;
     // 窗口起点之前的最后一条也参与，算跨过起点的那一段
-    const value = balSpent(list[i - 1], list[i]);
+    const value = balToReal(site,balSpent(list[i - 1], list[i]),list[i].cur);
     if (value == null) continue;
     sum += value;
     pairs++;
@@ -532,17 +570,17 @@ function balanceSummary(live = liveConnection()) {
   const now = Date.now();
   const lastRec = list[list.length - 1] || null;
   const prev = list[list.length - 2] || null;
-  const mb = balSiteOf(live)?.manualBalance || null;
+  const site=balSiteOf(live), mb=site?.manualBalance;
   return {
     manual: mb ? { amount: mb.amount, cur: mb.cur } : null,
-    site: balSiteOf(live),
+    site, display:balanceValue(site,lastRec),
     supported: balSupported(live.source),
     busy: BAL.busy,
     err: BAL.siteErr.get(balIdent(live)) || (BAL.errFor === balIdent(live) ? BAL.err : ""),
     last: lastRec,
-    round: lastRec && prev ? { v: balSpent(prev, lastRec), gen: !!lastRec.gen } : null,
-    d1: balWindow(list, 864e5, now),
-    d2: balWindow(list, 2 * 864e5, now),
+    round: lastRec && prev ? { v: balToReal(site,balSpent(prev,lastRec),lastRec.cur), gen: !!lastRec.gen } : null,
+    d1: balWindow(list, 864e5, now, site),
+    d2: balWindow(list, 2 * 864e5, now, site),
     count: list.length
   };
 }

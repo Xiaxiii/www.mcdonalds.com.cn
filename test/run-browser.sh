@@ -5,18 +5,29 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node build.mjs >/dev/null
+python3 tools/pack-reader.py
 if [ ! -d test/node_modules/playwright ] || [ ! -d test/node_modules/jquery ]; then
   (cd test && [ -f package.json ] || npm init -y >/dev/null; npm i playwright@1.56 jquery@3 --no-audit --no-fund >/dev/null)
 fi
 cp test/node_modules/jquery/dist/jquery.min.js test/site/jquery.min.js
 node test/fixtures/make-zsx-like.cjs > test/site/zsx.json
 mkdir -p test/shots
-python3 -m http.server 8765 >/dev/null 2>&1 &
+python3 -c 'from http.server import SimpleHTTPRequestHandler as H, ThreadingHTTPServer
+ThreadingHTTPServer.request_queue_size=128
+H.extensions_map.update({".js":"application/javascript",".mjs":"application/javascript"})
+ThreadingHTTPServer(("127.0.0.1",8765),H).serve_forever()' >/dev/null 2>&1 &
 SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 sleep 1
+run_check() {
+  local f="$1" out
+  if out=$(node "$f" 2>&1); then echo "✓ $f"; else echo "✗ $f"; echo "$out" | tail -20; return 1; fi
+}
+export -f run_check
 fail=0
-for f in test/*-check.mjs; do
-  if out=$(node "$f" 2>&1); then echo "✓ $f"; else echo "✗ $f"; echo "$out" | tail -20; fail=1; fi
-done
+if [ "${TEST_JOBS:-1}" -gt 1 ]; then
+  printf '%s\0' test/*-check.mjs | xargs -0 -n1 -P "$TEST_JOBS" bash -c 'run_check "$1"' _ || fail=1
+else
+  for f in test/*-check.mjs; do run_check "$f" || fail=1; done
+fi
 exit $fail

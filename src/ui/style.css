@@ -11702,3 +11702,9 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     contain-intrinsic-height: auto 60px;
   }
 }
+
+#mcd-root .pa-monitor-sheet button.pa-six-row { width:100%; text-align:left; color:inherit; font:inherit; background:transparent; cursor:pointer; border:0; border-bottom:1px solid var(--pa-line); }
+#mcd-root .pa-monitor-sheet button.pa-six-row:hover { background:var(--pa-soft); }
+#mcd-root .pa-monitor-sheet [data-group]:not([hidden]) {display:flex;align-items:center;gap:10px}
+#mcd-root .pa-monitor-sheet [data-group] input {max-width:160px}
+#mcd-root .pa-bal-links {flex-wrap:wrap}

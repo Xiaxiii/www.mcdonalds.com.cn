@@ -104,7 +104,11 @@ const editor = page.getByRole("dialog", { name: "编辑「硅基流动」" });
 const modelInput = editor.locator('[data-f="model"]');
 const fetchModels = editor.getByRole("button", { name: "获取列表" });
 const picker = page.locator(top).getByRole("dialog", { name: "选择模型（91）" });
+await page.evaluate(()=>Object.assign(window.__mock.live,{proxy_password:"private-proxy",custom_include_headers:"X-Private: private-main"}));
+const statusRequest=page.waitForRequest(r=>r.url().endsWith("/api/backends/chat-completions/status"));
 await fetchModels.click();
+const sentBody=(await statusRequest).postDataJSON();
+check(!sentBody.proxy_password && !sentBody.custom_include_headers && !sentBody.reverse_proxy,"独立渠道拉取模型不带入主连接请求头和反代");
 await picker.waitFor();
 check(await picker.locator('.pa-mpick-item[aria-current="true"]').getAttribute("data-m") === sf.model, "获取模型列表后标出原来的模型");
 await picker.getByRole("button", { name: "关闭" }).click();
@@ -250,7 +254,7 @@ check(f.label === "主 API" && f.sent.payload.reverse_proxy === "https://rp.exam
 await page.screenshot({ path: "test/shots/aux-suture.png" });
 await page.click(`${top} .pa-sheet-x`);
 await page.waitForTimeout(300);
-// 删除只在副 API 用的渠道：用它的用途改回跟随主 API，密钥从密钥库删掉
+// 删除只在副 API 用的渠道：用它的用途改回跟随主 API，保留密钥以便恢复
 await page.evaluate(() => window.__mcdonalds.open("aux"));
 await page.waitForTimeout(300);
 await chRow(sf.id).locator('[data-a="edit"]').click();
@@ -263,7 +267,16 @@ check(await page.locator(".pa-sheet-mask:not(.pa-out)").count() === 1 && (await 
 await holdPress(page, delBtn());
 await page.waitForTimeout(300);
 const del = await aux();
-check(del.channels.length === 1 && !del.use.review && !(await page.evaluate((id) => window.__secrets().some((x) => x.id === id), sf.secretId)), "删除渠道：用途改回跟随主 API，密钥从密钥库删掉");
+check(del.channels.length === 1 && !del.use.review && (await page.evaluate((id) => window.__secrets().some((x) => x.id === id), sf.secretId)), "删除渠道：用途改回跟随主 API，保留密钥以便恢复");
+await page.evaluate(()=>window.__mcdonalds.open("more"));
+await page.click('[data-m="clean"]');
+await page.click('[data-top="trash"]');
+await page.locator('.pa-trash-row',{hasText:sf.name}).first().locator('[data-x="trashrestore"]').click();
+await page.waitForFunction(id=>SillyTavern.getContext().extensionSettings.mcdonalds.aux.channels.some(x=>x.id===id),sf.id);
+await page.evaluate(()=>{window.__reply="Hi!";window.__sent=[];window.__mcdonalds.open("aux");});
+await chRow(sf.id).locator('[data-a="test"]').click();
+await page.waitForFunction(()=>window.__sent.length && window.__active()==="k-main");
+check(await page.evaluate(id=>window.__sent[0].active===id,sf.secretId),"最近删除恢复后可用原密钥测试");
 // 2.11.23 的设置（aux[用途] = { siteId, model }）换成渠道
 await page.evaluate(() => { window.SillyTavern.getContext().extensionSettings.mcdonalds.aux = { review: { siteId: "hs", model: "ds-flash" } }; window.__mcdonalds.open("conn"); window.__mcdonalds.open("aux"); });
 await page.waitForTimeout(300);
