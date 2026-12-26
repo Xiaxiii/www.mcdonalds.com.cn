@@ -1234,7 +1234,8 @@ async function autoApplyBinding() {
     const presetOk = currentPresetName() === sc.preset;
     const personaOk = !sc.persona || currentPersona() === sc.persona;
     const siteOk = !connDiffers(schemeConn(sc));
-    if (presetOk && personaOk && siteOk && schemeMatches(d, sc) && !schemeLayerDiff(sc, schemeLive(d)).length) return sc;
+    // 共用书可能在面板外被改过。进入绑定聊天时用实时数据核对，不能凭上次快照跳过。
+    if (!sc.world?.entries && presetOk && personaOk && siteOk && schemeMatches(d, sc) && !schemeLayerDiff(sc, schemeLive(d)).length) return sc;
     return await applyScheme(sc, { quiet: true, silent: true }) ? sc : null;
   } catch (e) {
     console.warn("[麦当劳] 套用聊天绑定方案失败", e);
@@ -1341,7 +1342,17 @@ function bindEvents() {
     // 2.12.0 换了聊天（可能换了角色）：世界书、正则页跟着正在聊天的角色
     if (rootEl2 && !rootEl2.hidden && (current === "books" || current === "rx" || current === "reply")) pages[current]?.onChat?.();
   });
-  on(et2.WORLDINFO_SETTINGS_UPDATED, () => { if (rootEl2 && !rootEl2.hidden && current === "books") pages.books?.onWorldSettings?.(); });
+  const worldChanged = name => {
+    invalidateSchemeWorldEntries(typeof name === "string" && name ? name : undefined);
+    requestAnimationFrame(() => {
+      if (rootEl2 && !rootEl2.hidden && current === "schemes") pages.schemes?.render();
+    });
+  };
+  on(et2.WORLDINFO_UPDATED, worldChanged);
+  on(et2.WORLDINFO_SETTINGS_UPDATED, () => {
+    worldChanged();
+    if (rootEl2 && !rootEl2.hidden && current === "books") pages.books?.onWorldSettings?.();
+  });
   bindCharBooks(on, et2);
   // 2.11.5 站点模型跟随当前模型；切换预设读入预设里的模型时暂停，切完再等 2 秒（方案套用的连接在这期间完成）
   on(et2.OAI_PRESET_CHANGED_BEFORE, () => holdModelSync(1e4));

@@ -1,25 +1,9 @@
 // 2.12.0 预设 → 正则：开关预设、角色卡、全局三处的正则，可搜索。2.12.4 点行或眼睛编辑：名称、查找、替换、修剪、作用于、改哪里、宏、深度；可删除。
 // 预设的正则走预设的草稿（自动保存、可撤销）；角色卡的写回角色卡；全局的写回酒馆设置。
 var RX_PLACE = { 1: "用户输入", 2: "AI 输出", 3: "快捷命令", 5: "世界书", 6: "推理" };
-// 柏宝箱保存在预设里的正则分组（只读）：[{ id, name, collapsed, idx: 规则下标 }]，没有分组时返回 null
-function regexSubgroups(d, rules) {
-  let v;
-  try { v = presetRegexGroupValue(d); } catch { return null; }
-  if (!v || !Array.isArray(v.groups) || !v.groups.length) return null;
-  const groups = v.groups.map((g, i) => ({ id: g.id, name: String(g.name || "").trim() || "未命名分组", collapsed: g.collapsed === true, o: g.order === undefined ? i : Number(g.order), idx: [] }))
-    .sort((a, b) => a.o - b.o);
-  const byId = new Map(groups.map((g) => [g.id, g]));
-  const rest = { id: "__ungrouped", name: String(v.ungrouped?.name || "").trim() || "未分组", collapsed: v.ungrouped?.collapsed === true, idx: [] };
-  const orderOf = new Map();
-  rules.forEach((r, i) => {
-    if (!r || typeof r !== "object") return;
-    const m = typeof r.id === "string" && Object.hasOwn(v.scripts, r.id) ? v.scripts[r.id] : null;
-    (m?.groupId && byId.get(m.groupId) || rest).idx.push(i);
-    orderOf.set(i, m?.order === undefined || m?.order === null ? i : Number(m.order));
-  });
-  for (const g of [...groups, rest]) g.idx.sort((a, b) => orderOf.get(a) - orderOf.get(b) || a - b);
-  const out = [...groups, rest].filter((g) => g.idx.length);
-  return out.length > 1 || out[0]?.id !== "__ungrouped" ? out : null;
+function regexSubgroups(d, rules, kind = "preset", ci) {
+  const scope = kind === "char" ? "scoped:" + ci?.avatar : kind === "global" ? "global" : "preset:openai:" + d?.name;
+  return regexScopeGroups(rules, scope, ctx().extensionSettings, d?.preset?.extensions?.baibaiToolkit?.regexGroups);
 }
 // 编辑一条正则。返回新的字段（保留原有的其他字段），取消返回 null，删除返回 "delete"
 var RX_SUB = [[0, "不替换"], [1, "原样替换"], [2, "转义后替换"]];
@@ -162,7 +146,7 @@ function mountRegexPage(page) {
   }
   async function openPane(kind, i, r) {
     if (paneDirty() && !(pane.kind === kind && pane.i === i) && !await confirmBox("放弃未保存的修改", `「${presetRegexRuleName(pane.rule)}」的修改尚未保存。`, "放弃修改", true, "继续编辑")) return;
-    const form = regexEditForm(r);
+    const form = regexEditForm({ ...r });
     Object.assign(pane, { kind, i, rule: r, form, start: JSON.stringify(form.read()) });
     paneEl.innerHTML = `<div class="pa-editpane-head"><b></b><button class="pa-icon-btn" data-ep="x" aria-label="关闭编辑栏" title="关闭"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div>
       <div class="pa-editpane-body"></div>
@@ -193,7 +177,7 @@ function mountRegexPage(page) {
     }
     if (a === "save") {
       if (!await pane.form.validate()) return;
-      const next = pane.form.read();
+      const next = { ...pane.form.read(), disabled: rule.disabled };
       if (await applyEdit(kind, i, rule, next)) {
         const cur = ruleOf(kind, i);
         if (cur) openPane(kind, i, cur);
@@ -226,6 +210,7 @@ function mountRegexPage(page) {
     return !q || presetRegexRuleName(rule).toLowerCase().includes(q) || String(rule?.findRegex || "").toLowerCase().includes(q);
   }
   let displayedRules = new Map();
+  const displayedGroups = new Map();
   const displayedRule = (el) => displayedRules.get(el.dataset.kind)?.[Number(el.dataset.i)];
   function render() {
     picker.refresh();
@@ -247,6 +232,7 @@ function mountRegexPage(page) {
     };
     const onCount = (g, idx) => idx.filter((i) => g.rules[i] && !g.rules[i].disabled).length;
     const sections = groups();
+    displayedGroups.clear();
     displayedRules = new Map(sections.map((g) => [g.kind, g.rules.slice()]));
     if (st.delSel.size) {
       const live = new Set(sections.flatMap((g) => g.rules));
@@ -257,8 +243,7 @@ function mountRegexPage(page) {
       if (q && !idx.length) continue;
       shownAny = shownAny || idx.length > 0;
       const onN = g.rules.filter((r) => r && !r.disabled).length;
-      // 2.12.1 预设带柏宝箱的正则分组时，段内按分组列出，每组可折叠
-      const subs = g.kind === "preset" ? regexSubgroups(g.d, g.rules) : null;
+      const subs = regexSubgroups(g.d, g.rules, g.kind, g.ci);
       let rows, visN = idx.length;
       if (subs) {
         const shownSet = new Set(idx);
@@ -266,11 +251,18 @@ function mountRegexPage(page) {
         rows = subs.map((sg) => {
           const mine = sg.idx.filter((i) => shownSet.has(i));
           if (!mine.length) return "";
-          const fk = `${g.d.name}::${sg.id}`;
+          const prefix = g.d ? g.d.name : g.ci ? "char:" + g.ci.avatar : "global";
+          const fk = `${prefix}::${sg.id}`;
+          const count = onCount(g, sg.idx);
+          const key = String(displayedGroups.size);
+          displayedGroups.set(key, { g, idx: sg.idx });
           const col = !q && !foldGet("rx", fk, !sg.collapsed);
           visN += 1 + (col ? 0 : mine.length);
           return `<div class="pa-rx-grp${col ? " pa-collapsed" : ""}" data-fk="${esc(fk)}">
-            <div class="pa-rx-ghead" data-r="gfold" role="button" tabindex="0" aria-expanded="${!col}"><span class="pa-icon-btn pa-caret" aria-hidden="true">${ICON.caret}</span><span class="pa-rx-gname">${markText(sg.name, q)}</span><span class="pa-count">${onCount(g, sg.idx)}/${sg.idx.length}</span></div>
+            <div class="pa-rx-ghead">
+              <button type="button" data-r="gfold" aria-expanded="${!col}"><span class="pa-icon-btn pa-caret" aria-hidden="true">${ICON.caret}</span><span class="pa-rx-gname">${markText(sg.name, q)}</span><span class="pa-count">${count}/${sg.idx.length}</span></button>
+              ${st.delMode ? "" : `<label class="pa-switch pa-rx-gswitch${count && count < sg.idx.length ? " pa-partial" : ""}"><input type="checkbox" data-r="group" data-group="${key}" aria-label="${count ? "关闭" : "开启"}整组「${esc(sg.name)}」" ${count ? "checked" : ""}><i></i></label>`}
+            </div>
             <div class="pa-rx-gbody">${mine.map((i) => rowHtml(g, i)).join("")}</div>
           </div>`;
         }).join("");
@@ -335,6 +327,39 @@ function mountRegexPage(page) {
     if (kind === "char") return charRegexList(currentChar())[i];
     return globalRegexList()[i];
   }
+  async function writeSwitches(kind, ci, changes) {
+    if (kind === "char" && !ci) throw new Error("没有打开角色");
+    const editing = ci && pane.kind === kind && charRegexList(ci)[pane.i] === pane.rule ? pane.rule : null;
+    await writeRegexSwitches(ci, changes);
+    // 有的宿主会替换整个数组。只换编辑目标，不重建表单。
+    if (editing && pane.rule === editing && currentChar()?.avatar === ci.avatar) pane.rule = charRegexList(ci)[pane.i];
+  }
+  async function toggleGroup(input) {
+    const { g, idx } = displayedGroups.get(input.dataset.group);
+    const on = input.checked, wrap = input.closest(".pa-rx-grp");
+    const shown = displayedRules.get(g.kind);
+    try {
+      if (idx.some(i => ruleOf(g.kind, i) !== shown[i])) throw new Error("正则列表已变动，请重试");
+      const changes = idx.filter(i => !!g.rules[i].disabled === on).map(i => [i, on]);
+      if (!changes.length) return;
+      if (g.d) {
+        mutate(g.d, on ? "开启整组正则" : "关闭整组正则", () => {
+          for (const [i] of changes) g.rules[i].disabled = !on;
+        });
+        if (g.d.name === currentPresetName()) for (const [i] of changes) noteRegexDisplay(g.rules[i]);
+      } else {
+        if (g.ci) list.querySelectorAll('[data-kind="char"] .pa-switch input').forEach(x => x.disabled = true);
+        await writeSwitches(g.kind, g.ci, changes);
+      }
+    } catch (e) {
+      toast("修改失败：" + e.message, "error");
+    } finally {
+      if (wrap.isConnected) render();
+      if (document.activeElement === document.body) {
+        list.querySelector(`.pa-rx-grp[data-fk="${CSS.escape(wrap.dataset.fk)}"] .pa-rx-gswitch input`)?.focus({ preventScroll: true });
+      }
+    }
+  }
   async function toggle(kind, i, on) {
     try {
       if (kind === "preset") {
@@ -344,8 +369,7 @@ function mountRegexPage(page) {
         mutate(d, on ? "开启正则" : "关闭正则", (x) => { presetRegexList(x)[i].disabled = !on; });
         if (d.name === currentPresetName()) noteRegexDisplay(rule);
         return;
-      } else if (kind === "char") await setCharRegexOn(currentChar(), i, on);
-      else setGlobalRegexOn(i, on);
+      } else await writeSwitches(kind, kind === "char" ? currentChar() : null, [[i, on]]);
     } catch (e) {
       toast("修改失败：" + e.message, "error");
     }
@@ -495,13 +519,21 @@ function mountRegexPage(page) {
   }
   list.addEventListener("click", (e) => {
     const a = e.target.closest("[data-r]");
+    if (e.target.closest(".pa-rx-gswitch")) {
+      e.stopPropagation();
+      if (a?.dataset.r === "group") void toggleGroup(a);
+      return;
+    }
     if (a?.dataset.r === "fold") {
       const sec = a.closest(".pa-rx-sec"), opening = sec.classList.contains("pa-collapsed");
       return foldMotion(sec, opening, () => { foldSet("rx", sec.dataset.kind, opening); render(); }, () => list.querySelector(`.pa-rx-sec[data-kind="${CSS.escape(sec.dataset.kind)}"]`));
     }
     if (a?.dataset.r === "gfold") {
       const grp = a.closest(".pa-rx-grp"), opening = grp.classList.contains("pa-collapsed");
-      return foldMotion(grp, opening, () => { foldSet("rx", grp.dataset.fk, opening, 400); render(); }, () => list.querySelector(`.pa-rx-grp[data-fk="${CSS.escape(grp.dataset.fk)}"]`));
+      return foldMotion(grp, opening, () => { foldSet("rx", grp.dataset.fk, opening, 400);
+        const focused = document.activeElement === a;
+        render();
+        if (focused) list.querySelector(`.pa-rx-grp[data-fk="${CSS.escape(grp.dataset.fk)}"] [data-r=gfold]`)?.focus({ preventScroll: true }); }, () => list.querySelector(`.pa-rx-grp[data-fk="${CSS.escape(grp.dataset.fk)}"]`));
     }
     if (a?.dataset.r === "allow") {
       if (a.dataset.kind === "preset") allowPresetRegex(focusPreset());

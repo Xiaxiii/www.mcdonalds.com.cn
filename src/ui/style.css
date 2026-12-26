@@ -11708,3 +11708,47 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-monitor-sheet [data-group]:not([hidden]) {display:flex;align-items:center;gap:10px}
 #mcd-root .pa-monitor-sheet [data-group] input {max-width:160px}
 #mcd-root .pa-bal-links {flex-wrap:wrap}
+
+/* 正则分组的折叠按钮和开关各自接收键盘、触控操作。 */
+#mcd-root .pa-rx-ghead { padding-right: calc(8px + env(safe-area-inset-right)); }
+#mcd-root .pa-rx-ghead [data-r=gfold], #mcd-root .pa-sl-rhead {
+  display: flex; align-items: center; gap: 5px; padding: 0; min-height: 40px;
+  border: 0; background: transparent; color: inherit; text-align: left; font: inherit;
+  cursor: pointer; min-width: 0; flex: 1;
+}
+#mcd-root .pa-rx-gswitch.pa-partial input:checked + i { background: #b27421; }
+#mcd-root .pa-rx-gswitch input:checked + i::after { background: white; }
+#mcd-root .pa-rx-gswitch::before { content: ""; position: absolute; inset: -7px -4px; }
+#mcd-root .pa-sheet-scheme :is(.pa-sl-fold, .pa-sl-fold *, .pa-sl-refresh, .pa-scheme-edit) {
+  min-width: 0; max-width: 100%; box-sizing: border-box;
+}
+#mcd-root .pa-sl-tools { flex-wrap: wrap; gap: 0 14px; }
+#mcd-root .pa-sl-rgroup, #mcd-root .pa-we-book { border-top: 1px solid var(--pa-line); }
+#mcd-root .pa-sl-rhead { width: 100%; font-weight: 600; }
+#mcd-root .pa-sl-rhead > span:first-child, #mcd-root .pa-we-head label { flex: 1; overflow-wrap: anywhere; }
+#mcd-root .pa-sl-rhead[aria-expanded=false] svg { transform: none; }
+#mcd-root .pa-sl-rhead .pa-caret { flex: none; display: flex; }
+#mcd-root .pa-sl-rhead small, #mcd-root .pa-we-head :is(small,button) {
+  flex: none; white-space: nowrap; font-weight: 400; font-variant-numeric: tabular-nums;
+}
+#mcd-root .pa-sl-rgroup > div { padding-left: 10px; }
+#mcd-root .pa-sl.pa-we { margin: 0; padding-inline: 0; border: 0; border-top: 1px solid var(--pa-line); }
+#mcd-root .pa-we [data-we-books] > small { display: block; line-height: 1.5; margin-bottom: 5px; overflow-wrap: anywhere; }
+#mcd-root .pa-we-head { display: flex; align-items: center; gap: 6px; min-height: 40px; }
+#mcd-root .pa-we-body { padding: 4px 0 8px; }
+#mcd-root .pa-we-rows {
+  margin-top: 5px; max-height: 240px; max-height: min(320px, calc(var(--pa-vh, 100dvh) * .36));
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
+#mcd-root .pa-we .pa-inline-check span { overflow-wrap: anywhere; }
+#mcd-root .pa-sl .pa-link { min-height: 40px; }
+#mcd-root .pa-sl .pa-link:not(.pa-file)::after { content: none; }
+#mcd-root .pa-sl :is(button,label,input), #mcd-root .pa-rx-ghead :is(button,label,input) {
+  touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+#mcd-root .pa-sl :is(button,input):focus-visible, #mcd-root .pa-rx-ghead button:focus-visible {
+  outline: 2px solid var(--pa-info, var(--pa-thread)); outline-offset: -2px;
+}
+@media (hover: hover) {
+  #mcd-root .pa-sl-rhead:hover, #mcd-root .pa-we-rows label:hover { background: var(--pa-card-2); }
+}

@@ -7,7 +7,7 @@ function mountPlan(schemesPage, connPage) {
   // 同步两个偏好选项和站点的方案提示，不重画整个连接页。
   const sc = mountSchemes(schemesPage.querySelector(".pa-plan-schemes"), { after: api.renderOptions });
   return {
-    schemes: { render: () => sc.render(), destroy: sc.destroy },
+    schemes: { render: (_k, fresh) => sc.render(fresh), destroy: sc.destroy },
     conn: { render: () => api.renderConnection() },
     opts: () => api.render()
   };

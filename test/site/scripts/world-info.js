@@ -6,7 +6,10 @@ const store = globalThis.__wiStore ||= {
   } },
   "空白世界书": { entries: {} }
 };
-export async function loadWorldInfo(name) { return structuredClone(store[name]); }
+export async function loadWorldInfo(name) {
+  if (globalThis.__wiBeforeLoad) await globalThis.__wiBeforeLoad(name);
+  return structuredClone(store[name]);
+}
 export async function saveWorldInfo(name, data) { store[name] = structuredClone(data); globalThis.__wiSaved = (globalThis.__wiSaved || 0) + 1; }
 export function createWorldInfoEntry(_name, data) {
   const used = Object.keys(data.entries).map(Number);

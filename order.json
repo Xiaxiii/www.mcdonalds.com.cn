@@ -7,6 +7,7 @@
  "maintenance/card.js",
  "core/model.js",
  "core/regex.js",
+ "core/scheme-world.js",
  "core/merge.js",
  "ui/state.js",
  "core/macros.js",

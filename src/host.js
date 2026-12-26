@@ -266,6 +266,7 @@ async function writeWorldEntries(name, fields, afterUid) {
   list.splice(Math.max(0, at), 0, ...made);
   list.forEach((e, i) => { e.displayIndex = i; });
   await wi.saveWorldInfo(name, data, true);
+  invalidateSchemeWorldEntries(name);
   try {
     wi.reloadEditor?.(name);
   } catch {
@@ -281,6 +282,7 @@ async function updateWorldEntry(name, uid, fields) {
   if (!e) throw new Error("条目已不存在");
   Object.assign(e, fields);
   await wi.saveWorldInfo(name, data, true);
+  invalidateSchemeWorldEntries(name);
   try {
     wi.reloadEditor?.(name);
   } catch {
@@ -305,6 +307,7 @@ async function deleteWorldEntries(name, uids) {
   }
   if (!removed) throw new Error("条目已不存在");
   await wi.saveWorldInfo(name, data, true);
+  invalidateSchemeWorldEntries(name);
   try {
     wi.reloadEditor?.(name);
   } catch {

@@ -266,3 +266,31 @@ function presetRegexFormatDeps(sourceDraft, targetDraft, texts) {
     return out;
   });
 }
+
+// 只读展示时容忍损坏的分组。搬运、写回仍使用 presetRegexGroupValue 严格校验。
+function regexScopeGroups(rules, scope, settings, portable) {
+  const v = portable ?? settings?.baiBaiToolkit?.regexListGroups?.scopes?.[scope]
+    ?? settings?.baibaiToolkit?.regexListGroups?.scopes?.[scope];
+  if (!Array.isArray(v?.groups) || (portable && Number(v.version) !== 1)) return null;
+  const order = (value, i) => value != null && Number.isFinite(Number(value)) ? Number(value) : i;
+  const byId = new Map();
+  v.groups.forEach((g, i) => {
+    const id = typeof g?.id === "string" ? g.id.trim() : "";
+    if (!id || id === "__ungrouped" || id === "__pending_assignment" || byId.has(id)) return;
+    byId.set(id, { id, name: String(g.name || "").trim() || "未命名分组", collapsed: g.collapsed === true, o: order(g.order, i), idx: [] });
+  });
+  const name = String(v.ungrouped?.name || "").trim();
+  const rest = { id: "__ungrouped", name: !name || /^ungrouped$/i.test(name) ? "未分组" : name, collapsed: v.ungrouped?.collapsed === true, idx: [] };
+  const orders = [];
+  rules.forEach((r, i) => {
+    if (!r || typeof r !== "object") return;
+    const m = r.id != null && Object.hasOwn(v.scripts || {}, r.id) ? v.scripts[r.id] : null;
+    (byId.get(m?.groupId) || rest).idx.push(i);
+    orders[i] = order(m?.order, i);
+  });
+  const groups = [...byId.values()].filter(g => g.idx.length).sort((a,b) => a.o - b.o);
+  if (!groups.length) return null;
+  if (rest.idx.length) groups.push(rest);
+  for (const g of groups) g.idx.sort((a,b) => orders[a] - orders[b] || a - b);
+  return groups;
+}

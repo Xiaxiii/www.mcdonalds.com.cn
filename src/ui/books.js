@@ -726,14 +726,14 @@ function mountBooks(page) {
     if (focus && !wide() && !matchMedia("(pointer: coarse)").matches) detail.querySelector("[data-e=back]")?.focus({ preventScroll: true });
     await loadEntries(n);
   }
-  async function loadEntries(n) {
+  async function loadEntries(n, saved) {
     let pendingTimer = setTimeout(() => {
       if (st.open !== n || st.entries) return;
       const box = detail.querySelector(".pa-bk-rows");
       if (box && !box.childElementCount) box.innerHTML = '<p class="pa-empty">正在读取…</p>';
     }, 140);
     try {
-      const data = await mods.wi.loadWorldInfo(n);
+      const data = saved ?? await mods.wi.loadWorldInfo(n);
       clearTimeout(pendingTimer);
       if (st.open !== n) return;
       if (!data?.entries) throw new Error(`读不到世界书「${n}」`);
@@ -961,10 +961,11 @@ function mountBooks(page) {
       return ok;
     }
   }
-  async function afterWrite(n) {
-    st.counts.delete(n);
-    if (st.open === n) await loadEntries(n);
-    render();
+  async function afterWrite(n, saved) {
+    if (saved) st.counts.set(n, bookCounts(Object.values(saved.entries)));
+    else st.counts.delete(n);
+    if (st.open === n) await loadEntries(n, saved);
+    if (!saved || draftViewVisible(page)) render();
   }
   // ---------- 2.12.20 宽屏编辑栏：与「预设 → 条目」「正则」一样在右边改，不再弹窗盖住书目和条目
   const pane = { uid: null, n: null, form: null, start: "", entry: null };
@@ -1246,9 +1247,9 @@ function mountBooks(page) {
     openWorldbook: () => st.open,
     afterImport: (n) => { if (listWorldbooks().includes(n)) afterImport(n); },
     // 恢复备份后：重读这本书（打开着时重画条目）
-    refreshBook(n) {
+    refreshBook(n, saved) {
       st.backedUp.delete(n);
-      return afterWrite(n);
+      return afterWrite(n, saved);
     },
     render(_k, fresh) {
       if (fresh) st.counts.clear();

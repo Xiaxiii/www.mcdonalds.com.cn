@@ -149,6 +149,8 @@ function connPicker(init, keep = null) {
   };
   return { el: box, read, choice };
 }
+// 切预设、挂书都会触发宿主通知。恢复过程中由写回流程负责读取相关书，避免列表提前重复加载。
+const restoringSchemeBooks = new Set();
 async function applyScheme(scheme, { quiet = false, why = "", silent = false } = {}) {
   const target = { avatar: currentChar()?.avatar, chat: chatKeyNow() };
   // 1.5.0：预设已归档的，先从归档恢复
@@ -181,6 +183,8 @@ async function applyScheme(scheme, { quiet = false, why = "", silent = false } =
   }
   // 整个套用过程中由这里负责连接，避免「切换预设后恢复站点」同时再连一次
   if (site) applying = true;
+  const restoring = new Set(Object.keys(scheme.world?.entries || {}));
+  if (restoring.size) restoringSchemeBooks.add(restoring);
   try {
     if (currentPresetName() !== scheme.preset) {
       await selectPreset(scheme.preset);
@@ -211,6 +215,7 @@ async function applyScheme(scheme, { quiet = false, why = "", silent = false } =
       }
     }
     await restoreSchemeLayers(scheme, skipped, target);
+    if (scheme.world?.entries && !schemeWorldTargetCurrent(target)) return false;
     if (skipped.size) toast("已跳过：" + [...skipped].join("、"), "warning");
     if (scheme.persona) await setPersona(scheme.persona);
     if (site && siteDiffers(site)) {
@@ -222,6 +227,7 @@ async function applyScheme(scheme, { quiet = false, why = "", silent = false } =
       }
     }
   } finally {
+    restoringSchemeBooks.delete(restoring);
     if (site) applying = false;
   }
   scheme.usedAt = Date.now();
@@ -301,7 +307,7 @@ function mountSchemes(page, { after } = {}) {
   const groupName = (k) => view() === "char" ? charNameOf(k) : k || (view() === "persona" ? "没记人设" : "");
   // 「使用中」要和酒馆实际生效的一致：预设正在用、开关一致、人设和 API 站点也对得上
   let layers, lastSwitches, timer, renderFrame;
-  let presets, states;
+  let presets, states, entrySnapshots;
   // 部分宿主会直接修改开关而不发送事件。只比较基本值，跳过提示词、快照和分组明细。
   function liveSwitches() {
     const name = currentPresetName(), d = drafts.get(name);
@@ -309,6 +315,7 @@ function mountSchemes(page, { after } = {}) {
     if (name && !d?.dirty) try { preset = presetView(name); } catch {}
     const ci = currentChar();
     const values = [name, currentCharKey(), chatKeyNow(), currentPersona(), chatBook(), ci && ownBookOff(ci.key)];
+    for (const book of entrySnapshots.keys()) values.push(schemeWorldEntryCache.get(book));
     for (const books of [globalBooks(), ci ? charExtraBooks(ci.key) : []]) values.push(books.length, ...books);
     for (const rules of [globalRegexList(), ci ? charRegexList(ci) : [], preset?.extensions?.regex_scripts]) {
       if (!Array.isArray(rules)) continue;
@@ -339,7 +346,12 @@ function mountSchemes(page, { after } = {}) {
     const cs = connSite(schemeConn(s));
     if (cs && siteDiffers(cs, { ...liveConnection(), online: true })) diff.push("主 API 与模型");
     diff.push(...schemeLayerDiff(s, layers));
-    return { on: !diff.length, diff };
+    const { changed, missingBooks, pending } = planWorldEntryDiff(s.world?.entries, entrySnapshots);
+    if (changed) diff.push("世界书条目 " + changed + " 项");
+    if (missingBooks) diff.push("缺失世界书 " + missingBooks + " 本");
+    const failed = pending && Object.keys(s.world.entries).some(name => entrySnapshots.get(name)?.error);
+    const status = failed ? "世界书读取失败，请在编辑方案中重试" : pending ? "正在核对世界书条目…" : "";
+    return { on: !diff.length && !pending, diff, status };
   }
   // 2.7.3 页顶「当前状态」：酒馆现在的预设、人设、连接，以及和哪个方案一致、本聊天自动套用哪个
   function renderNow(d) {
@@ -367,7 +379,7 @@ function mountSchemes(page, { after } = {}) {
   function row(s, d) {
     const bind = bindingNow();
     const bound = bind?.id === s.id ? bind.scope : null;
-    const { diff, on } = states.get(s);
+    const { diff, on, status } = states.get(s);
     const conn = schemeConn(s);
     const archived = !presets.has(s.preset) && archiveList().some((x) => x.name === s.preset);
     const meta = [
@@ -378,9 +390,9 @@ function mountSchemes(page, { after } = {}) {
     ].filter(Boolean).join(" · ");
     const apiLine = conn ? `<small class="pa-srow-api">API：${esc(connLabel(conn))}</small>` : '<small class="pa-srow-api pa-srow-noapi">API：不切换</small>';
     const world = schemeWorldSummary(s.world), regex = schemeRxSummary(s.regex);
-    const matchChip = diff.length && diff.every(x => x === "人设" || x === "主 API 与模型")
+    const matchChip = !status && diff.length && diff.every(x => x === "人设" || x === "主 API 与模型")
       ? '<span class="pa-chip pa-chip-dim">条目开关一致</span>' : "";
-    const extra = [world && "世界书：" + world, regex && "正则：" + regex, diff.length && "未一致：" + diff.join("、")]
+    const extra = [world && "世界书：" + world, regex && "正则：" + regex, diff.length && "未一致：" + diff.join("、"), status]
       .filter(Boolean).map(line => `<small class="pa-sl-line">${esc(line)}</small>`).join("");
     if (picking) return `<label class="pa-srow pa-srow-pick" data-id="${esc(s.id)}"><input type="checkbox" data-a="pick" ${picked.has(s.id) ? "checked" : ""}>
         <div class="pa-srow-main"><b>${esc(s.name)}</b>${matchChip}${bound ? `<span class="pa-chip pa-chip-cot pa-chip-ico">${ICON.link}${BIND_LABEL[bound]}</span>` : ""}<small>${meta}</small>${apiLine}${extra}</div></label>`;
@@ -415,7 +427,8 @@ function mountSchemes(page, { after } = {}) {
       group.indeterminate = n > 0 && n < inputs.length;
     }
   }
-  function render() {
+  // 仅进入方案页或宿主通知时补读。定时检查和回填重画只比较内存快照。
+  function render(loadBooks = false) {
     let d = null;
     try {
       d = schemeDraft(currentPresetName());
@@ -430,6 +443,14 @@ function mountSchemes(page, { after } = {}) {
     page.querySelectorAll(".pa-sview").forEach((x) => { x.hidden = !all().length; });
     layers = schemeLive(d);
     presets = new Set(listPresets());
+    entrySnapshots = new Map();
+    const available = new Set(listWorldbooks());
+    const names = new Set(all().filter(s => s.preset === d?.name).flatMap(s => Object.keys(s.world?.entries || {})));
+    for (const name of names) {
+      if (!available.has(name)) entrySnapshots.set(name, null);
+      else if (schemeWorldEntryCache.has(name)) entrySnapshots.set(name, schemeWorldEntryCache.get(name));
+      else if (loadBooks && ![...restoringSchemeBooks].some(books => books.has(name))) schemeWorldSnapshot(name).then(refresh);
+    }
     states = new Map(all().map((s) => [s, schemeState(s, d)]));
     lastSwitches = liveSwitches();
     watchSwitches();
@@ -511,6 +532,7 @@ function mountSchemes(page, { after } = {}) {
         toast("聊天已切换，请重新打开方案", "warning");
         return null;
       }
+      if (!overwrite && !sections.entries.ready()) return null;
       const data = sections.read(source, overwrite);
       if (!source) data.scope = s.scope ?? "all";
       if (!data.scope.length || data.regex?.preset?.scope?.length === 0) {
@@ -525,11 +547,27 @@ function mountSchemes(page, { after } = {}) {
     };
     let saved;
     const r = await sheet({
-      title: s ? "编辑方案" : "保存为方案", body, noFocus: true, guardDirty: true, cls: "pa-sheet-scheme",
+      title: s ? "编辑方案" : "保存为方案", body, noFocus: true, cls: "pa-sheet-scheme",
+      // 只比较要保存的数据。翻页、筛选和异步渲染不算修改。
+      guardDirty: () => JSON.stringify([field("name").value, field("char")?.value, field("char")?.checked,
+        field("bind")?.value, field("bind")?.checked, sections.read(), pp.read(), cp.read()]),
       onMount(wrap) {
-        field("refresh")?.addEventListener("click", () => {
-          const result = collect(true);
-          if (result) wrap._close(result);
+        field("refresh")?.addEventListener("click", async () => {
+          const button = field("refresh");
+          const save = wrap.querySelector(".pa-sheet-actions .pa-btn-primary");
+          const controls = [body.querySelector(".pa-we"), button, save];
+          for (const control of controls) control.disabled = true;
+          button.textContent = "正在更新…";
+          try {
+            if (!await sections.entries.refresh() || !body.isConnected || wrap.classList.contains("pa-out")) return;
+            const result = collect(true);
+            if (result) wrap._close(result);
+          } finally {
+            if (body.isConnected && !wrap.classList.contains("pa-out")) {
+              button.textContent = "用现在的覆盖";
+              for (const control of controls) control.disabled = false;
+            }
+          }
         });
       },
       actions: [
@@ -538,7 +576,7 @@ function mountSchemes(page, { after } = {}) {
         { label: "保存", kind: "primary", validate: () => !!(saved = collect(false)), value: () => saved }
       ]
     });
-    if (!r || s && !all().includes(s)) return;
+    if (!r || s && !all().includes(s)) return refresh();
     if (r === "del") {
       await removeSchemes([s.id]);
       toast(`已删除方案「${s.name}」，可在「清理 → 最近删除」恢复`, "success");
@@ -677,7 +715,10 @@ function mountSchemes(page, { after } = {}) {
   const observed = [events.CHAT_CHANGED, events.WORLDINFO_SETTINGS_UPDATED, events.CHATCOMPLETION_MODEL_CHANGED].filter(Boolean);
   for (const event of observed) c.eventSource.on(event, refresh);
   document.addEventListener("visibilitychange", refresh);
-  return { render, destroy() {
+  return { render(fresh) {
+    if (fresh && !events.WORLDINFO_UPDATED) invalidateSchemeWorldEntries();
+    render(true);
+  }, destroy() {
     clearTimeout(timer);
     cancelAnimationFrame(renderFrame);
     off();

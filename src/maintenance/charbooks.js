@@ -233,30 +233,23 @@ async function flushChatReload() {
   pendingChatReload = false;
   try { await ctx().reloadCurrentChat?.(); } catch (e) { console.warn("[麦当劳] 重新载入聊天失败", e); }
 }
-function setGlobalRegexOn(i, on) {
-  const rule = globalRegexList()[i];
-  if (!rule) throw new Error("这条正则已不存在");
-  rule.disabled = !on;
-  ctx().saveSettingsDebounced();
-  syncNativeRegexBox("#saved_regex_scripts", rule);
-  noteRegexDisplay(rule);
-}
-async function setCharRegexOn(ci, i, on) {
-  const list = charRegexList(ci);
-  const rule = list[i];
-  if (!rule) throw new Error("这条正则已不存在");
-  const write = ctx().writeExtensionField;
-  if (typeof write !== "function") throw new Error("酒馆版本较旧，不能在这里改角色卡的正则");
-  const was = rule.disabled;
-  rule.disabled = !on;
-  try {
-    await write(ci.chid, "regex_scripts", list);
-  } catch (e) {
-    rule.disabled = was;
-    throw e;
+// 批量或单条都只提交一次。写角色卡成功后再同步原生面板持有的旧对象。
+async function writeRegexSwitches(ci, changes) {
+  if (!changes.length) return;
+  const list = ci ? charRegexList(ci) : globalRegexList();
+  if (changes.some(([i]) => !list[i])) throw new Error("正则已不存在");
+  if (ci) {
+    const next = list.slice();
+    for (const [i,on] of changes) next[i] = { ...list[i], disabled: !on };
+    await writeCharRegex(ci, next);
   }
-  if (currentChar()?.avatar === ci.avatar) syncNativeRegexBox("#saved_scoped_scripts", rule);
-  noteRegexDisplay(rule);
+  for (const [i,on] of changes) list[i].disabled = !on;
+  if (!ci) ctx().saveSettingsDebounced();
+  const visible = !ci || currentChar()?.avatar === ci.avatar;
+  for (const [i] of changes) {
+    if (visible) syncNativeRegexBox(ci ? "#saved_scoped_scripts" : "#saved_regex_scripts", list[i]);
+    noteRegexDisplay(list[i]);
+  }
 }
 
 // 2.12.3 世界书改名。照酒馆自己的改名做：先存一份新名字的，把用到旧名字的地方都改过去，再删掉旧的。
@@ -284,10 +277,13 @@ async function renameWorldbook(oldName, newName) {
   await wi.saveWorldInfo(newName, data, true);
   if (typeof wi.updateWorldInfoList === "function") await wi.updateWorldInfoList();
   else if (Array.isArray(wi.world_names) && !wi.world_names.includes(newName)) wi.world_names.push(newName);
+  invalidateSchemeWorldEntries(oldName);
+  invalidateSchemeWorldEntries(newName);
   // 改链接
   let updated = false;
   for (const { world } of settings().schemes || []) {
     if (!world) continue;
+    if (renameSchemeWorldEntries(world.entries, oldName, newName)) updated = true;
     for (const [obj, key] of [[world, "global"], [world.char, "extra"]]) {
       if (!obj?.[key]?.includes(oldName)) continue;
       obj[key] = [...new Set(obj[key].map(n => n === oldName ? newName : n))];
