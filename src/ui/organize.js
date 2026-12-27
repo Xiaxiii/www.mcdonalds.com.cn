@@ -22,14 +22,23 @@ function entryForm(p, { marker = false, promptOnly = false, hint = "", searchQue
   const info = s.shape === "wrap" || s.shape === "tagname" ? `${SHAPE_LABEL[s.shape]}「${s.varName}」` : SHAPE_LABEL[s.shape];
   const depthPos = p.injection_position === 1;
   const sq = String(searchQuery || "").trim();
+  // 角色和位置各只有两三项。直接点选，保留原生单选的键盘操作和未保存检测。
+  const choice = (key, label, options, value) => {
+    const name = uid();
+    if (!options.some(([v]) => v === value)) value = options[0][0];
+    return `<div class="pa-field pa-entry-choice"><span>${label}</span>
+      <div role="radiogroup" aria-label="${label}">${options.map(([v, text]) =>
+        `<label><input type="radio" name="${name}" data-f="${key}" value="${v}" ${v === value ? "checked" : ""}><span>${text}</span></label>`
+      ).join("")}</div></div>`;
+  };
   const body = el(`<div class="pa-form">
           ${hint ? `<p class="pa-hint pa-edit-where">${esc(hint)}</p>` : ""}
           ${sq ? `<div class="pa-edit-hits" data-eh="bar"><div class="pa-eh-top"><span class="pa-eh-summary" data-eh="sum"></span><div class="pa-eh-nav" data-eh="nav" hidden><span class="pa-eh-idx" data-eh="idx"></span><button type="button" class="pa-eh-btn" data-eh="prev" aria-label="上一处匹配" title="上一处">‹</button><button type="button" class="pa-eh-btn" data-eh="next" aria-label="下一处匹配" title="下一处">›</button><button type="button" class="pa-eh-btn pa-eh-go" data-eh="jump">定位</button></div></div><div class="pa-eh-snip" data-eh="snip" hidden></div></div>` : ""}
           <label class="pa-field"><span>名称</span><input class="pa-input" data-f="name" autocomplete="off" value="${esc(p.name || "")}"></label>
           ${marker ? '<p class="pa-hint">系统位置条目，正文由酒馆填入，这里只能改名称。</p>' : `
-          ${promptOnly ? "" : `<div class="pa-item-ctl">
-            <label class="pa-field"><span>角色</span><select class="pa-select" data-f="role">${[["system", "系统"], ["user", "用户"], ["assistant", "AI"]].map(([k, l]) => `<option value="${k}" ${(p.role || "system") === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-            <label class="pa-field"><span>位置</span><select class="pa-select" data-f="pos"><option value="0" ${depthPos ? "" : "selected"}>按条目顺序</option><option value="1" ${depthPos ? "selected" : ""}>插入聊天记录（按深度）</option></select></label>
+          ${promptOnly ? "" : `<div class="pa-item-ctl pa-entry-fields">
+            ${choice("role", "角色", [["system", "系统"], ["user", "用户"], ["assistant", "AI"]], p.role || "system")}
+            ${choice("pos", "位置", [["0", "按条目顺序"], ["1", "插入聊天记录（按深度）"]], depthPos ? "1" : "0")}
             <label class="pa-field" data-show="depth" ${depthPos ? "" : "hidden"}><span>深度</span><input class="pa-input" type="number" min="0" data-f="depth" value="${esc(p.injection_depth ?? 4)}"></label>
             <label class="pa-field" data-show="depth" ${depthPos ? "" : "hidden"}><span>同深度时的顺序</span><input class="pa-input" type="number" data-f="order" value="${esc(p.injection_order ?? 100)}"></label>
           </div>`}
@@ -110,12 +119,14 @@ function entryForm(p, { marker = false, promptOnly = false, hint = "", searchQue
     ta?.dispatchEvent(new Event("input"));
     if (matchMedia("(pointer:fine)").matches) body.querySelector("[data-f=content]")?.focus({ preventScroll: true });
   });
-  body.querySelector("[data-f=pos]")?.addEventListener("change", (e) => {
+  body.querySelector(".pa-entry-fields")?.addEventListener("change", (e) => {
+    if (e.target.dataset.f !== "pos") return;
     body.querySelectorAll("[data-show=depth]").forEach((x) => { x.hidden = e.target.value !== "1"; });
   });
   const read = () => {
     const v = (k) => body.querySelector(`[data-f=${k}]`)?.value;
-    return { name: v("name"), content: v("content"), role: v("role"), pos: v("pos"), depth: v("depth"), order: v("order") };
+    const picked = (k) => body.querySelector(`[data-f=${k}]:checked`)?.value;
+    return { name: v("name"), content: v("content"), role: picked("role"), pos: picked("pos"), depth: v("depth"), order: v("order") };
   };
   const initial = JSON.stringify(read());
   return { body, read, dirty: () => JSON.stringify(read()) !== initial };
@@ -167,6 +178,7 @@ function draftId(d) {
 }
 function mountOrganize(page) {
   const st = {
+    sorting: false,
     selected: /* @__PURE__ */ new Set(),
     collapsed: null,
     collapsedFor: null,
@@ -224,6 +236,8 @@ function mountOrganize(page) {
         ${splitterHtml("拖动调整列表和编辑栏的宽度")}
         <aside class="pa-editpane" aria-label="编辑条目" hidden></aside>`;
   const list = page.querySelector(".pa-list");
+  const modeBtn = rootEl.querySelector(".pa-org-mode");
+  const narrow = matchMedia("(max-width: 999px)");
   paneSplit(page, page.querySelector(":scope > .pa-vsplit"), "org");
   const selbar = page.querySelector(".pa-selbar");
   const movebar = page.querySelector(".pa-movebar");
@@ -232,6 +246,7 @@ function mountOrganize(page) {
   const search = page.querySelector(".pa-find");
   const picker = presetPicker(page.querySelector(".pa-picker-slot"), (name) => {
     st.selected.clear();
+    st.sorting = false;
     st.mode = null;
     setFocusPreset(name);
   }, {
@@ -328,6 +343,7 @@ function mountOrganize(page) {
     if (pane.id && (pane.preset !== d.name || !d.prompt(pane.id) || !wideEdit())) closePane();
     else markPaneRow();
     list.classList.toggle("pa-placing", placing);
+    syncListMode();
     const n = st.selected.size;
     const creating = st.mode === "newgroup" || st.mode === "newentry";
     selbar.hidden = n === 0 || placing;
@@ -360,6 +376,7 @@ function mountOrganize(page) {
   // 2.3.6 只改选中状态时不重建整个列表：直接改各行、各组的勾选样式和底栏
   function paintSel() {
     const d = draft();
+    syncListMode();
     list.querySelectorAll(".pa-row[data-id]").forEach((r) => r.classList.toggle("pa-sel", st.selected.has(r.dataset.id)));
     const counts = new Map();
     for (const { identifier } of d.order) {
@@ -382,6 +399,65 @@ function mountOrganize(page) {
     const allSel = vis.length && vis.every((id) => st.selected.has(id));
     page.querySelector('[data-sel="all"]').textContent = allSel ? "全不选" : "全选";
   }
+  // 手机的「整理」沿用原来的多选和拖动。未选中任何条目时也能拖动，选位置时让位给移动或新建。
+  function syncListMode() {
+    if (!narrow.matches || st.mode) st.sorting = false;
+    const mobile = narrow.matches && !st.mode;
+    const sorting = mobile && (st.sorting || st.selected.size > 0);
+    list.classList.toggle("pa-org-read", mobile && !sorting);
+    list.classList.toggle("pa-org-sort", sorting);
+    if (page.hidden) return;
+    modeBtn.hidden = !mobile;
+    if (modeBtn.getAttribute("aria-pressed") === String(sorting)) return;
+    modeBtn.setAttribute("aria-pressed", String(sorting));
+    modeBtn.textContent = sorting ? "完成" : "整理";
+  }
+  panelListen(narrow, "change", syncListMode);
+  modeBtn.addEventListener("click", () => {
+    st.sorting = !list.classList.contains("pa-org-sort");
+    st.selected.clear();
+    paintSel();
+  });
+  // 只在名称区计时，不抢开关、滚动或拖动手柄。松手后补发的 click 不能再取消刚才的勾选。
+  let press = null, suppressTap = false;
+  const cancelPress = () => { clearTimeout(press?.timer); press = null; };
+  const cancelSwipe = () => {
+    if (!press) return;
+    suppressTap = true;
+    cancelPress();
+  };
+  panelListen(window, "pointerdown", () => { cancelPress(); suppressTap = false; }, true);
+  list.addEventListener("pointerdown", (e) => {
+    if (!list.classList.contains("pa-org-read") || e.button !== 0 || !e.isPrimary) return;
+    const row = e.target.closest(".pa-namebox")?.closest(".pa-row[data-id]");
+    if (!row) return;
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(() => {
+      press = null;
+      if (!list.contains(row) || page.hidden || rootEl.hidden || !list.classList.contains("pa-org-read")) return;
+      suppressTap = true;
+      const y = row.getBoundingClientRect().top;
+      st.sorting = true;
+      st.selected.add(row.dataset.id);
+      paintSel();
+      // 左右控件换位后长名称可能多折一行，手指下的条目留在原处。
+      list.scrollTop += row.getBoundingClientRect().top - y;
+    }, 420) };
+  });
+  panelListen(window, "pointermove", (e) => {
+    if (press?.id === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 9) cancelSwipe();
+  }, true);
+  panelListen(window, "pointerup", cancelPress, true);
+  panelListen(window, "pointercancel", cancelPress, true);
+  panelListen(window, "blur", cancelPress);
+  list.addEventListener("scroll", cancelSwipe, { passive: true });
+  list.addEventListener("contextmenu", (e) => {
+    if (narrow.matches && e.target.closest(".pa-row .pa-namebox")) e.preventDefault();
+  });
+  list.addEventListener("click", (e) => {
+    if (!suppressTap || !e.detail) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }, true);
   // 2.12.6 token 数：页签行右侧是生效条目的合计；数字陆续数出来时就地改，不重画列表。2.12.8 开关是「● 共 N tk」那个按钮
   function paintTkTotal(d) {
     if (page.hidden) return;
@@ -668,6 +744,7 @@ function mountOrganize(page) {
     }
     if (rowEl) {
       const id = rowEl.dataset.id;
+      if (list.classList.contains("pa-org-read")) return peek(d, id);
       st.selected.has(id) ? st.selected.delete(id) : st.selected.add(id);
       paintSel();
     }
@@ -796,6 +873,7 @@ function mountOrganize(page) {
     if (!a) return;
     const ids = ordered();
     if (a === "none") {
+      st.sorting = false;
       st.selected.clear();
       return paintSel();
     }
@@ -1427,7 +1505,7 @@ function mountOrganize(page) {
   return { render: () => {
     picker.refresh();
     render();
-  }, destroy: () => { off(); offTk(); }, tkToggle, tkRepaint, focusIds: (ids) => {
+  }, destroy: () => { cancelPress(); endDrag(false); off(); offTk(); }, tkToggle, tkRepaint, focusIds: (ids) => {
     const d = draft();
     ids.forEach((i) => {
       const g = d.groupOf(i);

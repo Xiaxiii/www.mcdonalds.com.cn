@@ -1918,7 +1918,10 @@ function initDelMorph(root) {
   // 2.20.0 全局拦截原生 <select class="pa-select">，改为毛玻璃等宽下拉菜单，彻底告别系统灰方框
   // 2.15.10 手指抬起、且没有滑动才打开。原先一按下就打开：从框上开始滑动页面也会弹出菜单；
   // 安卓上抬手后的那次点击会落到刚铺上的遮罩上，被当成点了菜单外面，菜单一闪就关
-  let selOpenLock = false, selTap = null, selEatUntil = 0;
+  let selOpenLock = false, selTap = null, openingTap = null;
+  const releaseTap = () => { openingTap = null; };
+  panelListen(window, "pointerdown", releaseTap, true);
+  panelListen(window, "keydown", releaseTap, true);
   root.addEventListener("pointerdown", (ev) => {
     const sel = ev.target.closest?.("select.pa-select");
     if (!sel || sel.disabled || sel.multiple || selOpenLock || ev.button > 0) return;
@@ -1936,15 +1939,12 @@ function initDelMorph(root) {
     if (!t || ev.pointerId !== t.id) return;
     selTap = null;
     if (!t.sel.isConnected || t.sel.disabled || selOpenLock) return;
-    selEatUntil = Date.now() + 700;
     openSelect(t.sel);
   }, true);
-  // 打开后紧跟着的那次点击（落在遮罩或选择框上）不算点了菜单外面
+  // 一次触摸可能给原控件和新遮罩各补一次点击。只拦这次手势，下一次按下立即放行。
   panelListen(document, "click", (ev) => {
-    if (!selEatUntil || Date.now() > selEatUntil) return;
-    const t = ev.target;
-    if (!(t instanceof Element) || !(t.matches(".pa-sheet-mask") || t.closest("select.pa-select"))) return;
-    selEatUntil = 0;
+    if (!openingTap || !ev.detail || Date.now() > openingTap.until) return;
+    if (!openingTap.sel.contains(ev.target) && !openingTap.mask.contains(ev.target)) return;
     ev.preventDefault();
     ev.stopPropagation();
   }, true);
@@ -1966,6 +1966,8 @@ function initDelMorph(root) {
       anchor: sel,
       actions: [],
       onMount: (w) => {
+        openingTap = { sel, mask: w, until: Date.now() + 700 };
+        w.addEventListener("pa-closed", releaseTap, { once: true });
         body.addEventListener("click", (ce) => {
           const item = ce.target.closest("[data-v]");
           if (!item || item.disabled) return;

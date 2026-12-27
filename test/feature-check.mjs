@@ -24,8 +24,8 @@ await page.locator(".pa-list .pa-row").first().click(); await page.waitForTimeou
 // 2.7.2 宽屏在右侧编辑栏里编辑
 assert.equal(await page.$eval(".pa-editpane-head b", (x) => x.textContent), "测试新条目");
 await page.fill(".pa-editpane [data-f=content]", "新条目的正文");
-await page.selectOption(".pa-editpane [data-f=role]", "user");
-await page.selectOption(".pa-editpane [data-f=pos]", "1");
+await page.check('.pa-editpane [data-f=role][value="user"]');
+await page.check('.pa-editpane [data-f=pos][value="1"]');
 await page.fill(".pa-editpane [data-f=depth]", "2");
 await page.click('.pa-editpane [data-ep="save"]'); await page.waitForTimeout(800);
 await page.click('.pa-editpane [data-ep="close"]');

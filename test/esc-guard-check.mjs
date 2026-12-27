@@ -85,11 +85,18 @@ try {
   // —— 手机 ——
   const m = await boot({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   e = await edges(m);
-  assert.equal(e.looseHandle, e.headHandle, '手机：手柄同列'); assert.equal(e.looseSwitch, e.headSwitch, '手机：开关同列'); assert.equal(e.looseName, e.headName, '手机：名称同列');
+  assert.equal(e.looseSwitch, e.headSwitch, '手机：开关同列'); assert.equal(e.looseName, e.headName, '手机：名称同列');
+  await m.tap('.pa-org-mode');
+  await m.locator(`${org} .pa-ghead .pa-handle`).first().waitFor();
+  e = await edges(m);
+  assert.ok(e.looseHandle > e.looseName, '手机：手柄在名称右侧');
+  assert.equal(e.looseHandle, e.headHandle, '手机：手柄同列');
+  await m.tap('.pa-org-mode');
+  await m.locator(`${org} .pa-ghead .pa-tri`).first().waitFor();
   ok('组外条目与分组卡片对齐（宽屏、手机）');
   // 编辑条目弹窗：没改动点窗口外直接关；改过先确认
   await m.locator(`${org} .pa-ghead .pa-gname`).nth(3).tap(); await m.waitForTimeout(250);
-  const peek = m.locator(`${org} .pa-gbody .pa-row [data-act=peek]`).first();
+  const peek = m.locator(`${org} .pa-gbody .pa-row .pa-name`).first();
   await peek.tap(); await m.waitForTimeout(350);
   await m.touchscreen.tap(195, 40); await m.waitForTimeout(350);
   assert.equal(await sheets(m), 0, '没改动：点窗口外直接关');

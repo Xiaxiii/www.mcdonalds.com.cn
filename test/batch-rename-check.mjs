@@ -25,6 +25,7 @@ try {
   const rows = page.locator(".pa-list .pa-row");
   const names = () => rows.locator(".pa-name").allTextContents();
   const before = await names();
+  await page.click(".pa-org-mode");
   for (let i = 0; i < 4; i++) await rows.nth(i).click();
   await page.click("[data-sel=more]");
   const item = page.locator(".pa-sheet-mask:not(.pa-out) .pa-pick-item").first();

@@ -75,7 +75,10 @@ function syncViewport() {
   const sat = t && gap >= t - 2 ? 0 : t;
   const sab = b && t > 0 && gap >= t + b - 2 ? 0 : b;
   const vp = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
-  const vvOff = !typing && Math.abs(vv?.offsetTop || 0) > 1 ? Math.round(vv.offsetTop) : 0;
+  // iOS 收键盘时高度有时先恢复，offsetTop 还停在键盘弹出时的位置。
+  // 可视区只能在布局视口内平移。外层铺满时不平移，键盘遮住的部分只让编辑窗避开。
+  const vvTop = Math.max(0, Math.min(Math.max(docH, h) - vvH, Math.round(vv?.offsetTop || 0)));
+  const vvOff = typing ? 0 : vvTop;
   // 以旧 top 反推出定位基准。先读完两个坐标，再一次性更新可视区。
   const offset = r.hidden ? 0 : r.getBoundingClientRect().top - probe.getBoundingClientRect().top - (parseFloat(r.style.top) || 0);
   const targetTop = vvOff - (Math.abs(offset) > 1 ? Math.round(offset) : 0);
@@ -88,7 +91,7 @@ function syncViewport() {
   const covered = typing && h > vvH;
   r.classList.toggle("pa-vv-covered", covered);
   if (covered) {
-    const top = Math.max(0, Math.min(h - vvH, Math.round(vv?.offsetTop || 0)));
+    const top = Math.min(h - vvH, vvTop);
     if (r._paTop !== top) { r._paTop = top; r.style.setProperty("--pa-vv-top", top + "px"); }
     const bottom = h - vvH - top;
     if (r._paBottom !== bottom) { r._paBottom = bottom; r.style.setProperty("--pa-vv-bottom", bottom + "px"); }
@@ -150,6 +153,7 @@ function buildRoot() {
                     <button class="pa-btn pa-btn-primary" data-g="save" hidden>重试保存</button>
                 </div>
                 <button class="pa-icon-btn pa-sulayout" data-g="sulayout" aria-label="切换缝合布局" hidden></button>
+                <button type="button" class="pa-org-mode" aria-pressed="false" hidden>整理</button>
                 <button class="pa-icon-btn pa-backup-btn" data-g="backups" aria-label="备份" title="备份（只存在这个浏览器里）"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v4h4"/><path d="M12 7v5l3 2"/></svg></button>
                 <button class="pa-icon-btn pa-close" data-g="close" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
             </header>
@@ -161,18 +165,28 @@ function buildRoot() {
   document.body.append(rootEl2);
   setRoot(rootEl2);
   syncViewport();
-  let vpRaf = 0;
-  const onVp = () => {
-    if (vpRaf) return;
+  // 切换输入框时视口可能只滚动，不改大小。每帧只量一次，等 WebView 的键盘动画稳定后再对一次坐标。
+  let vpRaf = 0, settleVv = 0, resized = false;
+  const syncNextFrame = () => {
+    if (rootEl2.hidden || vpRaf) return;
+    clearTimeout(settleVv);
+    settleVv = setTimeout(syncViewport, 180);
     vpRaf = requestAnimationFrame(() => {
       vpRaf = 0;
       syncViewport();
+      if (!resized) return;
+      resized = false;
       placeTabsInk(false);
       if (current === "suture" && !settings().sutureLayout) { pages.suture?.relayout?.(); paintSutureLayoutBtn(true); }
     });
   };
+  const onVp = () => { resized = true; syncNextFrame(); };
   let kbOutT = 0;
-  const onFocusIn = () => { clearTimeout(kbOutT); updateKbState(rootEl2); };
+  const onFocusIn = (e) => {
+    clearTimeout(kbOutT);
+    if (isEditableNode(e.target)) syncNextFrame();
+    else updateKbState(rootEl2);
+  };
   // 键盘收起的那次可视区变化可能早于失焦：失焦后再对一次高度
   let kbHoldT = 0;
   const onFocusOut = (e) => {
@@ -189,13 +203,8 @@ function buildRoot() {
   window.addEventListener("resize", onVp, { passive: true });
   window.addEventListener("orientationchange", onVp, { passive: true });
   window.visualViewport?.addEventListener("resize", onVp, { passive: true });
-  // 2.15.16 iOS 键盘开着时换一个输入框，可视区只滚动、不改大小：不跟着 scroll 重定位，面板会停在旧位置，偏上或偏下一截
-  let vvRaf = 0;
-  const onVvScroll = () => {
-    if (vvRaf) return;
-    vvRaf = requestAnimationFrame(() => { vvRaf = 0; syncViewport(); });
-  };
-  window.visualViewport?.addEventListener("scroll", onVvScroll, { passive: true });
+  window.visualViewport?.addEventListener("scroll", syncNextFrame, { passive: true });
+  window.addEventListener("scroll", syncNextFrame, { passive: true });
   cleanups.push(() => {
     cancelAnimationFrame(vpRaf);
     clearTimeout(kbOutT);
@@ -205,8 +214,9 @@ function buildRoot() {
     window.removeEventListener("resize", onVp);
     window.removeEventListener("orientationchange", onVp);
     window.visualViewport?.removeEventListener("resize", onVp);
-    cancelAnimationFrame(vvRaf);
-    window.visualViewport?.removeEventListener("scroll", onVvScroll);
+    clearTimeout(settleVv);
+    window.removeEventListener("scroll", syncNextFrame);
+    window.visualViewport?.removeEventListener("scroll", syncNextFrame);
   });
   const app = {
     showOrganize(ids) {
@@ -441,7 +451,10 @@ function show(key, sub) {
   const prevSec = rootEl2.dataset.paSec || "";
   current = k;
   if (k === "conn" && !wasVisible) scheduleConnSync();
-  if (k !== "organize") rootEl2.classList.remove("pa-selecting");
+  if (k !== "organize") {
+    rootEl2.classList.remove("pa-selecting");
+    rootEl2.querySelector(".pa-org-mode").hidden = true;
+  }
   if (sec === "check") lastCheckPage = k;
   if (sec === "preset") lastPresetPage = k;
   if (sec === "more" && settings().moreTab !== k) {
@@ -633,6 +646,10 @@ function pushBackState() {
     backArmed = true;
   } catch {}
 }
+// 先退出当前页的整理或批量删除，再响应关闭面板。
+function selectionExitButton() {
+  return [...rootEl2.querySelectorAll(".pa-page:not([hidden]) [data-esc-del], .pa-org-mode[aria-pressed=true]")].find((b) => b.offsetParent);
+}
 function onPopState() {
   if (!backArmed) return;
   backArmed = false;
@@ -644,10 +661,9 @@ function onPopState() {
     pushBackState();
     return;
   }
-  // 原地多选删除模式激活时，返回先退出多选删除
-  const delCancel = [...rootEl2.querySelectorAll(".pa-page:not([hidden]) [data-esc-del]")].find((b) => b.offsetParent);
-  if (delCancel) {
-    delCancel.click();
+  const exit = selectionExitButton();
+  if (exit) {
+    exit.click();
     pushBackState();
     return;
   }
@@ -697,11 +713,10 @@ function onRootKey(e) {
       return;
     }
   }
-  // 原地多选删除模式激活时，Esc 先退出删除模式
-  const delCancel = [...rootEl2.querySelectorAll(".pa-page:not([hidden]) [data-esc-del]")].find((b) => b.offsetParent);
-  if (delCancel) {
+  const exit = selectionExitButton();
+  if (exit) {
     e.preventDefault();
-    delCancel.click();
+    exit.click();
     return;
   }
   const bkOpen = rootEl2.querySelector(".pa-page:not([hidden]) .pa-bk-detail:not([hidden]) [data-esc-back]");

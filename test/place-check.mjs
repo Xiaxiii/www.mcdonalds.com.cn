@@ -104,6 +104,7 @@ await page.screenshot({ path: "test/shots/p-4-suture-done.png" });
 // 4) 整理页：整组「顶部」用把手拖到「思维链」下半 ＝ 思维链之后，保持成组
 await page.click('.pa-tabs [data-nav="preset"]'); await page.waitForTimeout(300);
 await choose(page, ".pa-picker-slot .pa-namebtn", T); await page.waitForTimeout(300);
+await page.click(".pa-org-mode");
 const dragTo = async (fromSel, toSel, frac) => {
   const hb = await page.locator(fromSel).first().boundingBox();
   const tb = await page.locator(toSel).first().boundingBox();
@@ -128,6 +129,7 @@ check(L[L.indexOf("[新组B: ]") - 1]?.startsWith("[正文规则:"), "整理页�
 // 折叠分组按需创建条目；像用户一样先展开目标组，再点实际可见的条目。
 const rules = page.locator('.pa-list .pa-group:has(.pa-gname:text-is("正文规则"))');
 if (await rules.evaluate((g) => g.classList.contains("pa-collapsed"))) await rules.locator('.pa-gname').click();
+await page.click(".pa-org-mode");
 for (const n of ["字数", "禁词"]) await rules.locator('.pa-row').filter({ hasText: n }).click();
 await page.click('[data-sel="moveto"]'); await page.waitForTimeout(200);
 const newGroupB = page.locator('.pa-list .pa-group:has(.pa-gname:text-is("新组B"))');

@@ -53,6 +53,12 @@ await page.waitForTimeout(600);
 await page.locator(".pa-sheet [data-f=char]").scrollIntoViewIfNeeded();
 const cs = await box(`${top} [data-f=char]`);
 await page.touchscreen.tap(90, cs.mid);
+// 同一触摸还可能给新遮罩或菜单项补发点击，中间没有新的 pointerdown。
+await page.evaluate(() => {
+  const mask = document.querySelector(".pa-mask-drop:not(.pa-out)");
+  mask.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+  mask.querySelector(".pa-npick-item").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+});
 await page.waitForTimeout(600);
 assert.equal(await page.locator(`${top} .pa-npick-select`).count(), 1, "点一下下拉框，菜单打开后不会马上关掉");
 await page.screenshot({ path: S + "drop-tap-select.png" });

@@ -89,12 +89,12 @@ try {
   await page.waitForTimeout(500);
   const live = () => page.evaluate(() => window.__mock.live.prompts.map((p) => p.name));
   assert.ok((await live()).includes("一步新建"));
-  await page.locator(".pa-row", { hasText: "一步新建" }).first().locator("[data-act=peek]").click();
+  await page.locator(".pa-row", { hasText: "一步新建" }).first().locator(".pa-name").click();
   await page.waitForTimeout(300);
   await page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "复制" }).click();
   await page.waitForTimeout(500);
   assert.ok((await live()).includes("一步新建（副本）"), "编辑窗里复制");
-  await page.locator(".pa-row", { hasText: "一步新建（副本）" }).first().locator("[data-act=peek]").click();
+  await page.locator(".pa-row", { hasText: "一步新建（副本）" }).first().locator(".pa-name").click();
   await page.waitForTimeout(300);
   // 2.15.1 起删除是长按按钮，按满直接删，不弹确认框；轻点不删
   const entryDel = page.locator(`${top} .pa-sheet-actions .pa-btn`, { hasText: "删除" });

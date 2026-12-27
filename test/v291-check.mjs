@@ -1,4 +1,4 @@
-// 2.9.1 手机上的几处：长条目名省略、撤销与完成在页头、多选栏可「复制」并顶替底部导航、模型行不挤、
+// 2.9.1 手机上的几处：长条目名折行、撤销与完成在页头、多选栏可「复制」并顶替底部导航、模型行不挤、
 // 余额报错不跨站点、「显示余额」开关、备注随内容增高。先构建并在仓库根目录运行 8765 静态服务。
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
@@ -32,10 +32,13 @@ try {
   });
   await page.locator('.pa-gname').first().click();
   const row = page.locator('.pa-row', { hasText: '角色的日记' });
-  const r = await row.evaluate((e) => ({ name: e.querySelector('.pa-name').getBoundingClientRect().right, eye: e.querySelector('.pa-peek').getBoundingClientRect().left }));
-  assert.ok(r.name <= r.eye, `长条目名不压住眼睛图标（${JSON.stringify(r)}）`);
-  ok('长条目名末尾省略');
-
+  const r = await row.evaluate((e) => {
+    const name = e.querySelector(".pa-name");
+    return { width: name.clientWidth, text: name.scrollWidth, height: name.clientHeight, line: parseFloat(getComputedStyle(name).lineHeight), right: name.getBoundingClientRect().right, toggle: e.querySelector(".pa-switch").getBoundingClientRect().left };
+  });
+  assert.ok(r.text <= r.width + 1 && r.height > r.line * 1.8 && r.right <= r.toggle, JSON.stringify(r));
+  ok('长条目名换行，不挤开关');
+  await page.click('.pa-org-mode');
   await row.locator('.pa-check').click();
   // 2.14.0 多选胶囊：全选、移动、删除、更多（复制等收在「更多」里）
   assert.equal(await page.locator('.pa-selbar [data-sel="more"]').isVisible(), true);
@@ -45,8 +48,8 @@ try {
   await page.locator('.pa-sheet-mask:not(.pa-out) .pa-pick-item', { hasText: '复制' }).click();
   await page.locator('.pa-top .pa-savebar [data-g="undo"]').waitFor();
   assert.equal(await page.locator('.pa-shell > .pa-savebar').count(), 0, '底部没有批次栏');
-  await page.locator('.pa-selbar [data-sel="none"]').click().catch(() => {});
-  assert.equal(await page.locator('.pa-tabs').isVisible(), true);
+  if (await page.locator('.pa-org-mode[aria-pressed=true]').isVisible()) await page.click('.pa-org-mode');
+  await page.locator('.pa-tabs').waitFor();
   ok('撤销、完成在页头；多选胶囊的「更多」里有「复制」，多选时占用底部导航的位置');
 
   await page.evaluate(() => window.__mcdonalds.open('conn'));

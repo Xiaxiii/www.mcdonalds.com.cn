@@ -40,6 +40,7 @@ const fail = [];
 const check = (ok, msg) => { console.log(ok ? "✓" : "✗", msg); if (!ok) fail.push(msg); };
 console.log("before", JSON.stringify(await groups()));
 // 整理页：展开第一个分组，点选两条 → 建成分组
+await page.click(".pa-org-mode");
 await page.locator(".pa-list .pa-ghead .pa-gname").first().click(); await page.waitForTimeout(200);
 await page.locator(".pa-list .pa-group").first().locator(".pa-row").nth(0).click();
 await page.locator(".pa-list .pa-group").first().locator(".pa-row").nth(1).click();

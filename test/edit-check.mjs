@@ -12,7 +12,7 @@ await page.evaluate(() => window.__mcdonalds.open("organize")); await page.waitF
 await page.locator(".pa-list .pa-ghead .pa-gname").first().click(); await page.waitForTimeout(300);
 await page.evaluate(() => {
   const r = [...document.querySelectorAll(".pa-list .pa-row:not(.pa-sep)")].find((x) => x.offsetParent && !x.querySelector(".pa-chip-dim"));
-  r.querySelector("[data-act=peek]").click();
+  r.querySelector(".pa-name").click();
 });
 await page.waitForTimeout(400);
 const box = async (sel) => page.locator(sel).boundingBox();
@@ -74,6 +74,11 @@ await page.waitForTimeout(150);
 assert.ok(await visibleTextHeight() >= 160, "从名称切回正文时重新露出正文");
 assert.equal(await page.inputValue(".pa-sheet [data-f=content]"), "改过的正文");
 await page.evaluate(() => document.activeElement.blur());
+// 收键盘时浏览器先恢复高度，偏移量有可能等到失焦保护期之后仍是旧值。
+await viewport(844, 560);
+await page.waitForTimeout(410);
+assert.equal((await box("#mcd-root")).y, 0, "布局高度已恢复，不能把整个面板推到屏幕下方");
+assert.ok((await box(".pa-sheet-edit .pa-sheet-actions")).y < 844);
 await viewport(844, 0);
 assert.ok((await box(".pa-sheet-edit")).height > 414);
 assert.deepEqual(errs, []);

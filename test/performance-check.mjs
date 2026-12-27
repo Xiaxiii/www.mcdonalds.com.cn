@@ -79,6 +79,7 @@ try {
     const list = page.locator('[data-page=organize] .pa-list');
     assert.equal(await list.locator('.pa-group').count(), 12);
     assert.equal(await list.locator('.pa-row').count(), 0, '全部折叠时不创建1200个隐藏条目');
+    if (mobile) await page.click(".pa-org-mode");
     await list.locator('[data-gid="perf-g0"] [data-act=gselect]').click();
     assert.equal(await page.locator('[data-page=organize] .pa-selpill-n').innerText(), '100'); // 2.14.0 已选数显示在多选胶囊左边
     assert.equal(await list.locator('.pa-row').count(), 0);

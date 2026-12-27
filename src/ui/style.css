@@ -11752,3 +11752,61 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 @media (hover: hover) {
   #mcd-root .pa-sl-rhead:hover, #mcd-root .pa-we-rows label:hover { background: var(--pa-card-2); }
 }
+
+/* 2.15.44 预设条目：长名称完整折行，标签放不下时另起一行。缝合、世界书和正则的行不受影响。 */
+#mcd-root .pa-list .pa-row .pa-nameline { flex-wrap: wrap; row-gap: 3px; }
+#mcd-root .pa-list .pa-row .pa-nameline > .pa-name {
+    max-width: 100%; white-space: normal; overflow-wrap: anywhere; line-height: 1.45;
+}
+#mcd-root .pa-list .pa-row .pa-nameline > .pa-badges { max-width: 100%; }
+#mcd-root .pa-org-mode {
+    flex: none; min-width: 44px; min-height: 44px; padding: 0 6px;
+    background: none; border: 0; color: var(--pa-text); font-weight: 600; cursor: pointer;
+}
+#mcd-root .pa-org-mode:active { opacity: .6; }
+#mcd-root .pa-org-mode[aria-pressed="true"] { color: var(--pa-thread); }
+#mcd-root .pa-org-mode:focus-visible { outline: 2px solid var(--pa-thread); outline-offset: -3px; }
+#mcd-root :is(.pa-org-read, .pa-org-sort) .pa-row { min-height: 48px; padding-block: 0; }
+#mcd-root :is(.pa-org-read, .pa-org-sort) .pa-row .pa-namebox {
+    align-self: stretch; padding-block: 9px; -webkit-touch-callout: none; touch-action: pan-y pinch-zoom;
+}
+#mcd-root :is(.pa-org-read, .pa-org-sort) .pa-row > .pa-peek,
+#mcd-root .pa-org-read :is(.pa-handle, .pa-check, .pa-group-select),
+#mcd-root .pa-org-sort :is(.pa-switch, .pa-tri) { display: none; }
+#mcd-root .pa-org-read :is(.pa-ghead, .pa-row) { padding-inline: 14px 12px; }
+#mcd-root .pa-org-read .pa-loose > .pa-row { padding-inline: 15px 13px; }
+#mcd-root .pa-org-read .pa-row > .pa-switch { margin-left: 0; }
+#mcd-root .pa-org-read .pa-row:not(.pa-off)::before {
+    content: ""; position: absolute; inset: 9px auto 9px 0; width: 3px;
+    border-radius: 0 3px 3px 0; background: var(--pa-switch-on, var(--pa-thread)); pointer-events: none;
+}
+#mcd-root .pa-org-read .pa-goff .pa-row::before { display: none; }
+#mcd-root .pa-org-sort :is(.pa-ghead, .pa-row) { padding-inline: 4px; gap: 4px; }
+#mcd-root .pa-org-sort .pa-loose > .pa-row { padding-inline: 5px; }
+#mcd-root .pa-org-sort .pa-ghead .pa-group-select { width: 40px; height: 40px; }
+#mcd-root .pa-org-sort .pa-row > .pa-check { margin-inline: 10px; }
+#mcd-root .pa-org-sort :is(.pa-row, .pa-ghead) > .pa-handle { order: 2; width: 44px; height: 44px; opacity: 1; }
+#mcd-root .pa-org-sort .pa-row.pa-off .pa-name { color: var(--pa-text); }
+
+/* 角色和位置直接点选，触控区覆盖整个选项。 */
+#mcd-root .pa-item-ctl.pa-entry-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#mcd-root .pa-entry-fields .pa-field { min-width: 0; }
+#mcd-root .pa-entry-fields .pa-entry-choice {
+    grid-column: 1 / -1; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px;
+}
+#mcd-root .pa-entry-choice [role=radiogroup] {
+    display: flex; border-radius: 10px; background: var(--pa-card); padding: 3px; gap: 3px;
+}
+#mcd-root .pa-entry-choice label { position: relative; display: flex; flex: 1 1 auto; min-width: 0; }
+#mcd-root .pa-entry-choice input[type=radio] {
+    position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer;
+}
+#mcd-root .pa-entry-choice label > span {
+    display: grid; place-items: center; width: 100%; min-height: 34px; text-align: center;
+    border-radius: 7px; padding: 4px; font-size: var(--pa-fs-c); color: var(--pa-text); line-height: 1.4;
+}
+#mcd-root .pa-entry-choice input:checked + span { background: var(--pa-thread); color: var(--pa-on-accent); font-weight: 600; }
+#mcd-root .pa-entry-choice input:focus-visible + span { outline: 2px solid var(--pa-info, var(--pa-thread)); outline-offset: 1px; }
+@media (pointer: coarse) {
+    #mcd-root .pa-entry-choice label > span { min-height: 44px; }
+}

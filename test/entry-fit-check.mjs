@@ -69,7 +69,7 @@ await page.locator(".pa-list .pa-ghead .pa-gname").first().click();
 await page.waitForTimeout(300);
 await page.evaluate(() => {
   const r = [...document.querySelectorAll(".pa-list .pa-row:not(.pa-sep)")].find((x) => x.offsetParent && !x.querySelector(".pa-chip-dim"));
-  r.querySelector("[data-act=peek]").click();
+  r.querySelector(".pa-name").click();
 });
 await page.waitForSelector(".pa-sheet-edit [data-f=content]");
 await page.fill(".pa-sheet-edit [data-f=content]", long);
