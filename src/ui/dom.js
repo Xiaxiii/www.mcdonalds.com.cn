@@ -1156,44 +1156,92 @@ function scrollHint(box, host = box?.parentElement) {
   box.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => paint()); }, { passive: true });
   return (hold = 900) => requestAnimationFrame(() => paint(hold));
 }
-// 键盘弹出前浏览器可能已经判定正文可见。等弹窗实际变矮，再把上面的设置滚出视野。
-// 只滚表单，保留手动滚动和长文中的编辑位置，不改变展开状态或焦点。
+// 键盘缩小编辑窗后，按需滚动表单。记住手指落在长文中的位置，用户自己滚动后不再纠正。
 function keepEntryTextVisible(wrap) {
   const ta = wrap.querySelector(".pa-edit-text");
   if (!ta || !window.matchMedia?.("(pointer: coarse)").matches) return;
+  wrap.classList.add("pa-entry-mask");
+  // 惯性滚动刚结束时，浏览器可能只送达触摸按下和松开，没有合成 click。
+  // 仅给原地轻触的保存按钮补一次；正常点击、拖走、多指和关闭都会取消。
+  const save = wrap.querySelector(".pa-sheet-actions .pa-btn-primary");
+  let press = null, fallback = 0;
+  const cancelSave = () => { press = null; clearTimeout(fallback); };
+  if (save) {
+    wrap.addEventListener("pointerdown", e => {
+      cancelSave();
+      if (e.pointerType === "touch" && e.isPrimary && save.contains(e.target)) press = e;
+    }, true);
+    save.addEventListener("pointermove", e => {
+      if (press && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) > 8) cancelSave();
+    });
+    save.addEventListener("pointercancel", cancelSave);
+    save.addEventListener("click", cancelSave, true);
+    save.addEventListener("pointerup", e => {
+      const start = press;
+      press = null;
+      if (!start || e.pointerId !== start.pointerId || e.timeStamp - start.timeStamp > 450 ||
+          Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 8 ||
+          !save.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+      fallback = setTimeout(() => {
+        if (save.isConnected && !save.disabled && !wrap.classList.contains("pa-out") &&
+            save.contains(document.elementFromPoint(e.clientX, e.clientY))) save.click();
+      }, 380);
+    });
+    wrap.addEventListener("pa-closed", cancelSave, { once: true });
+  }
   const box = ta.closest(".pa-sheet-body");
-  let frame = 0, original = 0, adjusted = null;
+  let frame = 0, original = 0, adjusted = null, manual = false, tap = null;
   const align = () => {
+    frame = 0;
     if (!wrap.isConnected) return;
-    const height = window.visualViewport?.height || window.innerHeight;
-    const keyboard = Math.max(window.innerHeight, rootEl?._paBaseVh || 0) - height >= 100;
-    if (!keyboard) {
-      // 用户在输入期间滚动过，就留在当前位置。
-      if (adjusted !== null && Math.abs(box.scrollTop - adjusted) <= 1) box.scrollTop = original;
+    if (!wrap.classList.contains("pa-ime")) {
+      if (!manual && adjusted !== null && Math.abs(box.scrollTop - adjusted) <= 1) box.scrollTop = original;
       adjusted = null;
+      manual = false;
       return;
     }
-    if (document.activeElement !== ta) return;
-    const delta = ta.getBoundingClientRect().top - box.getBoundingClientRect().top - 8;
+    if (manual || document.activeElement !== ta) return;
+    const text = ta.getBoundingClientRect(), body = box.getBoundingClientRect();
+    const visible = Math.min(text.height, 168, Math.max(0, body.height - 8));
+    const line = tap == null ? 0 : Math.min(text.height, tap + 28);
+    const delta = text.top + Math.max(visible, line) - body.bottom;
     if (delta <= 1) return;
     const before = box.scrollTop;
-    if (adjusted === null || Math.abs(before - adjusted) > 1) original = before;
+    if (adjusted === null) original = before;
     adjusted = Math.min(before + delta, box.scrollHeight - box.clientHeight);
     box.scrollTop = adjusted;
   };
-  // 从名称切回正文时键盘高度可能不变。
-  const onFocus = () => {
-    if (!frame) frame = requestAnimationFrame(() => { frame = 0; align(); });
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(align);
   };
-  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(align) : null;
+  const onPress = e => {
+    if (document.activeElement !== ta || !wrap.classList.contains("pa-ime")) {
+      tap = e.clientY - ta.getBoundingClientRect().top;
+    }
+  };
+  const onFocus = () => { manual = false; schedule(); };
+  const onBlur = () => { tap = null; };
+  const onManual = () => {
+    tap = null;
+    if (wrap.classList.contains("pa-ime")) manual = true;
+  };
+  const ro = typeof ResizeObserver === "function" ? new ResizeObserver(schedule) : null;
   if (ro) ro.observe(box);
-  else window.visualViewport?.addEventListener("resize", onFocus);
+  else window.visualViewport?.addEventListener("resize", schedule);
+  ta.addEventListener("pointerdown", onPress, { passive: true });
   ta.addEventListener("focus", onFocus);
+  ta.addEventListener("blur", onBlur);
+  box.addEventListener("touchmove", onManual, { passive: true });
+  box.addEventListener("wheel", onManual, { passive: true });
   const stop = () => {
     ro?.disconnect();
-    if (!ro) window.visualViewport?.removeEventListener("resize", onFocus);
+    if (!ro) window.visualViewport?.removeEventListener("resize", schedule);
     cancelAnimationFrame(frame);
+    ta.removeEventListener("pointerdown", onPress);
     ta.removeEventListener("focus", onFocus);
+    ta.removeEventListener("blur", onBlur);
+    box.removeEventListener("touchmove", onManual);
+    box.removeEventListener("wheel", onManual);
     panelObservers.delete(stop);
   };
   panelObservers.add(stop);

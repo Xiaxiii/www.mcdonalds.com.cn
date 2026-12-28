@@ -8818,10 +8818,6 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-expanded {
     padding-top: var(--pa-sat, env(safe-area-inset-top, 0px)) !important;
   }
-  #mcd-root#mcd-root.pa-vv-covered .pa-mask-full-m:has(> .pa-sheet-edit) {
-    padding-block: max(var(--pa-sat, 0px), var(--pa-vv-top)) var(--pa-vv-bottom) !important;
-    transition: none;
-  }
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-dragging,
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-sheet-dragging > .pa-sheet.pa-sheet-full-m {
     transition: none !important;
@@ -11814,4 +11810,50 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-entry-choice input:focus-visible + span { outline: 2px solid var(--pa-info, var(--pa-thread)); outline-offset: 1px; }
 @media (pointer: coarse) {
     #mcd-root .pa-entry-choice label > span { min-height: 44px; }
+}
+
+/* 键盘高度只改变当前弹窗的可用空间。平移用独立 translate，保留抽屉的 transform。 */
+#mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-ime {
+  --pa-sab: 0px;
+  --pa-ime-height: calc(var(--pa-vh, 100dvh) - var(--pa-vv-gap));
+  padding-block: 0 var(--pa-vv-gap) !important;
+  transition: none !important;
+}
+#mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-ime > .pa-sheet {
+  max-height: 100% !important;
+  transition: none !important;
+}
+@media (max-width: 759px) {
+  /* 打开编辑窗时就给键盘留空间，聚焦前后保持同一个上沿。 */
+  #mcd-root#mcd-root .pa-sheet-mask.pa-entry-mask {
+    --pa-sheet-top: max(48px, var(--pa-sat, 0px)) !important;
+  }
+  #mcd-root#mcd-root .pa-entry-mask .pa-sheet.pa-sheet-full-m > .pa-sheet-head {
+    padding-block: 4px 6px !important;
+  }
+  #mcd-root#mcd-root .pa-entry-mask .pa-sheet.pa-sheet-full-m > .pa-sheet-actions {
+    padding-bottom: calc(8px + var(--pa-sab, 0px)) !important;
+  }
+  #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-ime {
+    --pa-ime-rest: min(var(--pa-sheet-top, 0px), max(0px, var(--pa-ime-height) - 284px));
+    padding-top: max(var(--pa-sat, 0px), var(--pa-ime-rest)) !important;
+  }
+  #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-ime.pa-sheet-expanded {
+    --pa-ime-rest: 0px;
+  }
+  /* iOS 地址栏下方不透出酒馆页面。 */
+  #mcd-root .pa-mask-full-m.pa-ime::before {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    z-index: -1;
+    height: var(--pa-vv-gap);
+    background: var(--pa-tint);
+    pointer-events: none;
+  }
+}
+@supports (-webkit-touch-callout: none) {
+  #mcd-root#mcd-root .pa-sheet-full-m :is(.pa-input, textarea) {
+    font-size: max(16px, var(--pa-fs-m)) !important;
+  }
 }

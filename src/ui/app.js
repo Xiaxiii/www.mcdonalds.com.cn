@@ -38,27 +38,18 @@ function injectStyle() {
   s.textContent = style_default;
   document.head.append(s);
 }
-// 1.9.10 适配各种外壳（TT、App 内嵌网页、PWA、平板、电脑）：
-// 有的外壳里 100dvh 比实际看得见的区域高（底部页签被挤出屏幕），安全区也会被重复留白（顶部一大块空白）。
-// 按实际可见高度定面板高度；网页本身没盖住状态栏、底部横条时，不再额外留安全区
-function syncViewport() {
-  const r = rootEl2;
-  // 2.15.0 酒馆的视口已禁止缩放（maximum-scale=1 或 user-scalable=no）时，iOS 点输入框不会放大页面，
-  // 输入框、下拉框不必为此强行放大到 16px，字号和正文一致
-  if (!r) return;
-  const vv = window.visualViewport;
-  const rawH = vv?.height && vv.height > 120 ? vv.height : window.innerHeight || document.documentElement.clientHeight || 0;
-  const vvH = Math.round(rawH);
-  const w = Math.round(vv?.width || window.innerWidth || document.documentElement.clientWidth || 0);
-  // 2.15.19 手机上在面板里打字时，面板保持弹键盘前的高度和位置，键盘直接盖住下半截。
-  // 以前跟着可视区缩短、挪位：iOS 26 报的可视区停在地址栏胶囊上方，面板下面空出一截透出酒馆页面，挪位又常常挪错
-  // 页面本身被键盘压矮时（部分安卓）照页面高度缩，不然面板下半截伸到页面外
-  const active = document.activeElement;
-  // 2.15.20 失焦后键盘还要滑一会儿才落下：这段时间（_paKbHold）照样不缩，不然面板先缩到键盘上方、露出底下的页面，键盘落下后才长回来
-  const holding = (r._paKbHold || 0) > Date.now();
-  const typing = !r.hidden && r._paLastVh > 0 && (holding || !!active && r.contains(active) && isEditableNode(active) && !!window.matchMedia?.("(pointer: coarse)").matches);
-  const docH = document.documentElement.clientHeight || 0;
-  const h = typing ? Math.max(vvH, docH > 120 ? Math.min(r._paLastVh, docH) : r._paLastVh) : vvH;
+// TT 2.5.1 移动端把安全区和停靠键盘扣在 WebView 外。网页端、旧宿主按浏览器可视区计算。
+function ttContentViewport() {
+  try {
+    const host = window.__TAURITAVERN__;
+    if (window.__TAURITAVERN_HOST__?.kind !== "mobile" || host?.abiVersion !== 2) return false;
+    const snap = host.api?.layout?.snapshot?.();
+    return snap?.version === 2 && snap.ime?.viewportBottomInset === 0 && snap.ime?.keyboardOffset === 0 &&
+      snap.ime?.bottom === 0 && snap.safeInsets?.top === 0 && snap.safeInsets?.bottom === 0;
+  } catch { return false; }
+}
+function measureViewport(r, native, w, h) {
+  if (native) return { top: 0, bottom: 0, offset: 0 };
   let probe = document.getElementById("mcd-safe-probe");
   if (!probe) {
     probe = document.createElement("div");
@@ -68,38 +59,84 @@ function syncViewport() {
   }
   const cs = getComputedStyle(probe);
   const t = parseFloat(cs.paddingTop) || 0, b = parseFloat(cs.paddingBottom) || 0;
-  const land = w > h;
-  const sw = window.screen?.width || 0, sh0 = window.screen?.height || 0;
-  const sh = land ? Math.min(sw, sh0) : Math.max(sw, sh0);
-  const gap = sh && h ? Math.max(0, sh - h) : 0;
-  const sat = t && gap >= t - 2 ? 0 : t;
-  const sab = b && t > 0 && gap >= t + b - 2 ? 0 : b;
-  const vp = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
-  // iOS 收键盘时高度有时先恢复，offsetTop 还停在键盘弹出时的位置。
-  // 可视区只能在布局视口内平移。外层铺满时不平移，键盘遮住的部分只让编辑窗避开。
-  const vvTop = Math.max(0, Math.min(Math.max(docH, h) - vvH, Math.round(vv?.offsetTop || 0)));
-  const vvOff = typing ? 0 : vvTop;
-  // 以旧 top 反推出定位基准。先读完两个坐标，再一次性更新可视区。
+  const sw = window.screen?.width || 0, sh = window.screen?.height || 0;
+  const screenH = w > h ? Math.min(sw, sh) : Math.max(sw, sh);
+  const gap = screenH && h ? Math.max(0, screenH - h) : 0;
   const offset = r.hidden ? 0 : r.getBoundingClientRect().top - probe.getBoundingClientRect().top - (parseFloat(r.style.top) || 0);
-  const targetTop = vvOff - (Math.abs(offset) > 1 ? Math.round(offset) : 0);
-  r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(\.0*)?\b|user-scalable\s*=\s*(no|0)\b/i.test(vp));
+  return {
+    top: t && gap >= t - 2 ? 0 : t,
+    bottom: b && t > 0 && gap >= t + b - 2 ? 0 : b,
+    offset: Math.abs(offset) > 1 ? Math.round(offset) : 0
+  };
+}
+function fitKeyboardSheet(r, wrap, gap, pan) {
+  const old = r._paImeWrap;
+  if (old && old !== wrap) {
+    old.classList.remove("pa-ime");
+    old.style.removeProperty("--pa-vv-gap");
+    old.firstElementChild?.style.removeProperty("translate");
+    old.firstElementChild?.style.removeProperty("top");
+  }
+  r._paImeWrap = wrap;
+  if (!wrap) return;
+  if (old !== wrap) wrap.classList.add("pa-ime");
+  // 高度变化才重排表单。单独平移时只移动弹窗，不改变整个子树继承的 CSS 变量。
+  if (old !== wrap || r._paImeGap !== gap) wrap.style.setProperty("--pa-vv-gap", gap + "px");
+  if (old !== wrap || r._paImePan !== pan) {
+    const style = wrap.firstElementChild.style;
+    if ("translate" in style) style.translate = pan ? "0 " + pan + "px" : "";
+    else style.top = pan ? pan + "px" : "";
+  }
+  r._paImeGap = gap;
+  r._paImePan = pan;
+}
+function syncViewport(fresh = false) {
+  const r = rootEl2;
+  if (!r) return;
+  const vv = window.visualViewport;
+  const w = Math.round(window.innerWidth || document.documentElement.clientWidth || 0);
+  const active = document.activeElement;
+  const focused = !r.hidden && r.contains(active) && isEditableNode(active);
+  const coarse = !!window.matchMedia?.("(pointer: coarse)").matches;
+  const frame = focused ? active.closest(".pa-mask-full-m") : null;
+  const held = !focused && r._paImeWrap?.isConnected && !r._paImeWrap.classList.contains("pa-out") ? r._paImeWrap : null;
+  if (fresh || r._paLayoutApi !== window.__TAURITAVERN__?.api?.layout) {
+    r._paLayoutApi = window.__TAURITAVERN__?.api?.layout;
+    r._paNativeFrame = ttContentViewport();
+  }
+  const native = r._paNativeFrame;
+  const layoutH = Math.round((native ? window.innerHeight : document.documentElement.clientHeight) || window.innerHeight || 0);
+  const visible = native || !vv || vv.height < 80 ? layoutH : Math.round(vv.height);
+  const reset = r._paBaseW !== w || fresh && !focused;
+  if (reset) { r._paBaseW = w; r._paBaseVh = visible; }
+  // iOS 失焦早于键盘落下。即使滑动超过 600ms，也一直保留弹窗直到可视区恢复。
+  const typing = focused || held || r._paKbHold > Date.now();
+  const loss = Math.max(layoutH, r._paBaseVh) - visible;
+  const keyboard = !!typing && (loss >= 100 || visible < r._paBaseVh && !!(held || frame && coarse));
+  if (!typing || visible > r._paBaseVh) r._paBaseVh = visible;
+  const h = native || !keyboard ? visible : Math.max(visible, Math.min(r._paBaseVh, layoutH));
+  // 收起键盘时 offsetTop 可能还停在上一帧。
+  const pan = native ? 0 : Math.max(0, Math.min((keyboard ? h : layoutH) - visible, Math.round(vv?.offsetTop || 0)));
+  const sheet = keyboard ? frame || held : null;
+  const scroll = window.scrollY;
+  if (fresh || reset || r._paLastVh !== h || r._paScrollY !== scroll || r._paNativeMeasured !== native) {
+    r._paMetrics = measureViewport(r, native, w, h);
+    r._paScrollY = scroll;
+    r._paNativeMeasured = native;
+    const vp = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
+    r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(\.0*)?\b|user-scalable\s*=\s*(no|0)\b/i.test(vp));
+  }
+  const { top, bottom, offset } = r._paMetrics;
+  const targetTop = (keyboard ? 0 : pan) - offset;
   if (h > 0 && r._paLastVh !== h) {
     r._paLastVh = h;
     r.style.setProperty("--pa-vh", h + "px");
   }
-  // 外层仍铺满页面，编辑窗只占键盘上方的可视区。失焦时保留到键盘落下，避免按下保存时按钮移走。
-  const covered = typing && h > vvH;
-  r.classList.toggle("pa-vv-covered", covered);
-  if (covered) {
-    const top = Math.min(h - vvH, vvTop);
-    if (r._paTop !== top) { r._paTop = top; r.style.setProperty("--pa-vv-top", top + "px"); }
-    const bottom = h - vvH - top;
-    if (r._paBottom !== bottom) { r._paBottom = bottom; r.style.setProperty("--pa-vv-bottom", bottom + "px"); }
-  }
-  if (r._paLastSat !== sat) { r._paLastSat = sat; r.style.setProperty("--pa-sat", sat + "px"); }
-  if (r._paLastSab !== sab) { r._paLastSab = sab; r.style.setProperty("--pa-sab", sab + "px"); }
+  if (r._paLastSat !== top) { r._paLastSat = top; r.style.setProperty("--pa-sat", top + "px"); }
+  if (r._paLastSab !== bottom) { r._paLastSab = bottom; r.style.setProperty("--pa-sab", bottom + "px"); }
   if (!r.hidden && r.style.top !== targetTop + "px") r.style.top = targetTop + "px";
-  updateKbState(r, w, vvH);
+  fitKeyboardSheet(r, sheet, h - visible, pan);
+  r.classList.toggle("pa-kb-open", w <= 999 && !frame && !sheet && (keyboard || focused && coarse && !native));
 }
 function isEditableNode(el) {
   if (!(el instanceof HTMLElement)) return false;
@@ -108,21 +145,6 @@ function isEditableNode(el) {
   if (el.tagName !== "INPUT" || el.readOnly || el.disabled) return false;
   const t = (el.type || "text").toLowerCase();
   return !["checkbox", "radio", "button", "submit", "reset", "file", "range", "color", "hidden"].includes(t);
-}
-function updateKbState(r = rootEl2, w0, h0) {
-  if (!r) return;
-  const vv = window.visualViewport;
-  const w = w0 || Math.round(vv?.width || window.innerWidth || document.documentElement.clientWidth || 0);
-  const h = h0 || Math.round(vv?.height && vv.height > 120 ? vv.height : window.innerHeight || document.documentElement.clientHeight || 0);
-  const active = document.activeElement;
-  const focused = !r.hidden && !!active && r.contains(active) && isEditableNode(active);
-  if (r._paBaseW !== w) { r._paBaseW = w; r._paBaseVh = h; }
-  else if (!focused && h > (r._paBaseVh || 0)) r._paBaseVh = h;
-  const baseH = Math.max(window.innerHeight || 0, r._paBaseVh || 0);
-  const shrunk = baseH > 0 && h > 0 && baseH - h >= 100;
-  const coarse = !!window.matchMedia?.("(pointer: coarse)").matches;
-  const open = w <= 999 && focused && (shrunk || coarse);
-  r.classList.toggle("pa-kb-open", open);
 }
 function syncActing() {
   rootEl2?.classList.toggle("pa-acting", !!rootEl2.querySelector(".pa-page:not([hidden]) :is(.pa-delbar, .pa-clean-act, .pa-sites-pill, .pa-ngbar):not([hidden])"));
@@ -164,59 +186,54 @@ function buildRoot() {
     </div>`);
   document.body.append(rootEl2);
   setRoot(rootEl2);
-  syncViewport();
-  // 切换输入框时视口可能只滚动，不改大小。每帧只量一次，等 WebView 的键盘动画稳定后再对一次坐标。
-  let vpRaf = 0, settleVv = 0, resized = false;
+  syncViewport(true);
+  let vpRaf = 0, settleVv = 0, kbHoldT = 0;
+  let narrowLayout = sutureDefaultLayout();
   const syncNextFrame = () => {
     if (rootEl2.hidden || vpRaf) return;
-    clearTimeout(settleVv);
-    settleVv = setTimeout(syncViewport, 180);
     vpRaf = requestAnimationFrame(() => {
       vpRaf = 0;
+      if (rootEl2.hidden) return;
       syncViewport();
-      if (!resized) return;
-      resized = false;
+      // 缝合分栏只在跨过宽度断点时改变。
+      const next = sutureDefaultLayout();
+      if (next === narrowLayout) return;
+      narrowLayout = next;
       placeTabsInk(false);
       if (current === "suture" && !settings().sutureLayout) { pages.suture?.relayout?.(); paintSutureLayoutBtn(true); }
     });
   };
-  const onVp = () => { resized = true; syncNextFrame(); };
-  let kbOutT = 0;
-  const onFocusIn = (e) => {
-    clearTimeout(kbOutT);
-    if (isEditableNode(e.target)) syncNextFrame();
-    else updateKbState(rootEl2);
+  const onVp = () => {
+    if (rootEl2.hidden) return;
+    syncNextFrame();
+    clearTimeout(settleVv);
+    settleVv = setTimeout(syncNextFrame, 180);
   };
-  // 键盘收起的那次可视区变化可能早于失焦：失焦后再对一次高度
-  let kbHoldT = 0;
   const onFocusOut = (e) => {
-    clearTimeout(kbOutT);
-    kbOutT = setTimeout(() => syncViewport(), 50);
-    if (isEditableNode(e.target) && window.matchMedia?.("(pointer: coarse)").matches) {
-      rootEl2._paKbHold = Date.now() + 600;
-      clearTimeout(kbHoldT);
-      kbHoldT = setTimeout(() => syncViewport(), 650);
-    }
+    if (!isEditableNode(e.target)) return;
+    clearTimeout(kbHoldT);
+    rootEl2._paKbHold = Date.now() + 600;
+    kbHoldT = setTimeout(syncNextFrame, 650);
+    syncNextFrame();
   };
-  rootEl2.addEventListener("focusin", onFocusIn, true);
+  rootEl2.addEventListener("focusin", syncNextFrame, true);
   rootEl2.addEventListener("focusout", onFocusOut, true);
   window.addEventListener("resize", onVp, { passive: true });
   window.addEventListener("orientationchange", onVp, { passive: true });
   window.visualViewport?.addEventListener("resize", onVp, { passive: true });
-  window.visualViewport?.addEventListener("scroll", syncNextFrame, { passive: true });
-  window.addEventListener("scroll", syncNextFrame, { passive: true });
+  window.visualViewport?.addEventListener("scroll", onVp, { passive: true });
+  window.addEventListener("scroll", onVp, { passive: true });
   cleanups.push(() => {
     cancelAnimationFrame(vpRaf);
-    clearTimeout(kbOutT);
+    clearTimeout(settleVv);
     clearTimeout(kbHoldT);
-    rootEl2?.removeEventListener("focusin", onFocusIn, true);
+    rootEl2?.removeEventListener("focusin", syncNextFrame, true);
     rootEl2?.removeEventListener("focusout", onFocusOut, true);
     window.removeEventListener("resize", onVp);
     window.removeEventListener("orientationchange", onVp);
     window.visualViewport?.removeEventListener("resize", onVp);
-    clearTimeout(settleVv);
-    window.removeEventListener("scroll", syncNextFrame);
-    window.visualViewport?.removeEventListener("scroll", syncNextFrame);
+    window.visualViewport?.removeEventListener("scroll", onVp);
+    window.removeEventListener("scroll", onVp);
   });
   const app = {
     showOrganize(ids) {
@@ -624,7 +641,7 @@ function open(tab, sub) {
   setFocusPreset(currentPresetName());
   applyTheme(rootEl2);
   rootEl2.hidden = false;
-  syncViewport();
+  syncViewport(true);
   document.documentElement.classList.add("mcd-open");
   document.getElementById("mcd-ball")?.setAttribute("hidden", "");
   rootEl2.dataset.paShown = "";

@@ -81,6 +81,15 @@ test("mdlBuildBuckets builds exactly 40 buckets with beforeOpen, heat levels, an
   assert.match(dPeak.main, /卡顿 1 次，最长 240 ms/);
   assert.equal(dPeak.sub, "麦当劳参与此次处理");
 
+  // 同一时间段里，另一条短卡顿不能改变最长一次的归因。两种采集顺序都要覆盖。
+  const mixed = [events[2], { at: events[2].at + 1, ms: 310, byMdl: false }];
+  for (const list of [mixed, [...mixed].reverse()]) {
+    const peak = mdlBuildBuckets(list, [], start, now, openedAt)[39];
+    assert.equal(peak.maxMs, 310);
+    assert.equal(peak.byMdl, false);
+    assert.equal(peak.mdlWorked, true);
+  }
+
   // 5000 events + 5000 work entries must stay fast (O(N+M+40))
   const manyEv = Array.from({ length: 5000 }, (_, i) => ({ at: start + i * 360, ms: 60 + (i % 180), byMdl: false }));
   const manyWk = Array.from({ length: 5000 }, (_, i) => ({ start: start + i * 360, end: start + i * 360 + 2, ms: 2 }));

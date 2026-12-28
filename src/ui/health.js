@@ -91,8 +91,13 @@ function mdlBuildBuckets(events, work, windowStart, windowEnd, openedAt) {
     const b = buckets[idx];
     b.count++;
     const ms = Number(e.ms);
-    if (ms > b.maxMs) b.maxMs = ms;
-    if (e.byMdl || (Array.isArray(e.own) && e.own.length > 0)) b.byMdl = true;
+    // 详情显示的是该时段最长一次卡顿，不能把另一次较短的处理算到它头上。
+    const involved = !!e.byMdl || (Array.isArray(e.own) && e.own.length > 0);
+    if (involved) b.mdlWorked = true;
+    if (ms > b.maxMs) {
+      b.maxMs = ms;
+      b.byMdl = involved;
+    } else if (ms === b.maxMs && involved) b.byMdl = true;
     if (Array.isArray(e.owners)) {
       for (let k = 0; k < e.owners.length; k++) {
         const o = e.owners[k];
