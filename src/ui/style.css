@@ -2695,6 +2695,8 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 #mcd-root .pa-tiphead { flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 #mcd-root .pa-tiphead > .pa-tiptitle { flex: 1 1 60%; min-width: 0; margin: 0; text-wrap: pretty; }
 #mcd-root .pa-tiphead > .pa-tip-body { flex: 1 1 100%; }
+/* 2.15.45 酒馆默认给 textarea 限高 90dvh。按内容增高的框要能撑开，才能随外层滚到最后一行。 */
+#mcd-root :is(.pa-edit-text, .pa-rx-ta) { max-height: none !important; }
 /* 正文框高度量小了时仍可在框内滚动 */
 #mcd-root .pa-edit-text { overflow-y: auto; }
 #mcd-root .pa-note { resize: none; overflow: hidden; min-height: 40px; line-height: 1.45; overflow-wrap: anywhere; }
@@ -10897,12 +10899,11 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   overflow-y: auto !important;
   resize: none;
 }
-/* 原生按内容排版时由整个表单滚动。旧引擎保留 autoGrow 和溢出时的滚动兜底。 */
+/* 原生按内容排版时也保留 overflow-y: auto，避免其他主题限制高度时无法滚动。 */
 @supports (field-sizing: content) {
   #mcd-root#mcd-root .pa-sheet.pa-sheet-edit .pa-edit-text {
     field-sizing: content;
     height: auto;
-    overflow-y: hidden !important;
   }
 }
 #mcd-root#mcd-root .pa-main,

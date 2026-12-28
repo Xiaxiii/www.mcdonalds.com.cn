@@ -93,7 +93,8 @@ try {
   await row(2).locator(".pa-name").tap();
   assert.equal(await page.locator(".pa-selpill-n").textContent(), "2");
   await shot("sort");
-  await stroke(await center(row(0).locator(".pa-handle")), await center(row(4), .78));
+  // 把手拖到目标后停稳再松开，避免 Chromium 把接下来点「完成」当成停止惯性滚动。
+  await stroke(await center(row(0).locator(".pa-handle")), await center(row(4), .78), 150);
   await page.waitForFunction(() => document.querySelector(".pa-list .pa-row").dataset.id === "p1");
   assert.deepEqual((await list.locator(".pa-row").evaluateAll(rs => rs.map(r => r.dataset.id))).slice(0,5), ["p1","p3","p4","p0","p2"]);
   await mode.tap();
