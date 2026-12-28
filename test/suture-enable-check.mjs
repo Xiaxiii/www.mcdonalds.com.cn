@@ -66,14 +66,23 @@ async function boot() {
   await choose(page, '.pa-dst-picker .pa-namebtn', targetName);
   return page;
 }
+const enabledBars = rows => rows.evaluateAll(nodes => nodes.map(node => {
+  const style = getComputedStyle(node, '::before');
+  return style.content !== 'none' && style.display !== 'none' && style.width === '3px' && style.pointerEvents === 'none';
+}));
 async function selectFour(page) {
+  const rows = page.locator('.pa-src-list .pa-row');
+  equal(await enabledBars(rows), [true, false, true, false], '来源竖条指示原开关');
   for (let i = 0; i < 4; i++) await page.locator(`.pa-src-list [data-id="source-${i}"] .pa-name`).click();
   assert.match(await page.locator('.pa-picked-n').innerText(), /已选 4 条/);
+  equal(await enabledBars(rows), [true, false, true, false], '勾选缝合条目不改变开关标记');
 }
 async function count(page, n) {
   // 2.12.20 左边「缝后开启 n/N」，逐条改得与来源不同时后面写「· 已单改」
   assert.match(await page.locator('[data-enable-count]').innerText(), new RegExp(`^缝后开启 ${n}/4( · 已单改)?$`));
   assert.equal(await page.locator('.pa-review [data-c=on]:checked').count(), n);
+  equal(await enabledBars(page.locator('.pa-review .pa-item-head')),
+    await page.locator('.pa-review [data-c=on]').evaluateAll(xs => xs.map(x => x.checked)), '预览竖条跟随缝后开关');
   // 2.12.17 三段「全关 | 按来源 | 全开」：全开、全关时对应那段亮着
   assert.deepEqual([await page.locator('[data-enable=on]').getAttribute('aria-pressed'), await page.locator('[data-enable=off]').getAttribute('aria-pressed')], [String(n === 4), String(n === 0)]);
 }
@@ -81,6 +90,14 @@ try {
   for (const scenario of ['all-off', 'all-on', 'one-on']) {
     const page = await boot();
     await selectFour(page);
+    if (scenario === 'all-off') {
+      const dst = page.locator('.pa-dst-list');
+      for (const caret of await dst.locator('.pa-caret').all()) {
+        if (await caret.getAttribute('aria-expanded') === 'false') await caret.click();
+      }
+      await dst.locator('[data-id="existing-c"]').waitFor();
+      equal(await enabledBars(dst.locator('.pa-row')), [false, false, true], '目标里关掉整组后，组内条目都不显示竖条');
+    }
     await page.locator('.pa-dst-list .pa-group').first().locator('.pa-gname').click();
     await page.click('[data-st=go]');
     await page.waitForSelector('.pa-review .pa-item');

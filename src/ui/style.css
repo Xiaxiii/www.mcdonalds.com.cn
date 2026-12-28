@@ -11777,11 +11777,15 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 #mcd-root .pa-org-read :is(.pa-ghead, .pa-row) { padding-inline: 14px 12px; }
 #mcd-root .pa-org-read .pa-loose > .pa-row { padding-inline: 15px 13px; }
 #mcd-root .pa-org-read .pa-row > .pa-switch { margin-left: 0; }
-#mcd-root .pa-org-read .pa-row:not(.pa-off)::before {
+/* 条目左侧的竖条只表示开启状态，勾选和缝合位置由各自的标记表示。 */
+#mcd-root :is(.pa-src-list, .pa-dst-list, .pa-review) { --pa-entry-bar: var(--pa-info, var(--pa-thread)); }
+#mcd-root .pa-review .pa-item-head { position: relative; }
+#mcd-root :is(.pa-org-read, .pa-src-list, .pa-dst-list) .pa-row:not(.pa-off)::before,
+#mcd-root .pa-review .pa-item:not(.pa-item-off) > .pa-item-head::before {
     content: ""; position: absolute; inset: 9px auto 9px 0; width: 3px;
-    border-radius: 0 3px 3px 0; background: var(--pa-switch-on, var(--pa-thread)); pointer-events: none;
+    border-radius: 0 3px 3px 0; background: var(--pa-entry-bar, var(--pa-switch-on, var(--pa-thread))); pointer-events: none;
 }
-#mcd-root .pa-org-read .pa-goff .pa-row::before { display: none; }
+#mcd-root :is(.pa-org-read, .pa-src-list, .pa-dst-list) .pa-goff .pa-row::before { display: none; }
 #mcd-root .pa-org-sort :is(.pa-ghead, .pa-row) { padding-inline: 4px; gap: 4px; }
 #mcd-root .pa-org-sort .pa-loose > .pa-row { padding-inline: 5px; }
 #mcd-root .pa-org-sort .pa-ghead .pa-group-select { width: 40px; height: 40px; }
