@@ -484,7 +484,7 @@ function bindBgPanel(box, rerender) {
 var FS_KEY = "mcdonalds:fontSize";
 var FS_STEPS = [0.85, 0.9, 0.95, 1, 1.06, 1.12, 1.2];
 var FS_MIN = 85;
-var FS_MAX = 125;
+var FS_MAX = 160;
 var FS_STD_PCT = 100;
 var FS_OLD = { s: 90, m: 100, l: 112 };
 function fontSizePref() {

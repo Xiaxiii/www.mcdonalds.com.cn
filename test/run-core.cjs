@@ -13,6 +13,84 @@ const test = (name, fn) => {
   fn(); n++; console.log("✓", name);
 };
 
+const cotFixture = () => {
+  const d = mk([
+    ["x", "物品自然消耗", "<选开>食物会消耗</选开>"],
+    ["y", "剧情设计", "<选开>注意节奏</选开>"],
+    ["z", "细节约束", "<细节约束>确保人物的服装、配饰和所处场合一致，维持时间与空间的连贯性。</细节约束>"],
+    ...["a", "b", "c"].map((id, i) => [id, "COT " + "甲乙丙"[i], "- 检查<选开>"])
+  ]);
+  d.setEnabled(["c"], false);
+  return d;
+};
+const textPlan = (d, textTarget, question) => A.planHook(d, { after: "z" }, null,
+  { ...d.prompt("z"), selfId: "z" }, { textTarget, question });
+
+test("共用标签按来源 ID 单独关联，真实变量优先，失效后回退", () => {
+  const d = cotFixture(), before = d.toPreset();
+  const cov = (id) => A.analyze(d).coverage.get(id);
+  assert.equal(cov("x").cot, "a");
+  d.cotMentionOverrides = { x: "b" };
+  assert.equal(cov("x").cot, "b");
+  assert.equal(cov("y").cot, "a");
+  assert.deepStrictEqual(d.toPreset(), before);
+  d.prompt("b").name = "COT 新名字";
+  d.prompt("b").content = "没有对应文字";
+  assert.ok(cov("x").manual && !cov("x").via);
+  d.setEnabled(["b"], false);
+  assert.ok(cov("x").invalid && cov("x").cot === "a");
+  d.setEnabled(["b"], true);
+  d.prompt("x").content += "{{setvar::物品::记录}}";
+  d.prompt("a").content += "{{getvar::物品}}";
+  assert.equal(cov("x").level, "var");
+  assert.equal(cov("x").cot, "a");
+});
+test("默认仅写甲，目标被同名条目替换时不转写，旧关联失效", () => {
+  const d = cotFixture();
+  const h = textPlan(d);
+  assert.ok(A.applyHook(d, h).ok);
+  assert.ok(d.prompt("a").content.endsWith(h.line));
+  for (const id of ["b", "c"]) assert.equal(d.prompt(id).content, "- 检查<选开>");
+  d.cotMentionOverrides = { x: "b" };
+  const pending = textPlan(d, "b", "新问句");
+  d.prompt("b").identifier = "new";
+  d.order.find((o) => o.identifier === "b").identifier = "new";
+  assert.ok(!A.applyHook(d, pending).ok);
+  assert.ok(A.analyze(d).coverage.get("x").invalid);
+  assert.equal(d.prompt("new").content, "- 检查<选开>");
+});
+test("手动关联不能伪造间接读取，真实间接读取优先", () => {
+  const d = cotFixture();
+  d.cotMentionOverrides = { x: "b", y: "b" };
+  d.prompt("x").content = "{{setvar::材料::记录}}";
+  d.prompt("y").content = "{{getvar::材料}}";
+  assert.equal(A.analyze(d).coverage.get("x").level, "mention");
+  d.prompt("y").content += "{{setvar::汇总::检查}}";
+  d.prompt("a").content += "{{getvar::汇总}}";
+  const hit = A.analyze(d).coverage.get("x");
+  assert.equal(hit.level, "chain");
+  assert.equal(hit.cot, "a");
+});
+test("文字添加仅写一个目标，保留来源，拒绝过期和重复写入", () => {
+  const d = cotFixture();
+  assert.deepStrictEqual(textPlan(d).cotIds, ["a"]);
+  const h = textPlan(d, "b", "检查细节吗？");
+  assert.deepStrictEqual(h.cotIds, ["b"]);
+  assert.equal(A.contentWithHook("原文  \n", { ...h, removeRange: [0, 1] }), "原文  \n");
+  assert.ok(A.applyHook(d, h).ok);
+  assert.equal(d.prompt("b").content, "- 检查<选开>\n- 检查细节吗？");
+  for (const id of ["a","c"]) assert.equal(d.prompt(id).content, "- 检查<选开>");
+  assert.ok(!A.applyHook(d, h).ok);
+  assert.ok(!A.applyHook(d, textPlan(d, "b", "检查细节吗？")).ok);
+  d.prompt("x").content = "<规则>\n  2. 第一项\n</规则>";
+  const old = textPlan(d, "x", "下一项");
+  d.prompt("x").content += "\n";
+  assert.ok(!A.applyHook(d, old).ok);
+  assert.ok(A.applyHook(d, textPlan(d, "x", "下一项")).ok);
+  assert.equal(d.prompt("x").content, "<规则>\n  2. 第一项\n  3. 下一项\n</规则>\n");
+  assert.equal(textPlan(d, "z").status, "invalid");
+});
+
 test("分组：有百宝箱时保存不再镜像 entryGrouping，二次保存也干净", () => {
   const d = load("ako-stitched.json");
   const out = d.toPreset();

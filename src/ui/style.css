@@ -497,7 +497,19 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
 #mcd-root .pa-cov { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 8px; align-items: center; padding: 6px 4px; border-bottom: 1px solid var(--pa-line); }
 #mcd-root .pa-cov small { grid-column: 2 / 4; color: var(--pa-dim); font-size: var(--pa-fs-s); word-break: break-all; }
 #mcd-root .pa-cov .pa-link { grid-row: 1; grid-column: 3; font-size: var(--pa-fs-s); }
-#mcd-root .pa-cov-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mcd-root .pa-cov-name { overflow-wrap: anywhere; min-width: 0; }
+#mcd-root .pa-cov-actions { grid-column: 3; grid-row: 1; display: flex; gap: 6px 12px; flex-wrap: wrap; }
+#mcd-root .pa-cot-options { overflow-y: auto; max-height: 46vh; overscroll-behavior: contain; }
+#mcd-root .pa-cot-option { display: flex; align-items: center; gap: 10px; padding: 10px; min-height: 44px; border-bottom: 1px solid var(--pa-line); cursor: pointer; }
+#mcd-root .pa-cot-option:has(:checked) { background: var(--pa-tint); color: var(--pa-em); }
+#mcd-root .pa-cot-option small { display: block; font-size: var(--pa-fs-s); }
+#mcd-root .pa-cot-option span, #mcd-root .pa-cot-choices, #mcd-root .pa-cot-preview { overflow-wrap: anywhere; min-width: 0; }
+#mcd-root .pa-btn.pa-cot-target { height: auto; text-align: left; white-space: normal; overflow-wrap: anywhere; justify-content: space-between; }
+#mcd-root .pa-cot-preview { white-space: pre-wrap; border-left: 3px solid var(--pa-em); padding: 6px 10px; background: var(--pa-tint); font-size: var(--pa-fs-s); }
+@media (max-width: 760px) {
+  #mcd-root .pa-cov { grid-template-columns: auto minmax(0, 1fr); }
+  #mcd-root .pa-cov small, #mcd-root .pa-cov-actions { grid-column: 2; grid-row: auto; }
+}
 #mcd-root .pa-lv { padding: 1px 7px; border-radius: 999px; white-space: nowrap; border: 1px solid currentColor; }
 #mcd-root .pa-lv-ok { color: var(--pa-ok); }
 #mcd-root .pa-lv-maybe { color: var(--pa-thread); }
@@ -4937,7 +4949,7 @@ html.mcd-open #toast-container > .toast { animation: pa-toast-in 360ms cubic-bez
 /* 10. 文字大小无级滑杆 */
 #mcd-root .pa-fs-smooth .pa-fs-track { position: relative; }
 #mcd-root .pa-fs-stdmark {
-  position: absolute; left: 37.5%; top: 50%; transform: translate(-50%, -50%);
+  position: absolute; left: 20%; top: 50%; transform: translate(-50%, -50%);
   width: 2px; height: 12px; border-radius: 2px; background: var(--pa-line-strong, var(--pa-line));
   pointer-events: none;
 }
@@ -8162,7 +8174,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 37.5%;
+  left: 20%;
   width: 1.5px;
   background: color-mix(in srgb, var(--pa-text) 28%, transparent);
   pointer-events: none;

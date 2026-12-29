@@ -493,6 +493,7 @@ function hookSkip(item) {
  *   text   —— 目标思维链不读变量、靠文字点名，就在思维链里提到邻居的那一行后面加一行点名
  * @param item {content, label, name, selfId?}
  * @param opts.srcCot 来源预设里，这条是否被思维链读到/提到（决定默认要不要挂）
+ * @param opts.textTarget 文字模式只向所选条目添加一行，变量接入仍走 cotId。
  * @param opts.viaVar 2.11.19 用户点「用变量接入」：不看文字提及，一定用变量接入 opts.cotId 指定的思维链（可以是不读变量的思维链）；
  *                    opts.line 是 getvar 放在思维链第几行之后（缺省时放在提到这一条的那一行后面）
  */
@@ -527,13 +528,16 @@ function hookIndex(draft, a) {
   const initId = "initId" in a ? a.initId : findInitEntry(draft);
   return a.hookIndex = { owners, readers, writers, groups, sections, initId, cotLike };
 }
-function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new Set(), varName: wantVar, question: wantQ, srcCot = null, allowSlot = true, collector = null, analysis = null, viaVar = false, cotId: wantCot = null, line: wantLine = null } = {}) {
+function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new Set(), varName: wantVar, question: wantQ, srcCot = null, allowSlot = true, collector = null, analysis = null, viaVar = false, textTarget = null, cotId: wantCot = null, line: wantLine = null } = {}) {
   const content = String(item.content || "");
   const why0 = hookSkip(item);
   if (why0) return why0;
   const a = analysis || analyze(draft);
   const cotSet = new Set(a.cotIds);
   const cotIds = a.cotIds.filter((id) => id !== item.selfId);
+  if (textTarget != null && (!textTarget || textTarget === item.selfId || !canWriteHook(draft, textTarget))) {
+    return { status: "invalid", on: false, text: "所选条目不可写，请刷新预览" };
+  }
   if (!cotIds.length) return { status: "nocot", on: false, text: "目标中未识别到开启的思维链。如名称特殊，可在「思维链」页手动指定后再缝合" };
   if (wantCot && !cotIds.includes(wantCot)) return { status: "nocot", on: false, text: "所选思维链未开启" };
   const index = hookIndex(draft, a);
@@ -567,7 +571,7 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const outer = enclosingTagsAt(draft, idx, a, item.selfId).filter((t) => !IGNORE_TAGS.has(t.key));
   const secLabel = (w) => w.comment ? `「${w.name}」分区` : `<${w.name}>`;
   // 用变量接入时，已被文字提及也照样接入（文字提及就是这时要换掉的写法）
-  if (!viaVar) {
+  if (!viaVar && !textTarget) {
     for (const [cid] of mentions) {
       if (cid === item.selfId) continue;
       const hit = tags.find((t) => mentionsTag(cotPlainText(draft.prompt(cid)?.content), t));
@@ -586,12 +590,12 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
     }
   }
   // ---- 找挂的位置：离得最近、已经和思维链连上的邻居
-  const near = neighborhood(draft, where, gid, 10, a).ids.filter((id) => id !== item.selfId && !cotSet.has(id));
+  const near = neighborhood(draft, where, gid, 10, a).ids.filter((id) => id !== textTarget && id !== item.selfId && !cotSet.has(id));
   const dist = (id) => Math.abs(positions.get(id) - idx);
   near.sort((x, y) => dist(x) - dist(y));
   let pick = null;
   for (const n of near) {
-    for (const m of a.macrosById.get(n)) {
+    for (const m of textTarget ? [] : a.macrosById.get(n)) {
       if (!m.name || !(m.op === "set" || m.op === "add") || isBlankValue(m.value)) continue;
       const cots = (a.vars.get(VAR_KEY(m))?.readers || []).filter((r) => cotSet.has(r) && varCots.includes(r) && (!wantCot || r === wantCot));
       if (cots.length) {
@@ -601,7 +605,7 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
     }
     if (pick || viaVar) break;
     for (const h of entryHandles(draft.prompt(n)).filter((x) => x.cjk)) {
-      const cid = cotIds.find((c2) => cotPlainText(draft.prompt(c2)?.content).includes(h.needle));
+      const cid = (textTarget ? [textTarget] : cotIds).find((c2) => cotPlainText(draft.prompt(c2)?.content).includes(h.needle));
       if (cid) {
         pick = { kind: "text", cotId: cid, needle: h.needle, neighbor: n, ref: h.ref };
         break;
@@ -632,26 +636,22 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
   const offHint = wantOn ? "" : collector ? `由「${collector}」统一发送，通常无需接入，默认不勾选` : "附近条目均未接入思维链，默认不勾选。需要模型重点考虑时再勾选";
   const common = { status: "hook", on: wantOn, neighborHooked, srcCot: !!srcCot, removeRange: reuse ? [reuse.start, reuse.end] : null, offHint };
   // ---- 目标思维链靠文字点名
-  if (!viaVar && (pick?.kind === "text" || !pick && !varCots.length)) {
-    const cotId = pick?.cotId || mainCotOf(draft, cotIds);
+  if (!viaVar && (textTarget || pick?.kind === "text" || !pick && !varCots.length)) {
+    const cotId = textTarget || pick?.cotId || mainCotOf(draft, cotIds);
     const cot = String(draft.prompt(cotId)?.content || "");
     const cotName = draft.prompt(cotId)?.name || cotId;
     const info = pick ? lineAround(cot, pick.needle) : null;
     // 没有点到邻居、但落在一个思维链没提到的区段里（众生相的 STORY_TONE）：点名整个区段，以后这个区段里的条目都会被想到
     const sec = !pick ? outer[outer.length - 1] : null;
-    const ref = sec ? sec.name : myRef;
     const question = wantQ ?? (reuse ? reuse.value.trim() : sec ? `如何落实 ${sec.name} 中开启的内容？具体体现在哪里？` : `${myRef}：本段如何落实？具体体现在哪里？`);
     const step = info ? null : nextStep(cot);
     const prefix = info?.prefix ?? step?.prefix ?? "- ";
-    const cotList = pick ? cotVersionsMentioning(draft, pick.needle, cotId, index) : [cotId];
     return {
-      ...common, mode: "text", cotId, cotIds: cotList, needle: pick?.needle || null, prefix, question, line: prefix + question.replace(/\n+/g, " "), varName: null, section: sec?.name || null,
+      ...common, mode: "text", removeRange: null, cotId, cotIds: [cotId], needle: pick?.needle || null,
+      targetContent: cot, active: draft.isActive(cotId), isCot: cotSet.has(cotId),
+      prefix, question, line: prefix + question.trim().replace(/[\r\n]+/g, " "), varName: null, section: sec?.name || null,
       on: common.on || !!sec && !!srcCot,
-      text: pick
-        ? `${why}目标的思维链通过文字提及条目，不读取变量。「${cotName}」提及了附近的 ${pick.ref}，在该行之后同样提及此条目${cotList.length > 1 ? `（${cotList.length} 个思维链版本同时添加）` : ""}`
-        : sec
-          ? `${why}目标的思维链通过文字提及条目，但未提及 ${secLabel(sec)}。可在「${cotName}」中添加一步提及整个区段，区段内开启的条目均会被考虑`
-          : `${why}目标的思维链通过文字提及条目，附近条目也未被提及。可在「${cotName}」末尾添加一行提及`
+      text: `${why}在「${cotName}」中添加一行`
     };
   }
   // ---- 目标思维链读变量
@@ -727,10 +727,10 @@ function planHookIndexed(draft, where, gid, item, { taken = /* @__PURE__ */ new 
 }
 /** 条目正文：拿掉来源自带的那句问句（避免重复），按挂法在末尾加问句 */
 function contentWithHook(content, hook) {
+  if (hook.mode === "text") return content;
   let c = String(content || "");
   if (hook.removeRange) c = c.slice(0, hook.removeRange[0]) + c.slice(hook.removeRange[1]);
   c = c.replace(/\s+$/, "");
-  if (hook.mode === "text") return c;
   const g = hook.scope === "global" ? "global" : "";
   if (hook.mode === "slot") return `${c}
 {{set${g}var::${hook.varName}::${hook.question}}}`;
@@ -759,17 +759,29 @@ function insertGetvar(text, anchorVar, macro) {
   }
   return s.replace(/\s+$/, "") + "\n" + macro + "\n";
 }
-function insertLine(text, needle, line) {
-  const s = String(text || "");
-  if (s.includes(line.trim())) return s;
-  const info = needle ? lineAround(s, needle) : null;
-  let pos;
-  if (info) pos = info.le;
-  else {
-    const close2 = /\n[ \t]*<\/[^>\n]+>[ \t]*\s*$/.exec(s);
-    pos = close2 ? close2.index : s.replace(/\s+$/, "").length;
-  }
-  return s.slice(0, pos) + "\n" + line + s.slice(pos);
+function canWriteHook(d, id) {
+  const p = d.prompt(id);
+  return !!p && !d.isMarker(id) && (p.content == null || typeof p.content === "string") && d.order.some((o) => o.identifier === id);
+}
+function textHookError(d, h) {
+  if (!canWriteHook(d, h.cotId) || String(d.prompt(h.cotId).content || "") !== h.targetContent || d.isActive(h.cotId) !== h.active)
+    return "目标条目已变化，请刷新预览";
+  if (!h.question.trim()) return "请输入要添加的内容";
+  if (h.targetContent.split("\n").some((line) => line.trim() === h.line.trim())) return "目标中已存在相同行，已跳过";
+  return "";
+}
+// 插入预览与实际写入共用定位结果，保留原来的换行与尾空白。
+function textHookPosition(h) {
+  const s = h.targetContent;
+  const info = h.needle && lineAround(s, h.needle);
+  const close = /(?:^|\r?\n)[ \t]*<\/[^>\n]+>[ \t]*\s*$/.exec(s);
+  if (info && (!close || info.ls < close.index)) return { pos: info.le - Number(s[info.le - 1] === "\r"), after: info.line.trim() };
+  return { pos: close ? close.index : s.trimEnd().length, close: close?.[0].trim() };
+}
+function insertHookLine(h) {
+  const s = h.targetContent, { pos } = textHookPosition(h);
+  const nl = s.includes("\r\n") ? "\r\n" : "\n";
+  return s.slice(0, pos) + (pos ? nl : "") + h.line + (!pos && s && !/^[\r\n]/.test(s) ? nl : "") + s.slice(pos);
 }
 /** 所有算思维链的条目（开着的、关着的"选一"版本都算） */
 function cotLikeIds(draft, region = cotRegion(draft)) {
@@ -779,22 +791,19 @@ function cotVersionsReading(draft, varName, first, index) {
   const list = index.cotLike.filter((id) => index.readers.get(varName)?.has(id));
   return [first, ...list.filter((x) => x !== first)].filter(Boolean);
 }
-function cotVersionsMentioning(draft, needle, first, index) {
-  if (!needle) return [first];
-  const list = index.cotLike.filter((id) => cotPlainText(draft.prompt(id)?.content).includes(needle));
-  return [first, ...list.filter((x) => x !== first)].filter(Boolean);
-}
 /** 在思维链里加读取/点名、在初始化条目里加清空。条目正文要先用 contentWithHook 写好。 */
 function applyHook(draft, hook) {
   const cot = draft.prompt(hook.cotId);
   if (!cot) return { ok: false };
   if (hook.mode === "append" || hook.mode === "slot") return { ok: true, cotName: cot.name, inited: false }; // 思维链本来就读这个变量
-  const targets = (hook.cotIds || [hook.cotId]).map((id) => draft.prompt(id)).filter(Boolean);
   if (hook.mode === "text") {
-    for (const c2 of targets) c2.content = insertLine(c2.content, hook.needle, hook.line);
-    return { ok: true, cotName: cot.name + (targets.length > 1 ? ` 等 ${targets.length} 个版本` : ""), inited: false };
+    const error = textHookError(draft, hook);
+    if (error) return { ok: false, error };
+    cot.content = insertHookLine(hook);
+    return { ok: true, cotName: cot.name, inited: false };
   }
   const g = hook.scope === "global" ? "global" : "";
+  const targets = (hook.cotIds || [hook.cotId]).map((id) => draft.prompt(id)).filter(Boolean);
   const macro = `{{get${g}var::${hook.varName}}}`;
   for (const c2 of targets) {
     if (Number.isInteger(hook.line) && c2 === cot && !String(c2.content || "").includes(macro)) {

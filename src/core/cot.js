@@ -42,7 +42,7 @@ function cotRegion(draft) {
   return set;
 }
 function isCotEntry(draft, id, manual = draft.cotManual || {}, preparedRegion = null) {
-  if (manual[id] !== void 0) return !!manual[id];
+  if (Object.hasOwn(manual, id) && manual[id] !== void 0) return !!manual[id];
   const p = draft.prompt(id);
   if (!p) return false;
   if ((preparedRegion || cotRegion(draft)).has(id)) return true;
@@ -162,7 +162,7 @@ function analyzeIndexed(draft, manual) {
   const active = order.filter((id) => draft.isActive(id));
   const activeSet = new Set(active);
   const region = cotRegion(draft);
-  const cotIds = active.filter((id) => String(draft.prompt(id)?.content || "").trim() && isCotEntry(draft, id, manual, region));
+  const cotIds = active.filter((id) => !draft.isMarker(id) && String(draft.prompt(id)?.content || "").trim() && isCotEntry(draft, id, manual, region));
   const cotSet = new Set(cotIds);
   const vars = /* @__PURE__ */ new Map();
   const touch = (name) => {
@@ -223,9 +223,9 @@ function analyzeIndexed(draft, manual) {
     return tagCache.get(id);
   };
   const cotTexts = new Map(cotIds.map((c2) => [c2, cotPlainText(draft.prompt(c2)?.content)]));
-  const findMention = (id) => {
+  const findMention = (id, targets = cotIds) => {
     const tags = [...tagsOf(id)].filter((t) => !IGNORE_TAGS.has(t));
-    for (const c2 of cotIds) {
+    for (const c2 of targets) {
       if (c2 === id) continue;
       const hit = tags.find((t) => mentionsTag(cotTexts.get(c2), t));
       if (hit) return { cot: c2, via: hit };
@@ -233,7 +233,7 @@ function analyzeIndexed(draft, manual) {
     // 中文：思维链原文里直接写到了这条的标签 / [标题] / 名字
     const hs = entryHandles(draft.prompt(id)).filter((h) => h.cjk);
     if (hs.length) {
-      for (const c2 of cotIds) {
+      for (const c2 of targets) {
         if (c2 === id) continue;
         const h = hs.find((x) => cotTexts.get(c2).includes(x.needle));
         if (h) return { cot: c2, via: h.ref };
@@ -253,15 +253,17 @@ function analyzeIndexed(draft, manual) {
       enclosing.set(id, secs.filter((x) => x.openIdx < i && i < x.closeIdx).sort((a2, b2) => a2.openIdx - b2.openIdx));
     }
   }
-  const findEnclosingMention = (id) => {
+  const findEnclosingMention = (id, targets = cotIds) => {
     const secs = (enclosing.get(id) || []).filter((x) => !IGNORE_TAGS.has(x.key));
     for (let i = secs.length - 1; i >= 0; i--) {
-      for (const c2 of cotIds) {
+      for (const c2 of targets) {
         if (mentionsTag(cotTexts.get(c2), secs[i].key) || CJK.test(secs[i].name) && cotTexts.get(c2).includes(secs[i].name)) return { cot: c2, via: `${secs[i].name}（外层分区）` };
       }
     }
     return null;
   };
+  const mentionFor = (id, target) => findMention(id, [target]) || findEnclosingMention(id, [target]);
+  const overrides = draft.cotMentionOverrides || {};
   for (const id of active) {
     if (cotSet.has(id) || draft.isMarker(id)) continue;
     const p = draft.prompt(id);
@@ -303,7 +305,14 @@ function analyzeIndexed(draft, manual) {
       const m = findEnclosingMention(id);
       if (m) hit = { level: "mention", via: m.via, cot: m.cot };
     }
-    coverage.set(id, hit || { level: "none", via: "", cot: "" });
+    const auto = hit || { level: "none", via: "", cot: "" };
+    const target = Object.hasOwn(overrides, id) && overrides[id];
+    // 只覆盖展示关系。间接读取仍然只按真实正文计算。
+    if (target && (auto.level === "mention" || auto.level === "none")) {
+      coverage.set(id, cotSet.has(target)
+        ? { level: "mention", manual: true, cot: target, via: mentionFor(id, target)?.via || "", auto }
+        : { ...auto, invalid: true });
+    } else coverage.set(id, auto);
   }
   const allReaders = /* @__PURE__ */ new Map();
   // 名字只差大小写或空格的变量：酒馆变量名区分大小写，{{setvar::NSFWcot}} 和 {{getvar::NSFWCoT}} 是两个变量
@@ -344,6 +353,6 @@ function analyzeIndexed(draft, manual) {
   }
   // 同时开着几套思维链：开启条目里单独一行的 <thinking>、<think>、<ECoT> 这类开头各算一套
   const openers = active.filter((id) => !draft.isMarker(id) && /^[ \t]*<\s*(?:thinking|think|[\w-]*cot[\w-]*)\s*>[ \t]*$/im.test(String(draft.prompt(id)?.content || "")));
-  return { cotIds, vars, cot, coverage, issues, optional, activeSet, openers, macrosById, positions, sections, region, order };
+  return { cotIds, vars, cot, coverage, mentionFor, issues, optional, activeSet, openers, macrosById, positions, sections, region, order };
 }
 

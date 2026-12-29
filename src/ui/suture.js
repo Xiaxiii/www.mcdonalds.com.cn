@@ -1381,6 +1381,7 @@ function mountSuture(page, app) {
     }
     if (!entries.length) return;
     const tgtProf = profilePreset(d);
+    const previewRev = d.rev;
     const targetVars = d.withReadIndex(() => hookIndex(d, tgtProf.a));
     const complete = spec ? null : sourceGroups(entries);
     const posCache = /* @__PURE__ */ new Map();
@@ -1497,8 +1498,7 @@ function mountSuture(page, app) {
       const more = (h.cotIds || []).length > 1 ? `（共 ${h.cotIds.length} 个思维链版本）` : "";
       let detail = "";
       if (it.hookOn && h.mode === "text") {
-        detail = `<label class="pa-field pa-field-wide"><span>在「${cotName}」中添加一行${more}</span><input class="pa-input" data-c="hq" value="${esc(h.question)}"></label>
-            <small>${h.needle ? `添加在提到 ${esc(h.needle)} 的一行之后` : "添加在思维链末尾"}。条目正文不变。</small>`;
+        detail = hookFields(d, h, true);
       } else if (it.hookOn && (h.mode === "append" || h.mode === "slot")) {
         detail = `<label class="pa-field pa-field-wide"><span>${h.mode === "slot" ? "登记的问句" : "追加的内容"}</span><input class="pa-input" data-c="hq" value="${esc(h.question)}"></label>
             <small>条目末尾添加 {{${h.mode === "slot" ? "setvar" : "addvar"}::${esc(h.varName)}::…}}。「${cotName}」已读取「${esc(h.varName)}」，思维链不变。</small>`;
@@ -1533,7 +1533,7 @@ function mountSuture(page, app) {
       const srcCot = it.desc?.cot ? ["var", "chain", "mention"].includes(it.desc.cot.level) : null;
       const collectors = chosen.want?.shape === "wrap" && chosen.want.varName === t.varName ? t.readerIds.filter((r) => !isCotEntry(d, r)) : [];
       try {
-        it.hook = planHook(d, where, gid, { content: chosen.content, name: it.src.name, label: planFix.label }, { taken, varName: it.choice.hookVar || void 0, question: it.choice.hookQ ?? void 0, srcCot, allowSlot: mode === "slot" || planFix.slotAllowed, collector: collectors.length ? d.prompt(collectors[0])?.name : null, analysis });
+        it.hook = planHook(d, where, gid, { content: chosen.content, name: it.src.name, label: planFix.label }, { taken, textTarget: it.choice.textTarget, varName: it.choice.hookVar || void 0, question: it.choice.hookQ ?? void 0, srcCot, allowSlot: mode === "slot" || planFix.slotAllowed, collector: collectors.length ? d.prompt(collectors[0])?.name : null, analysis });
       } catch (e) {
         console.warn("[麦当劳] 思维链检查失败", e);
         it.hook = { status: "skip", on: false, text: "思维链检查出错，已跳过" };
@@ -1542,6 +1542,7 @@ function mountSuture(page, app) {
       if (it.autoHook && it.choice.hook === void 0) it.choice.hook = !!it.hook.on;
       // 1.4.1：默认不接入（每接入一条，思维链就多一问，思考时间变长）；推荐与否见 hook.on，由顶部「推荐接入」一键勾选
       it.hookOn = it.hook.status === "hook" && !!it.choice.hook;
+      if (it.hookOn && it.hook.mode === "text") it.choice.textTarget = it.hook.cotId;
       it.finalContent = it.hookOn ? contentWithHook(chosen.content, it.hook) : chosen.content;
       // 两边差异提醒（不管哪种缝法都要知道的）
       const warns = [];
@@ -1682,7 +1683,7 @@ function mountSuture(page, app) {
       if (!g) return;
       for (const it of hookable()) {
         it.choice.hook = g === "hook-all" ? true : g === "hook-rec" ? !!it.hook.on && it.enabled : false;
-        it.manual = null;
+        if (it.hook.mode !== "text") it.manual = null;
       }
       box.innerHTML = renderItems();
       paintHookBar();
@@ -1721,6 +1722,26 @@ function mountSuture(page, app) {
     });
     grpSel?.addEventListener("change", () => applyGrp(grpSel.value));
     grpName?.addEventListener("input", paintSum);
+    box.addEventListener("input", (e) => {
+      if (e.target.dataset.c !== "hq") return;
+      const art = e.target.closest(".pa-item");
+      const it = items[Number(art.dataset.i)];
+      if (it.hook.mode !== "text") return;
+      it.choice.hookQ = e.target.value;
+      editHookQuestion(it.hook, it.choice.hookQ, art);
+    });
+    box.addEventListener("click", async (e) => {
+      const btn = e.target.closest("[data-text-target]");
+      if (!btn) return;
+      const art = btn.closest(".pa-item");
+      const it = items[Number(art.dataset.i)];
+      const targetId = await chooseCotEntries(d, "write", null, it.hook.cotId);
+      if (!targetId || !art.isConnected) return;
+      it.choice.textTarget = targetId;
+      it.choice.hookQ = it.hook.question;
+      rerender(art, it);
+      paintHookBar();
+    });
     body.querySelector("[data-g=from]").addEventListener("change", (e) => {
       settings().nameWithSource = e.target.checked;
       saveSettings();
@@ -1760,8 +1781,9 @@ function mountSuture(page, app) {
       if (c2 === "extras") it.choice.keepExtras = e.target.checked;
       if (c2 === "hook") it.choice.hook = e.target.checked;
       if (c2 === "hv") it.choice.hookVar = e.target.value.replace(/[{}:：\s]/g, "");
+      if (c2 === "hq" && it.hook.mode === "text") return;
       if (c2 === "hq") it.choice.hookQ = e.target.value.trim() || void 0;
-      it.manual = null;
+      if (c2 !== "hook" || it.hook.mode !== "text") it.manual = null;
       rerender(art, it);
       paintHookBar();
       if (c2 === "mode") paintModeBar();
@@ -1779,6 +1801,17 @@ function mountSuture(page, app) {
       label: "确认缝合",
       kind: "primary",
       validate: () => {
+        const lines = new Set();
+        const current = target();
+        for (const it of items) {
+          if (!it.choice.hook || !it.choice.textTarget) continue;
+          const h = it.hook;
+          const stale = current !== d || d.rev !== previewRev || !it.hookOn || h.mode !== "text" || h.cotId !== it.choice.textTarget;
+          const key = JSON.stringify([h.cotId, h.line?.trim()]);
+          const error = stale ? "目标已变化，请重新打开缝合预览" : textHookError(d, h) || (lines.has(key) && "同一目标有重复问句");
+          if (error) { toast(`${nameOf(it)} · ${error}`, "warning"); return false; }
+          lines.add(key);
+        }
         if (grpSel?.value === "new" && !grpName.value.trim()) {
           const det = grpName.closest(".pa-acc[data-acc]");
           if (det && !det.classList.contains("open")) accSet(det, true, body.querySelector("[data-g=more]"));
@@ -1834,7 +1867,8 @@ function mountSuture(page, app) {
         const h = { ...it.hook };
         const content = x.prompt(newIds[i])?.content || "";
         if (h.mode !== "text" && !content.includes(`var::${h.varName}::`)) return; // 手动改正文时删掉了问句，就不挂
-        if (h.mode === "text") h.line = h.prefix + String(h.question || "").replace(/\n+/g, " ");
+        // 预览已逐项核对。前一条可能刚写入同一目标，在最新正文中继续定位。
+        if (h.mode === "text") h.targetContent = String(x.prompt(h.cotId).content || "");
         const key = `${h.cotId}|${h.mode === "text" ? h.needle || "" : h.anchorVar || ""}`;
         if (chain.has(key)) {
           if (h.mode === "text") h.needle = chain.get(key);

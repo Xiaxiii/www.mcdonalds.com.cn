@@ -7,6 +7,7 @@ var DEFAULTS = {
   balanceAuto: false,
   schemes: [],
   cotManual: {},
+  cotMentionOverrides: {},
   replyGuard: {},
   variableWatch: false,
   keepClickOrder: true,
@@ -277,7 +278,12 @@ function livePresetSig(name, texts) {
 }
 // 让核心逻辑（缝合、接入思维链）也认得「思维链」页里手动指定的思维链
 function attachCotManual(d) {
-  Object.defineProperty(d, "cotManual", { configurable: true, get: () => settings().cotManual?.[d.name] || {} });
+  for (const key of ["cotManual", "cotMentionOverrides"]) {
+    Object.defineProperty(d, key, { configurable: true, get: () => {
+      const map = settings()[key];
+      return map && Object.hasOwn(map, d.name) ? map[d.name] || {} : {};
+    } });
+  }
   Object.defineProperty(d, "groupGate", { configurable: true, get: groupGateActive });
   return d;
 }

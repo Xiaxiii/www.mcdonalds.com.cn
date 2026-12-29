@@ -45,6 +45,126 @@ async function repairAllVariables(d, manual = {}) {
   toast(`已修改：整理包裹 ${normalized.length} 个，新增读取 ${byAnchor.size} 条`, "success");
 }
 
+// 手动身份、文字关联和添加一行共用搜索列表，确认前只改临时选择。
+function cotEntryLabel(d, id, index) {
+  const group = d.group(d.groupOf(id))?.name || "未分组";
+  return `${d.prompt(id)?.name || id} · ${group} · #${index + 1}`;
+}
+async function chooseCotEntries(d, mode, source = null, current = null) {
+  const multi = mode === "mark", link = mode === "link";
+  const a = analyze(d), cots = new Set(a.cotIds);
+  const cov = a.coverage.get(source), auto = cov?.auto || cov;
+  const selected = new Set();
+  const rows = d.withReadIndex(() => d.order.flatMap(({ identifier: id }, i) => {
+    const p = d.prompt(id), cot = cots.has(id), active = d.isActive(id);
+    if (id === source || !p || d.isMarker(id)) return [];
+    if (multi ? cot || !active : link ? !cot : p.content != null && typeof p.content !== "string") return [];
+    const disabled = multi && !String(p.content || "").trim();
+    const hit = link && a.mentionFor(source, id);
+    const note = disabled ? "正文为空，无法指定" : link ? hit ? `匹配 ${hit.via}` : "未检测到对应文字" : multi ? "" : !active ? "已关闭" : cot ? "思维链" : "普通条目";
+    const label = cotEntryLabel(d, id, i);
+    return [{ id, label, note, disabled, rank: link ? Number(!hit) : Number(!cot) + Number(!active) }];
+  }).sort((x, y) => x.rank - y.rank));
+  if (current && rows.some((r) => r.id === current)) selected.add(current);
+  const info = link ? `<div>当前条目 · ${esc(d.prompt(source)?.name || source)}</div>
+    <div>自动识别 · ${auto?.cot ? esc(auto.via) + " → " + esc(d.prompt(auto.cot)?.name || auto.cot) : "未提及"}</div>
+    <p class="pa-hint">仅修改插件中的关联，不会修改任何条目的正文。</p>` : "";
+  const body = el(`<div class="pa-form pa-cot-choices">${info}
+    <input class="pa-input" type="search" aria-label="搜索条目名称或分组" placeholder="搜索条目名称或分组">
+    <div class="pa-cot-options" role="group" aria-label="候选条目">${rows.map((r) => `<label class="pa-cot-option">
+      <input type="${multi ? "checkbox" : "radio"}" name="cot-choice" value="${esc(r.id)}" ${selected.has(r.id) ? "checked" : ""} ${r.disabled ? "disabled" : ""}>
+      <span>${esc(r.label)}<small class="pa-dim">${esc(r.note)}</small></span></label>`).join("")}
+      <p class="pa-hint" ${rows.length ? "hidden" : ""}>没有可选条目</p>
+    </div></div>`);
+  const options = [...body.querySelectorAll(".pa-cot-option")];
+  body.querySelector("input[type=search]").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLowerCase();
+    options.forEach((o, i) => { o.hidden = !rows[i].label.toLowerCase().includes(q); });
+    body.querySelector(".pa-cot-options p").hidden = options.some((o) => !o.hidden);
+  });
+  const validate = () => {
+    const fresh = analyze(d);
+    const ok = selected.size && drafts.get(d.name) === d && d.withReadIndex(() => [...selected].every((id) =>
+      multi ? d.isActive(id) && !d.isMarker(id) && !fresh.cotIds.includes(id) && String(d.prompt(id)?.content || "").trim()
+        : link ? fresh.cotIds.includes(id) && ["mention", "none"].includes(fresh.coverage.get(source)?.level)
+        : canWriteHook(d, id) && id !== source));
+    if (!ok) toast("条目已变化，请重新选择", "warning");
+    return !!ok;
+  };
+  return sheet({ title: multi ? "手动指定思维链" : link ? "修改文字提及关联" : "添加到条目",
+    body, wide: true, noFocus: true, onMount: (w) => {
+      const btn = w.querySelector(".pa-sheet-actions .pa-btn-primary");
+      const paint = () => {
+        btn.disabled = !selected.size;
+        if (multi) btn.textContent = `确认指定 ${selected.size} 项`;
+      };
+      body.addEventListener("change", ({ target }) => {
+        if (target.name !== "cot-choice") return;
+        if (!multi) selected.clear();
+        if (target.checked) selected.add(target.value);
+        else selected.delete(target.value);
+        paint();
+      });
+      paint();
+    }, actions: [
+      ...(link && (cov?.manual || cov?.invalid) ? [{ label: "恢复自动识别", value: false }] : []),
+      { label: "取消", value: null },
+      { label: link ? "保存关联" : "确认", kind: "primary", validate, value: () => multi ? [...selected] : [...selected][0] }
+    ] });
+}
+
+function hookPreview(h) {
+  const at = textHookPosition(h);
+  const where = at.after ? `在「${at.after}」之后` : at.close ? `在 ${at.close} 之前` : "在正文末尾";
+  return `${where}\n${h.line}`;
+}
+function hookFields(d, h, stitch = false) {
+  const label = cotEntryLabel(d, h.cotId, d.order.findIndex((o) => o.identifier === h.cotId));
+  return `<div class="pa-field pa-field-wide"><span>添加到条目</span>
+    <button type="button" class="pa-btn pa-cot-target" aria-haspopup="dialog" data-text-target="${esc(h.cotId)}">${esc(label)} ▾</button></div>
+    <label class="pa-field pa-field-wide"><span>添加内容</span><input class="pa-input" ${stitch ? 'data-c="hq"' : 'data-h="q"'} value="${esc(h.question)}"></label>
+    <div class="pa-cot-preview" data-text-preview>${esc(hookPreview(h))}</div>
+    <small class="pa-hint">本次只写入所选条目。${!h.active ? "条目已关闭，不会自动开启。" : ""}${!h.isCot && h.active ? "只添加文字，不会将它指定为思维链。" : ""}</small>`;
+}
+function editHookQuestion(h, value, box) {
+  h.question = value;
+  h.line = h.prefix + value.trim().replace(/[\r\n]+/g, " ");
+  box.querySelector("[data-text-preview]").textContent = hookPreview(h);
+}
+async function addTextHook(d, id, h) {
+  const p = d.prompt(id), source = p.content;
+  const plan = (target) => planHook(d, { after: id }, d.groupOf(id), { content: p.content, name: p.name, selfId: id }, { textTarget: target, question: h.question });
+  const body = el(`<div class="pa-form">${hookFields(d, h)}</div>`);
+  body.addEventListener("input", (e) => editHookQuestion(h, e.target.value, body));
+  body.addEventListener("click", async (e) => {
+    if (!e.target.closest("[data-text-target]")) return;
+    const target = await chooseCotEntries(d, "write", id, h.cotId);
+    if (!target) return;
+    const next = plan(target);
+    if (next.mode !== "text") return toast(next.text, "warning");
+    h = next;
+    body.innerHTML = hookFields(d, h);
+  });
+  const validate = () => {
+    const err = textHookError(d, h);
+    if (err) { toast(err, "warning"); return false; }
+    const now = plan(h.cotId);
+    if (drafts.get(d.name) !== d || !d.isActive(id) || d.prompt(id)?.content !== source || now.mode !== "text" || now.line !== h.line || now.needle !== h.needle || now.isCot !== h.isCot) {
+      toast("条目已变化，请重新打开预览", "warning");
+      return false;
+    }
+    return true;
+  };
+  const ok = await sheet({ title: `将「${p.name}」接入思维链`, body, wide: true, noFocus: true, actions: [
+    { label: "取消", value: null }, { label: "用变量接入", value: "var" },
+    { label: "确认添加", kind: "primary", validate, value: true }
+  ] });
+  if (ok === "var") return varHookDialog(d, id, { cotId: h.isCot ? h.cotId : null });
+  if (!ok) return;
+  mutate(d, `添加一行：${p.name}`, (x) => applyHook(x, h));
+  toast(`已添加到「${d.prompt(h.cotId).name}」`, "success");
+}
+
 async function hookExistingDialog(d, id) {
   const p = d.prompt(id);
   if (!p) return;
@@ -54,21 +174,17 @@ async function hookExistingDialog(d, id) {
     await sheet({ place: "center", title: p.name, body: `<p class="pa-p">${esc(plan0.text)}</p>`, actions: [{ label: "确定", value: true }] });
     return;
   }
+  if (plan0.mode === "text") return addTextHook(d, id, plan0);
   const initId = findInitEntry(d);
   const cotName = esc(d.prompt(plan0.cotId)?.name || "");
   let how;
-  if (plan0.mode === "text") how = `<label class="pa-field"><span>在「${cotName}」中添加一行</span><input class="pa-input" data-h="q" value="${esc(plan0.question)}"></label>
-      <p class="pa-hint">${plan0.needle ? `添加在提到 ${esc(plan0.needle)} 的一行之后` : "添加在思维链末尾"}。条目正文不变。</p>`;
-  else if (plan0.mode === "append") how = `<label class="pa-field"><span>追加的内容</span><input class="pa-input" data-h="q" value="${esc(plan0.question)}"></label>
+  if (plan0.mode === "append") how = `<label class="pa-field"><span>追加的内容</span><input class="pa-input" data-h="q" value="${esc(plan0.question)}"></label>
       <p class="pa-hint">「${esc(p.name)}」末尾添加 {{addvar::${esc(plan0.varName)}::内容}}。思维链已读取该变量，不改动。</p>`;
   else how = `<label class="pa-field"><span>问句变量</span><input class="pa-input" data-h="v" value="${esc(plan0.varName)}"></label>
       <label class="pa-field"><span>思维链中的问句</span><input class="pa-input" data-h="q" value="${esc(plan0.question)}"></label>
       <p class="pa-hint">「${esc(p.name)}」末尾添加 {{setvar::变量::问句}}；${initId ? `「${esc(d.prompt(initId)?.name)}」中添加一行清空` : "未找到初始化条目，不添加清空"}；「${cotName}」中${plan0.anchorVar ? `在 {{getvar::${esc(plan0.anchorVar)}}} 之后` : ""}添加一行读取。${plan0.removeRange ? "沿用条目里原有的问句。" : ""}</p>`;
   const body = el(`<div class="pa-form"><p class="pa-p">${esc(plan0.text)}。</p>${(plan0.warns || []).map((w) => `<p class="pa-warn">${esc(w)}</p>`).join("")}${how}</div>`);
-  // 2.11.19 思维链靠文字提及时，也可改用变量接入
-  const alt = plan0.mode === "text" ? [{ label: "用变量接入", value: "var" }] : [];
-  const ok = await sheet({ title: `将「${p.name}」接入思维链`, place: "center", body, wide: true, actions: [{ label: "取消", value: null }, ...alt, { label: "接入", kind: "primary", value: (w) => ({ v: (w.querySelector("[data-h=v]")?.value || "").replace(/[{}:：\s]/g, ""), q: (w.querySelector("[data-h=q]")?.value || "").trim() }) }] });
-  if (ok === "var") return varHookDialog(d, id, { cotId: plan0.cotId });
+  const ok = await sheet({ title: `将「${p.name}」接入思维链`, place: "center", body, wide: true, actions: [{ label: "取消", value: null }, { label: "接入", kind: "primary", value: (w) => ({ v: (w.querySelector("[data-h=v]")?.value || "").replace(/[{}:：\s]/g, ""), q: (w.querySelector("[data-h=q]")?.value || "").trim() }) }] });
   if (!ok) return;
   const plan = planHook(d, { after: id }, gid, { content: p.content, name: p.name, selfId: id }, { varName: ok.v && ok.v !== plan0.varName ? ok.v : void 0, question: ok.q || void 0 });
   if (plan.status !== "hook") return toast(plan.text);
@@ -429,10 +545,15 @@ function mountCot(page, app) {
   const picker = presetPicker(page.querySelector(".pa-picker-slot"), (n) => setFocusPreset(n), { use: true });
   // 2.7.7 变量检查只在「检查 → 变量」页，正文格式只在「检查 → 回复」页
   // 2.12.20「一键修复变量读取」只在有待核对的变量读取时出现在结论卡里，工具栏不再有无上下文的「修复」
-  const manualFor = (name) => {
+  const updateCot = (d, key, changes) => {
+    if (drafts.get(d.name) !== d) return toast("预设已变化，请重新打开", "warning");
     const s = settings();
-    if (!s.cotManual[name]) s.cotManual[name] = {};
-    return s.cotManual[name];
+    const next = { ...d[key], ...changes };
+    for (const id of Object.keys(next)) if (next[id] === null) delete next[id];
+    s[key] = { ...s[key], [d.name]: next };
+    draftMemo.delete(d);
+    saveSettings();
+    render();
   };
   let lastSig = "";
   let lastCtx = null;
@@ -455,11 +576,13 @@ function mountCot(page, app) {
       out += `<div class="pa-cov-group" style="--n:${byGroup.get(gname).length}"><h4>${esc(gname)}</h4>`;
       for (const [id, c2] of byGroup.get(gname)) {
         const [cls, label] = LEVEL[c2.level];
-        const via = c2.level === "none" ? "" : `${esc(c2.via)} → ${nm(c2.cot)}`;
+        const via = c2.manual ? `手动关联 → ${nm(c2.cot)}${c2.via ? "" : "（未检测到对应文字）"}`
+          : (c2.invalid ? "原关联已失效 · " : "") + (c2.level === "none" ? (c2.invalid ? "未提及" : "") : `${esc(c2.via)} → ${nm(c2.cot)}`);
+        const link = c2.level === "mention" || c2.invalid ? `<button class="pa-link" data-mention-link="${esc(id)}">修改关联</button>` : "";
         const act = c2.level === "none" ? `<button class="pa-btn pa-btn-soft pa-hookbtn" data-hook="${esc(id)}">接入思维链</button>`
           : c2.level === "mention" ? `<button class="pa-link" data-varhook="${esc(id)}" data-cot="${esc(c2.cot)}">用变量接入</button>`
           : c2.level === "var" ? `<button class="pa-link pa-unhookbtn" data-unhook="${esc(id)}">取消接入</button>` : "";
-        out += `<div class="pa-cov"><span class="pa-lv ${cls}">${label}</span><span class="pa-cov-name" title="${nm(id)}">${nm(id)}</span>${via ? `<small>${via}</small>` : ""}${act}</div>`;
+        out += `<div class="pa-cov"><span class="pa-lv ${cls}">${c2.manual ? "手动关联" : label}</span><span class="pa-cov-name" title="${nm(id)}">${nm(id)}</span>${via ? `<small>${via}</small>` : ""}<div class="pa-cov-actions">${link}${act}</div></div>`;
       }
       out += "</div>";
     }
@@ -477,8 +600,8 @@ function mountCot(page, app) {
     }
     picker.set(d.name);
     // 2.7.8 分析结果按预设改动缓存（手动指定的思维链也算在缓存键里）；条目名查索引
-    const manual = manualFor(d.name);
-    const manualKey = JSON.stringify(manual || {});
+    const manual = d.cotManual;
+    const manualKey = JSON.stringify([manual, d.cotMentionOverrides]);
     const sig = `${draftId(d)}|${d.rev}|${manualKey}`;
     if (sig === lastSig && box.firstElementChild) return;
     lastSig = sig;
@@ -516,7 +639,7 @@ function mountCot(page, app) {
         // 写入方是思维链本身，或变量名以 cot 结尾：内容是思考步骤，要由思维链读，不能补成普通读取
         const forCot = i.kind === "cotfrag" || i.ids.every((id) => a.cotIds.includes(id));
         // 读它的是另一套关着的思维链时，不提供「开启」：会同时开两套思维链
-        const offCot = forCot ? (i.readersOff || []).filter((id) => isCotEntry(d, id, manualFor(d.name))) : [];
+        const offCot = forCot ? (i.readersOff || []).filter((id) => isCotEntry(d, id, d.cotManual)) : [];
         const offIds = (i.readersOff || []).filter((id) => !offCot.includes(id));
         const off = (i.readersOff || []).map((id) => `「${nm(id)}」`).join("");
         const tag = similar.length ? "名字对不上" : off ? "读取它的条目关着" : forCot ? "思维链没读" : "没有条目读取";
@@ -564,7 +687,7 @@ function mountCot(page, app) {
     }
     html += "</div>";
     html += `<div class="pa-row-head"><h3 class="pa-h">开启条目与思维链的关联</h3>${a.cotIds.length ? `<button class="pa-link" data-batchhook="1">批量用变量接入</button>` : ""}</div>
-            <p class="pa-hint">仅需为文风、人设、核心玩法等重点条目接入思维链；接入过多会增加思考耗时。</p>
+            <p class="pa-hint">手动指定可多选。修改关联只影响插件识别。添加一行只写入所选条目，接入过多会增加思考耗时。</p>
             <div class="pa-seg pa-seg-s" role="tablist">
                 ${[["none", `未提及 ${counts.none}`], ["mention", `文字提及 ${counts.mention}`], ["ok", `变量读到 ${counts.var + counts.chain}`], ["all", "全部"]].map(([k, l]) => `<button type="button" role="tab" aria-selected="${st.filter === k}" data-f="${k}" class="${st.filter === k ? "on" : ""}">${l}</button>`).join("")}
             </div>`;
@@ -575,20 +698,19 @@ function mountCot(page, app) {
     }
     box.innerHTML = html;
   }
-  const a0 = (d) => analyze(d, manualFor(d.name));
   box.addEventListener("click", async (e) => {
     const d = getDraft(focusPreset());
-    if (e.target.closest("[data-repair-all]")) { try { await repairAllVariables(d, manualFor(d.name)); } catch(err) { toast("修复失败："+err.message,"error"); } return; }
+    if (e.target.closest("[data-repair-all]")) { try { await repairAllVariables(d, d.cotManual); } catch(err) { toast("修复失败："+err.message,"error"); } return; }
     const repair = e.target.closest("[data-repair]");
-    if (repair) { try { await repairVariableDialog(d, repair.dataset.repair, manualFor(d.name)); } catch(err) { toast(err.message, "error"); } return; }
+    if (repair) { try { await repairVariableDialog(d, repair.dataset.repair, d.cotManual); } catch(err) { toast(err.message, "error"); } return; }
     const cr = e.target.closest("[data-cotread]");
-    if (cr) { try { await cotReadDialog(d, cr.dataset.cotread, manualFor(d.name)); } catch(err) { toast(err.message, "error"); } return; }
+    if (cr) { try { await cotReadDialog(d, cr.dataset.cotread, d.cotManual); } catch(err) { toast(err.message, "error"); } return; }
     const rn = e.target.closest("[data-rename]");
     if (rn) { try { await renameWritesDialog(d, rn.dataset.rename, rn.dataset.to); } catch(err) { toast(err.message, "error"); } return; }
     const hk = e.target.closest("[data-hook]");
     if (hk) { try { await hookExistingDialog(d, hk.dataset.hook); } catch(err) { toast("接入思维链失败：" + err.message, "error"); } return; }
     const uh = e.target.closest("[data-unhook]");
-    if (uh) { try { await unhookDialog(d, uh.dataset.unhook, manualFor(d.name)); } catch(err) { toast("取消接入失败：" + err.message, "error"); } return; }
+    if (uh) { try { await unhookDialog(d, uh.dataset.unhook, d.cotManual); } catch(err) { toast("取消接入失败：" + err.message, "error"); } return; }
     const vh = e.target.closest("[data-varhook]");
     if (vh) { try { await varHookDialog(d, vh.dataset.varhook, { cotId: vh.dataset.cot }); } catch(err) { toast("用变量接入失败：" + err.message, "error"); } return; }
     const cp = e.target.closest("[data-cotpick]");
@@ -633,21 +755,21 @@ function mountCot(page, app) {
     }
     const go = e.target.closest("[data-goto]");
     if (go) return app.showOrganize(go.dataset.goto.split("|"));
+    const link = e.target.closest("[data-mention-link]");
+    if (link) {
+      const id = link.dataset.mentionLink;
+      const c = analyze(d).coverage.get(id);
+      const target = await chooseCotEntries(d, "link", id, c?.invalid ? null : c?.cot);
+      if (target != null) updateCot(d, "cotMentionOverrides", { [id]: target || null });
+      return;
+    }
     if (e.target.closest("[data-markpick]")) {
-      const cot = new Set(a0(d).cotIds);
-      const items = d.order.filter((o) => o.enabled !== false && !cot.has(o.identifier) && !d.isMarker(o.identifier)).map((o) => ({ label: d.prompt(o.identifier)?.name || o.identifier, value: o.identifier }));
-      const id = await pickBox("选择思维链条目", items);
-      if (!id) return;
-      manualFor(d.name)[id] = true;
-      saveSettings();
-      return render();
+      const ids = await chooseCotEntries(d, "mark");
+      if (ids?.length) updateCot(d, "cotManual", Object.fromEntries(ids.map((id) => [id, true])));
+      return;
     }
     const mk = e.target.closest("[data-mark]");
-    if (mk) {
-      manualFor(d.name)[mk.dataset.mark] = mk.dataset.v === "1";
-      saveSettings();
-      render();
-    }
+    if (mk) updateCot(d, "cotManual", { [mk.dataset.mark]: mk.dataset.v === "1" });
   });
   const off = onDraftChange((name, kind) => {
     if (kind !== "status" && name === focusPreset() && draftViewVisible(page)) render();

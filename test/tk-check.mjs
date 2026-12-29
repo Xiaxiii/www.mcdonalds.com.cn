@@ -151,7 +151,7 @@ assert.strictEqual(await page.locator(".pa-sheet-mask:not(.pa-out) .pa-pick-item
 await page.keyboard.press("Escape");
 console.log("✓ 酒馆没有分词器时不显示");
 
-// 文字大小：2.13.0 起 85%–125% 无级滑杆，拖动时面板立即变；旧设置「大」是 112%，旧的档位号照旧换算
+// 文字大小：2.13.0 起 85%–160% 无级滑杆，拖动时面板立即变；旧设置「大」是 112%，旧的档位号照旧换算
 await boot();
 await page.evaluate(() => window.__mcdonalds.open("more", "look"));
 await page.waitForTimeout(300);
@@ -171,6 +171,9 @@ await page.screenshot({ path: S + "tk-2-fontsize.png" });
 await range.focus();
 await page.keyboard.press("ArrowRight");
 assert.strictEqual(await k(), "0.91", "键盘左右键一次 1%");
+await range.fill("160");
+assert.strictEqual(await k(), "1.60");
+assert.strictEqual(await range.getAttribute("aria-valuetext"), "160%");
 await page.click(".pa-fs-reset");
 assert.strictEqual(await range.inputValue(), "100");
 await page.evaluate(() => localStorage.setItem("mcdonalds:fontSize", "l"));

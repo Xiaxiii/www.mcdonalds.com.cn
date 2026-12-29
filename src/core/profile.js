@@ -201,7 +201,7 @@ function describeEntry(draft, id, prof = null) {
   }
   let cot = null;
   if (a.cotIds.includes(id) || isCotEntry(draft, id, undefined, a.region)) cot = { level: "self", text: "本身是思维链条目" };
-  else if (cov && cov.level !== "none") cot = { level: cov.level, text: cov.level === "mention" ? `思维链「${nm(cov.cot)}」中提及（${cov.via}）` : `思维链「${nm(cov.cot)}」通过「${cov.via}」读取` };
+  else if (cov && cov.level !== "none") cot = { level: cov.level, text: cov.manual ? `手动关联到思维链「${nm(cov.cot)}」${cov.via ? "" : "，未检测到对应文字"}` : cov.level === "mention" ? `思维链「${nm(cov.cot)}」中提及（${cov.via}）` : `思维链「${nm(cov.cot)}」通过「${cov.via}」读取` };
   else if (pr.cotStyle !== "none") cot = { level: "none", text: "原预设的思维链未读取或提及" };
   // 在原预设里位于哪个外层标签里
   const pos = a.positions.get(id);
