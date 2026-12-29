@@ -10,10 +10,8 @@ textarea{max-height:90vh;max-height:90dvh}
 <script>
 (async () => {
   const load = async (u) => (await fetch(u)).json();
-  // ako.json 是别人的预设（禁止二传），不在仓库里；本地放一份才会出现
-  const ako = await load("ako.json").catch(() => null), zsx = await load("zsx.json");
-  const names = [...(ako ? ["Ako1.92-修复版"] : []), "【众生相】Claude-Lite-v1.8"];
-  const presets = [...(ako ? [ako] : []), zsx];
+  const names = ["【众生相】Claude-Lite-v1.8"];
+  const presets = [await load("zsx.json")];
   // test/site/local/ 里放的真实预设（不进仓库）
   for (const [n, f] of [["Ariadne_V1.3Beta", "local/ariadne.json"], ["众生相-真实版", "local/zsx-real.json"], ["V2.61", "local/v261.json"], ["【小冰块】v3.83", "local/xbk.json"]]) {
     const x = await load(f).catch(() => null);

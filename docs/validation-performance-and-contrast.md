@@ -44,4 +44,4 @@ PW_CHROME=/usr/bin/chromium node test/suture-enable-check.mjs
 PW_CHROME=/usr/bin/chromium node test/theme-contrast-check.mjs
 ```
 
-浏览器测试使用仓库的酒馆模拟页面和公开合成数据；不等于验证了用户安装的全部扩展、美化组合。6 项依赖未随仓库提供的私有 Ako 预设检查保持跳过。
+浏览器测试使用仓库的酒馆模拟页面和公开合成数据；不等于验证了用户安装的全部扩展、美化组合。6 项跳过。

@@ -1,15 +1,11 @@
 // 核心逻辑回归测试：node test/run-core.cjs
 const A = require("./core.cjs");
-const fs = require("fs"), path = require("path");
 const assert = require("assert");
-const load = (f) => new A.Draft("t", f === "zsx-like.json" ? require("./fixtures/make-zsx-like.cjs")() : JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures", f), "utf8")));
+const makeTextDraft = () => new A.Draft("t", require("./fixtures/make-zsx-like.cjs")());
 const by = (d, n) => d.preset.prompts.find((p) => p.name === n);
 const mk = (list, extra = {}) => new A.Draft("p", { prompts: list.map(([id, name, content, x]) => ({ identifier: id, name, content, ...(x || {}) })), prompt_order: [{ character_id: 100001, order: list.map(([id]) => ({ identifier: id, enabled: true })) }], ...extra });
-let n = 0, skipped = 0;
-// Ako 预设作者声明禁止二传，不放进仓库；本地有 fixtures/ako-stitched.json 时才跑相关测试
-const hasAko = fs.existsSync(path.join(__dirname, "fixtures", "ako-stitched.json"));
+let n = 0;
 const test = (name, fn) => {
-  if (!hasAko && /Ako|嬷u|分组：|自带问句/.test(name)) { skipped++; console.log("-", name, "（缺少本地 Ako 预设，跳过）"); return; }
   fn(); n++; console.log("✓", name);
 };
 
@@ -91,43 +87,8 @@ test("文字添加仅写一个目标，保留来源，拒绝过期和重复写�
   assert.equal(textPlan(d, "z").status, "invalid");
 });
 
-test("分组：有百宝箱时保存不再镜像 entryGrouping，二次保存也干净", () => {
-  const d = load("ako-stitched.json");
-  const out = d.toPreset();
-  assert.ok(!out.extensions.entryGrouping);
-  assert.equal(out.extensions.baibaiToolkit.presetPromptGroups.groups.length, 22);
-  assert.ok(!new A.Draft("x", out).toPreset().extensions.entryGrouping);
-});
-test("分组：只有 entryGrouping 时读得出成员列表式分组、只写回 entryGrouping", () => {
-  const raw = JSON.parse(fs.readFileSync(path.join(__dirname, "fixtures/ako-stitched.json"), "utf8"));
-  delete raw.extensions.baibaiToolkit.presetPromptGroups;
-  const d = new A.Draft("x", raw);
-  assert.equal(d.groups.groups.length, 20);
-  const out = d.toPreset();
-  assert.ok(!out.extensions.baibaiToolkit.presetPromptGroups);
-  assert.equal(out.extensions.entryGrouping.length, 20);
-});
-test("Ako 每个分组推断出的写法都不会去占用邻居的问句变量", () => {
-  const d = load("ako-stitched.json");
-  for (const g of d.groups.groups) assert.equal(A.inferTarget(d, { groupEnd: g.id }, g.id).shape, "plain", g.name);
-});
-test("挂进思维链（问句变量）：嬷u·把玩挂到 COT-头部分析，紧跟 嬷嬷你，并补初始化", () => {
-  const d = load("ako-stitched.json");
-  const src = JSON.parse(JSON.stringify(by(d, "嬤u·把玩")));
-  d.deletePrompts([src.identifier]);
-  const anchor = by(d, "🔔建议常驻选一·我是U嬷王").identifier, gid = d.groupOf(anchor);
-  const t = A.inferTarget(d, { after: anchor }, gid);
-  const plan = A.planItem({ name: src.name, content: src.content }, t, {});
-  const h = A.planHook(d, { after: anchor }, gid, { content: plan.content, name: src.name, label: plan.label });
-  assert.equal(h.mode, "own"); assert.equal(h.on, true); assert.equal(h.anchorVar, "嬷嬷你");
-  const ids = d.insertPrompts([{ prompt: { ...src, identifier: undefined, content: A.contentWithHook(plan.content, h) }, enabled: true }], { after: anchor }, gid);
-  const r = A.applyHook(d, h);
-  assert.ok(r.inited);
-  assert.ok(d.prompt(h.cotId).content.includes(`{{getvar::嬷嬷你}}\n{{getvar::${h.varName}}}`));
-  assert.equal(A.analyze(d).coverage.get(ids[0]).level, "var");
-});
 test("挂进思维链（文字点名）：众生相式思维链在提到邻居那一行后面加点名", () => {
-  const d = load("zsx-like.json");
+  const d = makeTextDraft();
   const g = d.groups.groups.find((x) => x.name === "文风设定");
   const content = "<哥特浪漫>\n华丽、阴郁的意象，月光、废墟、蔷薇；情感浓烈但克制。\n</哥特浪漫>";
   const h = A.planHook(d, { groupEnd: g.id }, g.id, { content, name: "✒️哥特浪漫" });
@@ -139,7 +100,7 @@ test("挂进思维链（文字点名）：众生相式思维链在提到邻居�
   assert.equal(A.analyze(d).coverage.get(ids[0]).level, "mention");
 });
 test("邻居各用各的标签时，不把邻居的标签套给新条目", () => {
-  const d = load("zsx-like.json");
+  const d = makeTextDraft();
   const g = d.groups.groups.find((x) => x.name === "写作指导");
   const t = A.inferTarget(d, { groupEnd: g.id }, g.id);
   assert.ok(!t.tagTpl); assert.ok(t.ownTag);
@@ -244,19 +205,8 @@ test("AI 推荐位置：回复被截断时，已完整的组照用，没收到�
   assert.throws(() => A.parsePlaceReply('{"groups":[{"name":"文风","entries":[1', map, 2), /截断/);
   assert.equal(A.parsePlaceReply(full, map, 3).cut, undefined, "完整的回复不标截断");
 });
-test("来源自带问句：沿用，不重复；撞名自动换名", () => {
-  const d = load("ako-stitched.json");
-  const anchor = by(d, "🔔建议常驻选一·我是U嬷王").identifier, gid = d.groupOf(anchor);
-  const own = A.planHook(d, { after: anchor }, gid, { content: "<撒娇>\n角色会先嘴硬然后让步，让步要具体落在动作上。\n</撒娇>\n{{setvar::撒娇::### 根据<撒娇>，角色会在哪个动作上让步？}}", name: "撒娇" });
-  assert.equal(own.varName, "撒娇");
-  assert.equal((A.contentWithHook("<撒娇>\n角色会先嘴硬然后让步，让步要具体落在动作上。\n</撒娇>\n{{setvar::撒娇::### 根据<撒娇>，角色会在哪个动作上让步？}}", own).match(/setvar::撒娇/g) || []).length, 1);
-  const clash = A.planHook(d, { after: anchor }, gid, { content: "一些正文一些正文一些正文一些正文一些正文\n{{setvar::content::### 问？}}", name: "撞名测试" });
-  assert.notEqual(clash.varName, "content");
-});
-test("写法分析：Ako 认出初始化条目、问句变量写法；众生相式认出靠文字点名", () => {
-  const ako = A.profilePreset(load("ako-stitched.json"));
-  assert.ok(ako.initId); assert.ok(ako.perEntry.length >= 5);
-  const zs = A.profilePreset(load("zsx-like.json"));
+test("写法分析：识别文字点名", () => {
+  const zs = A.profilePreset(makeTextDraft());
   assert.equal(zs.cotStyle, "text");
 });
 
@@ -293,7 +243,7 @@ test("单选槽位：不是同一类的不加入，免得顶掉选好的那项",
   const d = ariLike();
   const t = A.inferTarget(d, { after: "w3" }, null);
   assert.ok(!t.slot.between);
-  const plan = A.planItem({ name: "嬷u·把玩", content: "<把玩>\n角色会无意识地捏 user 身上柔软的地方。\n</把玩>", sections: ["user_image_corrections"] }, t, {});
+  const plan = A.planItem({ name: "天气变化", content: "<天气>\n下雨时，行人会撑伞，路边积水会反射车灯和招牌的光。\n</天气>", sections: ["weather"] }, t, {});
   assert.equal(plan.want.shape, "plain");
   assert.ok(!plan.content.includes("setvar::笔法"));
   const same = A.planItem({ name: "🔸墟里春生", content: "魔幻现实主义，生死与时序的边界消融，文字克制。", sections: ["WRITING_STYLE"] }, t, {});
@@ -571,7 +521,6 @@ test("思维链识别：英文整词匹配，正文里顺口提到 <thinking> �
 });
 
 
-// ---- 1.8.0：用合成的「问句变量式」预设覆盖原来依赖 Ako 真实预设的场景，干净环境也能跑
 // 结构：初始化条目每轮清空问句变量；每条各自登记一个问句变量；思维链逐个 getvar 读取
 const mkQ = ({ baibai = true, eg = false } = {}) => {
   const long = (s) => `${s}。写作时注意节奏和细节，人物的言行要符合设定，场景描写要具体可感，避免空泛的形容。`;
@@ -587,6 +536,19 @@ const mkQ = ({ baibai = true, eg = false } = {}) => {
   if (eg) ext.entryGrouping = [{ id: baibai ? "g1" : "x1", name: "风格", memberIdentifiers: ["e1", "e2", "e3"] }];
   return mk(list, { extensions: ext });
 };
+test("来源问句只登记一次，已有变量名不会被覆盖", () => {
+  const d = mkQ();
+  const plan = (varName) => {
+    const content = `天气描写应当随季节和场景变化，保持前后连贯，并影响人物的衣着和行动。\n{{setvar::${varName}::### 天气如何影响行动？}}`;
+    const h = A.planHook(d, { after: "e3" }, "g1", { name: "天气", content });
+    assert.equal(h.mode, "own");
+    assert.equal((A.contentWithHook(content, h).match(/setvar::/g) || []).length, 1);
+    return h.varName;
+  };
+  assert.equal(plan("问天气"), "问天气");
+  d.prompt("init").content += "{{setvar::已占用::}}";
+  assert.notEqual(plan("已占用"), "已占用");
+});
 test("分组（合成）：有百宝箱时保存去掉同 id 的 entryGrouping 镜像，二次保存也干净", () => {
   const out = mkQ({ eg: true }).toPreset();
   assert.ok(!out.extensions.entryGrouping);
@@ -828,7 +790,7 @@ test("批量用变量接入：同名条目自动编号，可指定行", () => {
   A.applyVarHookBatch(d, b);
   assert.deepEqual(d.prompt("cot").content.split("\n").slice(3, 7), ["- 人物反应", "{{getvar::饥饿}}", "{{getvar::饥饿2}}", "</thinking>"]);
 });
-console.log(`\n${n} 项通过${skipped ? `，${skipped} 项跳过` : ""}`);
+console.log(`\n${n} 项通过`);
 require("./reply-core.cjs");
 require("./reply-runtime.cjs");
 require("./variable-safety.cjs");

@@ -1,6 +1,6 @@
-// 麦当劳 2.15.50（扩展版）— 由 build.mjs 生成，请改 src/ 里的源码
+// 麦当劳 2.15.51（扩展版）— 由 build.mjs 生成，请改 src/ 里的源码
 var BUILD_KIND = "extension";
-var VERSION = "2.15.50";
+var VERSION = "2.15.51";
 var CHANGELOG = "";
 
 // src/ui/dom.js
@@ -14074,7 +14074,7 @@ function inferTargetIndexed(draft, where, groupId) {
   const shapes = refIds.map((id) => ({ id, s: detectShape(draft.prompt(id).content) }));
   let shape = mostCommon(shapes.map((x) => x.s.shape)) || "plain";
   // 1.2.0：只有至少两条邻居共用同一个变量，才算"大家都写进这个变量"。
-  // 像 Ako 那样每条各登记各的问句变量（嬷嬷你、summary…），如果当成共用变量，
+  // 每个条目分别登记问句变量时，如果当成共用变量，
   // 缝进来的条目会 setvar 覆盖掉邻居的问句。这种情况按直接写正文处理，再交给"挂进思维链"。
   if (shape === "wrap" || shape === "tagname") {
     const sameShape = shapes.filter((x) => x.s.shape === shape);
@@ -14173,7 +14173,7 @@ function inferTargetIndexed(draft, where, groupId) {
   return t;
 }
 function findInitEntry(draft) {
-  // 初始化条目：几乎全是 {{setvar::x::}} 空赋值。允许夹少量带默认值的（比如 Ako 的 nsfwplots）
+  // 初始化条目：几乎全是 {{setvar::x::}} 空赋值。允许夹少量带默认值的
   let best = null;
   let n = 0;
   for (const o of draft.order) {
@@ -14283,7 +14283,7 @@ function planItem(src, target, choice = {}) {
   const usesTpl = target.labelTpl && (choice.shape || targetShape) === "tagname";
   // 短名字：用于标签/标题/模板；label：最终登记进变量的内容（有模板时是一句问句）
   const regLike = (choice.shape || targetShape) === "tagname" && !target.labelTpl;
-  // 登记名字的写法：来源自己登记的是短名字就沿用，登记的是一整句问句（Ako/Ariadne）就用条目名
+  // 登记名字的写法：来源自己登记的是短名字就沿用，登记的是一整句问句就用条目名
   const shortName = (choice.label ?? (regLike && s.label && s.label.trim().length <= 20 ? s.label : slotName(src.name))).trim();
   const label = usesTpl ? target.labelTpl.split("{名字}").join(shortName) : shortName;
   const want = {
@@ -14385,7 +14385,7 @@ function ensureInit(draft, varName, initId, scope = "local") {
 
 // ---------- 1.2.0：挂进思维链 ----------
 // 缝进来的条目，如果思维链读不到它，模型想的时候就不会专门去想这一条（看起来就像"没生效"）。
-// 像 Ako 这类预设的做法是：条目末尾登记一个问句变量 → 初始化条目每轮清空 → 思维链里 getvar 读出来。
+// 独立问句变量的用法：条目末尾登记一个问句变量 → 初始化条目每轮清空 → 思维链里 getvar 读出来。
 // 这里按目标预设自己的习惯，自动做这三步。
 var VAR_KEY = (m) => (m.scope === "global" ? "全局:" : "") + m.name;
 function allVarNames(draft) {
@@ -14506,7 +14506,7 @@ function hookSkip(item) {
 /**
  * 判断一条（将要）放在 where 的条目会不会被思维链读到；读不到就给出挂法。
  * 三种挂法，跟着目标预设自己的习惯走：
- *   own    —— 条目登记自己的问句变量，思维链 getvar 读（Ako 这类）
+ *   own    —— 条目登记自己的问句变量，思维链 getvar 读
  *   append —— 附近条目都 addvar 往同一个汇总变量里追加片段，照样追加
  *   text   —— 目标思维链不读变量、靠文字点名，就在思维链里提到邻居的那一行后面加一行点名
  * @param item {content, label, name, selfId?}

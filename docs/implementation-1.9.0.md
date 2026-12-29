@@ -45,7 +45,7 @@
 
 测试（真实结果）：
 
-- `node test/run-core.cjs`：35 项通过，6 项跳过（需要本地 Ako 预设，与之前相同）。新增「分组关闭标记」一项。
+- `node test/run-core.cjs`：35 项通过，6 项跳过。新增「分组关闭标记」一项。
 - `bash test/run-browser.sh`：12 个检查全部通过。新增 `test/fix-check.mjs`（保存中删除不复活、方案使用中、密钥不重复存、只清当前账号草稿）；`test/cleanmore-check.mjs` 增加「确认前不删除、取消后不删除」。
 - 把 `src/` 换回改动前的版本再跑 `fix-check.mjs`，第一项失败（「保存结束后才删除」），说明测试能发现原问题。
 
@@ -159,7 +159,7 @@
 
 ### 已测（模拟页面 + 无头 Chromium）
 
-- 核心逻辑：`node test/run-core.cjs`，39 项通过，6 项跳过（需要本地 Ako 预设）。
+- 核心逻辑：`node test/run-core.cjs`，39 项通过，6 项跳过。
 - 浏览器检查：`bash test/run-browser.sh`，13 个全部通过（Playwright 1.56 自带的 Chromium，手机和平板视口）。
 - 需求 10.1 的组合里，用模拟标记覆盖了：仅预设工作模块（原有 11 个检查）；维护模块不开加速（体检、兼容卡片）；柏宝箱＋柏宝库加速开启、鸡尾酒在运行、两者在角色列表上重叠（`compat-check.mjs`）；鸡尾酒+ 已安装但停用、后端不可用、版本未核对。
 

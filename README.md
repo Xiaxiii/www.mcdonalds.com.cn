@@ -215,7 +215,7 @@ bash test/run-browser.sh    # 全部浏览器检查（首次会在 test/ 下装 
 
 推送和提交合并请求时，GitHub Actions 会自动构建并跑以上测试（`.github/workflows/test.yml`）；`index.js` 与源码不一致时会报错，记得构建后一起提交。
 
-仓库中不包含任何真实预设。测试用的预设都是代码生成的测试数据（`test/fixtures/make-zsx-like.cjs` 和 `test/run-core.cjs` 里的合成预设）。核心测试里有 6 项需要本地的 Ako 预设，没有时自动跳过，同样的场景已有合成预设覆盖。使用真实预设测试时，放入 `test/site/local/`（已加入 .gitignore）。
+仓库中不包含任何真实预设。测试用的预设都是代码生成的测试数据（`test/fixtures/make-zsx-like.cjs` 和 `test/run-core.cjs` 里的合成预设）。使用真实预设测试时，放入 `test/site/local/`（已加入 .gitignore）。
 
 `index.js` 为生成文件，请勿直接修改。
 

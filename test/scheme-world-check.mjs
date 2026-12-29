@@ -21,7 +21,7 @@ const open = async () => {
 };
 try {
   // 仓库的非公开可选预设在本地没有，模拟空响应。
-  await page.route(/\/(ako|local\/[^/]+)\.json$/,r => r.fulfill({json:null}));
+  await page.route(/\/local\/[^/]+\.json$/,r => r.fulfill({json:null}));
   await page.route("**/favicon.ico",r => r.fulfill({status:204}));
   await page.goto("http://127.0.0.1:8765/test/site/index.html");
   await page.waitForFunction(() => window.__mcdonalds?.open);
