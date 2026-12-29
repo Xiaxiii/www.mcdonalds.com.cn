@@ -44,9 +44,17 @@ await page.click(".pa-org-mode");
 await page.locator(".pa-list .pa-ghead .pa-gname").first().click(); await page.waitForTimeout(200);
 await page.locator(".pa-list .pa-group").first().locator(".pa-row").nth(0).click();
 await page.locator(".pa-list .pa-group").first().locator(".pa-row").nth(1).click();
-await page.click('[data-sel="more"]'); await page.waitForTimeout(200);
-await page.click(".pa-pick-item >> text=移入分组"); await page.waitForTimeout(250);
-await page.click(".pa-pick-item >> text=新建分组"); await page.waitForTimeout(300);
+async function openGroupName() {
+  await page.click('[data-sel="more"]'); await page.waitForTimeout(200);
+  await page.click(".pa-pick-item >> text=移入分组"); await page.waitForTimeout(250);
+  await page.click(".pa-pick-item >> text=新建分组"); await page.waitForTimeout(300);
+  check(await page.locator(".pa-inline-createpill").isVisible() && await page.locator(".pa-selbar.pa-selpill").isHidden(), "输入组名时多选栏不重叠");
+}
+await openGroupName();
+await page.click('.pa-inline-createpill [data-cp="cancel"]');
+check(await page.locator(".pa-inline-createpill").isHidden() && await page.locator(".pa-selbar.pa-selpill").isVisible()
+  && await page.locator(".pa-selpill-n").innerText() === "2", "取消建组后恢复两条勾选和多选栏");
+await openGroupName();
 // 2.14.0 新分组名称在底部胶囊里填
 await page.fill(".pa-inline-createpill .pa-create-in", "新组测试"); await page.click('.pa-inline-createpill [data-cp="ok"]'); await page.waitForTimeout(2500);
 check((await groups()).includes("新组测试"), "建成分组后保存仍在");

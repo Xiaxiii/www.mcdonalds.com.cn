@@ -1,6 +1,6 @@
-// 麦当劳 2.15.48（扩展版）— 由 build.mjs 生成，请改 src/ 里的源码
+// 麦当劳 2.15.49（扩展版）— 由 build.mjs 生成，请改 src/ 里的源码
 var BUILD_KIND = "extension";
-var VERSION = "2.15.48";
+var VERSION = "2.15.49";
 var CHANGELOG = "";
 
 // src/ui/dom.js
@@ -12715,6 +12715,7 @@ function mountOrganize(page) {
   const narrow = matchMedia("(max-width: 999px)");
   paneSplit(page, page.querySelector(":scope > .pa-vsplit"), "org");
   const selbar = page.querySelector(".pa-selbar");
+  let cancelGroupName = null;
   const movebar = page.querySelector(".pa-movebar");
   const createpill = page.querySelector(".pa-createpill");
   const createIn = createpill.querySelector(".pa-create-in");
@@ -12850,6 +12851,7 @@ function mountOrganize(page) {
   }
   // 2.3.6 只改选中状态时不重建整个列表：直接改各行、各组的勾选样式和底栏
   function paintSel() {
+    cancelGroupName?.();
     const d = draft();
     syncListMode();
     list.querySelectorAll(".pa-row[data-id]").forEach((r) => r.classList.toggle("pa-sel", st.selected.has(r.dataset.id)));
@@ -12872,10 +12874,11 @@ function mountOrganize(page) {
     if (!n) return;
     const vis = visibleRows();
     const allSel = vis.length && vis.every((id) => st.selected.has(id));
-    page.querySelector('[data-sel="all"]').textContent = allSel ? "全不选" : "全选";
+    selbar.querySelector('[data-sel="all"]').textContent = allSel ? "全不选" : "全选";
   }
   // 手机的「整理」沿用原来的多选和拖动。未选中任何条目时也能拖动，选位置时让位给移动或新建。
   function syncListMode() {
+    if (st.mode || !st.selected.size) cancelGroupName?.();
     if (!narrow.matches || st.mode) st.sorting = false;
     const mobile = narrow.matches && !st.mode;
     const sorting = mobile && (st.sorting || st.selected.size > 0);
@@ -13380,13 +13383,19 @@ function mountOrganize(page) {
     if (a === "batchRename") return batchRename(d, ids);
     if (a === "newgroup") {
       const name = await new Promise((resolve) => {
-        page.querySelector(".pa-inline-createpill")?.remove();
+        cancelGroupName?.();
         const pill = el(`<div class="pa-delpill pa-createpill pa-inline-createpill"><div class="pa-cp-row"><span class="pa-delpill-ico pa-create-ico" aria-hidden="true">${ICON.plus}</span><input class="pa-input pa-create-in" type="text" autocomplete="off" placeholder="分组名称（如：文风）" maxlength="60"><button type="button" class="pa-btn pa-btn-s pa-btn-primary" data-cp="ok">确定</button><button type="button" class="pa-btn pa-btn-s pa-sq" data-cp="cancel" aria-label="取消">✕</button></div></div>`);
-        page.append(pill);
-        rootEl?.classList.add("pa-selecting");
+        // 两栏共用底部位置，直接替换，避免退场动画期间透出多选按钮。
+        selbar.replaceWith(pill);
         const inp = pill.querySelector(".pa-create-in");
-        setTimeout(() => inp?.focus(), 20);
-        const finish = (v) => { softRemove(pill); rootEl?.classList.remove("pa-selecting"); resolve(v); };
+        const focusTimer = setTimeout(() => inp.focus(), 20);
+        const finish = (v) => {
+          clearTimeout(focusTimer);
+          cancelGroupName = null;
+          pill.replaceWith(selbar);
+          resolve(v);
+        };
+        cancelGroupName = () => finish(null);
         pill.addEventListener("click", (ev) => {
           const act = ev.target.closest("[data-cp]")?.dataset.cp;
           if (act === "cancel") return finish(null);
