@@ -26,6 +26,28 @@ async function test(native) {
   await sheet.waitFor();
   await page.waitForTimeout(420);
   const start = (await sheet.boundingBox()).y;
+  // 拖动中上沿应跟手。超过展开阈值后收到系统取消，仍要恢复原位。
+  const grip = sheet.locator(".pa-sheet-grab");
+  const rect = await grip.boundingBox();
+  const touch = await page.context().newCDPSession(page);
+  const move = (type, dy) => touch.send("Input.dispatchTouchEvent", {
+    type, touchPoints: type === "touchCancel" ? [] : [{ x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 + dy }]
+  });
+  await move("touchStart", 0);
+  await move("touchMove", -21);
+  await page.waitForFunction(y => Math.abs(document.querySelector(".pa-sheet-edit").getBoundingClientRect().y - y) <= 1, start - 21, {timeout: 2500});
+  await move("touchMove", -41);
+  await move("touchCancel");
+  await page.waitForTimeout(400);
+  assert.equal(await grip.getAttribute("aria-expanded"), "false");
+  assert.equal((await sheet.boundingBox()).y, start);
+  await grip.tap();
+  await page.waitForTimeout(380);
+  assert.equal(await grip.getAttribute("aria-expanded"), "true", "轻点拖柄仍能展开");
+  await grip.tap();
+  await page.waitForTimeout(380);
+  assert.equal((await sheet.boundingBox()).y, start);
+  await touch.detach();
   await ta.fill("第一行\n".repeat(100));
   await ta.evaluate(t => {
     t.blur();

@@ -8810,7 +8810,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 }
 @media (max-width: 759px) {
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m {
-    padding: var(--pa-sheet-top, clamp(104px, 16dvh, 148px)) 0 0 0 !important;
+    padding: max(var(--pa-sat, 0px), var(--pa-sheet-top, clamp(104px, 16dvh, 148px))) 0 0 0 !important;
     align-items: flex-end !important;
     justify-content: stretch !important;
     transition: padding-top 280ms cubic-bezier(0.22, 1, 0.36, 1);
@@ -11826,7 +11826,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 @media (max-width: 759px) {
   /* 打开编辑窗时就给键盘留空间，聚焦前后保持同一个上沿。 */
   #mcd-root#mcd-root .pa-sheet-mask.pa-entry-mask {
-    --pa-sheet-top: max(48px, var(--pa-sat, 0px)) !important;
+    --pa-sheet-top: 48px !important;
   }
   #mcd-root#mcd-root .pa-entry-mask .pa-sheet.pa-sheet-full-m > .pa-sheet-head {
     padding-block: 4px 6px !important;

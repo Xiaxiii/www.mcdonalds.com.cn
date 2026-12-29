@@ -535,10 +535,14 @@ function sheet(opt) {
         if (ta) requestAnimationFrame(() => ta.dispatchEvent(new Event("input")));
       };
       const isExpandable = () => !!sh && (sh.classList.contains("pa-sheet-full-m") || sh.classList.contains("pa-sheet-wide"));
-      let justDragged = false;
+      let justDragged = false, outsideGrab = false;
       if (grab) {
-        grab.addEventListener("click", () => {
+        grab.addEventListener("click", (e) => {
+          // 手机浏览器可能把窗外的触点吸到附近的拖柄上，合成 click 时坐标也会变。
+          const outside = outsideGrab && e.detail > 0;
+          outsideGrab = false;
           if (justDragged || !isExpandable()) return;
+          if (outside) return dismiss();
           setExpanded(!sh.classList.contains("pa-sheet-expanded"));
         });
         grab.addEventListener("keydown", (e) => {
@@ -554,12 +558,25 @@ function sheet(opt) {
         if (e.target.closest?.("button, a, input, select")) return;
         const isMobile = (rootEl?.clientWidth || window.innerWidth || 800) < 760;
         if (!isMobile) return;
+        const handle = e.currentTarget;
+        outsideGrab = handle === grab && e.pointerType === "touch" && document.elementFromPoint(e.clientX, e.clientY) === wrap;
+        if (outsideGrab) return;
         const expanded0 = sh.classList.contains("pa-sheet-expanded");
-        const baseTop = parseFloat(wrap.style.getPropertyValue("--pa-sheet-top")) || Math.round((rootEl?.clientHeight || window.innerHeight || 700) * 0.16);
-        const minTop = parseFloat(getComputedStyle(rootEl || document.documentElement).getPropertyValue("--pa-sat")) || 0;
-        const startTop = expanded0 ? minTop : baseTop;
+        // 编辑窗和软键盘都会改变上沿。沿用按下时的实际位置，拖动中不再量布局。
+        const css = getComputedStyle(wrap);
+        const minTop = parseFloat(css.getPropertyValue("--pa-sat")) || 0;
+        const startTop = parseFloat(css.paddingTop) || 0;
+        const baseTop = expanded0 ? Math.max(minTop, parseFloat(css.getPropertyValue("--pa-sheet-top")) || 0) : startTop;
         const y0 = e.clientY, t0 = performance.now(), pid = e.pointerId;
-        let active = false, lastDy = 0;
+        let active = false, lastDy = 0, dragFrame = 0;
+        const paintDrag = () => {
+          dragFrame = 0;
+          const nextTop = Math.round(startTop + lastDy);
+          // 临时覆盖弹窗的固定内边距和入场动画，松手后交回样式表。
+          wrap.style.setProperty("padding-top", Math.max(minTop, Math.min(baseTop, nextTop)) + "px", "important");
+          if (nextTop > baseTop) sh.style.setProperty("transform", `translate3d(0, ${nextTop - baseTop}px, 0)`, "important");
+          else sh.style.removeProperty("transform");
+        };
         const move = (ev) => {
           if (ev.pointerId !== pid) return;
           const dy = ev.clientY - y0;
@@ -568,17 +585,10 @@ function sheet(opt) {
             active = true;
             wrap.classList.add("pa-sheet-dragging");
             sh.classList.add("pa-sheet-dragging");
-            try { e.currentTarget.setPointerCapture(pid); } catch {}
+            try { handle.setPointerCapture(pid); } catch {}
           }
           lastDy = dy;
-          const nextTop = startTop + dy;
-          if (nextTop <= baseTop) {
-            sh.style.transform = "";
-            wrap.style.paddingTop = `${Math.max(minTop, Math.round(nextTop))}px`;
-          } else {
-            wrap.style.paddingTop = `${baseTop}px`;
-            sh.style.transform = `translate3d(0, ${Math.round(nextTop - baseTop)}px, 0)`;
-          }
+          if (!dragFrame) dragFrame = requestAnimationFrame(paintDrag);
         };
         const end = (ev) => {
           if (ev.pointerId !== pid) return;
@@ -590,8 +600,10 @@ function sheet(opt) {
           setTimeout(() => { justDragged = false; }, 160);
           wrap.classList.remove("pa-sheet-dragging");
           sh.classList.remove("pa-sheet-dragging");
-          wrap.style.paddingTop = "";
-          sh.style.transform = "";
+          cancelAnimationFrame(dragFrame);
+          wrap.style.removeProperty("padding-top");
+          sh.style.removeProperty("transform");
+          if (ev.type === "pointercancel") return;
           const dt = Math.max(16, performance.now() - t0);
           const vy = lastDy / dt;
           if (!expanded0) {
