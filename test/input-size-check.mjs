@@ -57,7 +57,9 @@ try {
     const offset = visualViewport.offsetTop;
     return {
       top: sheet.getBoundingClientRect().top - offset,
-      body: body.height,
+      body: body.height, row: parseFloat(getComputedStyle(t).lineHeight) * (parseFloat(getComputedStyle(t).zoom) || 1),
+      above: r.top - body.top, below: body.bottom - r.bottom,
+      innerScroll: t.scrollHeight - t.clientHeight,
       visible: Math.round(Math.min(body.bottom,r.bottom) - Math.max(body.top,r.top)),
       bottom: sheet.getBoundingClientRect().bottom - offset,
       scroll: box.scrollTop, overflow: box.scrollWidth - box.clientWidth
@@ -82,15 +84,35 @@ try {
   }
   for (const g of [open, short, again]) {
     assert.ok(Math.abs(g.top) <= 1, "书写时切换候选栏上沿保持原位");
-    assert.ok(g.overflow <= 1 && g.visible >= g.body - 10, "正文能用满滚动区域");
+    assert.ok(g.overflow <= 1 && g.innerScroll > 0 && g.scroll === 0, "键盘弹出后仅正文框可以滚动");
+    assert.ok(g.above >= 3 && g.below >= 9 && g.visible >= g.body - 15 - g.row, "上下边缘留白");
+    assert.ok(Math.abs(g.visible - Math.round(g.visible / g.row) * g.row) <= 1, "正文恰好显示整数行");
   }
-  assert.ok(open.visible >= 300 && short.visible >= 255 && open.bottom <= 352.5 && short.bottom <= 305.5);
+  assert.ok(open.visible >= 275 && short.visible >= 225 && open.bottom <= 352.5 && short.bottom <= 305.5);
   await ta.evaluate(t => t.blur());
   await resize(812, 0);
   const closed = await measure();
   assert.equal(closed.top, start.top);
   assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-actions").isVisible());
   assert.ok(Math.abs(closed.scroll - again.scroll) <= 1, "收起键盘不回跳到最初位置");
+  // 移动到文末再换行，确保整行都能看到，且不会在中文选词期间滚动。
+  await ta.focus();
+  await resize(353, 0);
+  await page.keyboard.press("Control+End");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("这是最后一行");
+  await page.waitForTimeout(350);
+  assert.ok(await ta.evaluate(t => t.value.endsWith("这是最后一行") &&
+    t.scrollTop + t.clientHeight >= t.scrollHeight - 2), "文末换行没有被底部裁掉");
+  const composing = await ta.evaluate(t => {
+    t.dispatchEvent(new CompositionEvent("compositionstart"));
+    t.scrollTop = t.scrollHeight - t.clientHeight - 6;
+    return t.scrollTop;
+  });
+  await page.waitForTimeout(300);
+  assert.equal(await ta.evaluate(t => t.scrollTop), composing, "选词中保持原位置");
+  await ta.evaluate(t => { t.dispatchEvent(new CompositionEvent("compositionend")); t.blur(); });
+  await resize(812, 0);
   for (const scale of [.85, 1.6]) {
     await ta.evaluate((t, scale) => {
       t.closest("#mcd-root").style.setProperty("--pa-k", scale);

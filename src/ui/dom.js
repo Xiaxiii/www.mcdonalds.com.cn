@@ -1173,7 +1173,7 @@ function keepEntryTextVisible(wrap) {
   const ta = wrap.querySelector(".pa-edit-text");
   if (!ta || !window.matchMedia?.("(pointer: coarse)").matches) return;
   wrap.classList.add("pa-entry-mask");
-  // 仍使用原来的正文框和滚动容器，避免重建输入框打断选词或丢失选区。
+  // 始终保留同一个输入框，避免重建时打断选词或丢失选区。
   const done = el(`<button type="button" class="pa-writing-done" aria-label="结束输入，返回编辑条目" title="结束输入">${ICON.check}</button>`);
   ta.closest(".pa-sheet-body").before(done);
   done.addEventListener("pointerdown", e => e.preventDefault());
@@ -1208,6 +1208,71 @@ function keepEntryTextVisible(wrap) {
   }
   const box = ta.closest(".pa-sheet-body");
   let frame = 0, manual = false, tap = null;
+  // 阅读时整张表单滚动。写正文时只让原生 textarea 滚动，避免 iOS 在两层之间交接手势。
+  let writing = false, previous = 0, first = 0, settle = 0, touching = false, composing = false;
+  const scale = () => parseFloat(getComputedStyle(ta).zoom) || 1;
+  const rowHeight = () => parseFloat(getComputedStyle(ta).lineHeight);
+  const revealTap = () => {
+    if (tap == null || manual) return;
+    const row = rowHeight();
+    const y = tap / scale();
+    const bottom = ta.scrollTop + ta.clientHeight;
+    if (y < ta.scrollTop || y + row > bottom) {
+      ta.scrollTop = Math.floor(Math.max(0, y - ta.clientHeight + 2 * row) / row) * row;
+    }
+  };
+  wrap._paSetWriting = on => {
+    if (writing === on) return;
+    writing = on;
+    clearTimeout(settle);
+    if (on) {
+      previous = box.scrollTop;
+      const offset = Math.max(0, box.getBoundingClientRect().top - ta.getBoundingClientRect().top);
+      wrap.classList.add("pa-writing");
+      const row = rowHeight();
+      if (offset || tap != null) ta.scrollTop = Math.floor(offset / scale() / row) * row;
+      revealTap();
+      first = ta.scrollTop;
+    } else {
+      const top = ta.scrollTop, y = top * scale();
+      wrap.classList.remove("pa-writing");
+      ta.dispatchEvent(new Event("pa-fit"));
+      ta.scrollTop = 0;
+      // 手动读到长文中间时，收键盘后仍从同一段继续读。
+      if (Math.abs(top - first) < 1) box.scrollTop = previous;
+      else box.scrollTop += ta.getBoundingClientRect().top - box.getBoundingClientRect().top + y;
+      touching = composing = false;
+    }
+  };
+  // 手指和惯性滑动结束后才对齐最近一行。选字、输入和拖动过程中不写滚动位置。
+  const settleRows = () => {
+    clearTimeout(settle);
+    if (!writing || touching || composing) return;
+    settle = setTimeout(() => {
+      if (!writing || touching || composing || ta.selectionStart !== ta.selectionEnd) return;
+      const row = rowHeight(), top = ta.scrollTop;
+      const remaining = ta.scrollHeight - ta.clientHeight - top;
+      if (top <= 0 || remaining <= 1) return;
+      // 浏览器换行时可能只露出光标，文末还差几像素才显示完整一行。
+      if (remaining < row / 2 && (manual || ta.selectionEnd === ta.value.length)) {
+        ta.scrollTop = ta.scrollHeight;
+      } else if (manual) {
+        const next = Math.round(top / row) * row;
+        if (Math.abs(top - next) > 1) ta.scrollTop = next;
+      }
+    }, 160);
+  };
+  const beginTouch = () => { touching = true; clearTimeout(settle); };
+  const endTouch = () => { touching = false; settleRows(); };
+  const onInput = () => { tap = null; manual = false; settleRows(); };
+  const onComposition = e => { composing = e.type === "compositionstart"; settleRows(); };
+  ta.addEventListener("compositionstart", onComposition);
+  ta.addEventListener("compositionend", onComposition);
+  ta.addEventListener("scroll", settleRows, { passive: true });
+  ta.addEventListener("touchstart", beginTouch, { passive: true });
+  ta.addEventListener("touchend", endTouch, { passive: true });
+  ta.addEventListener("touchcancel", endTouch, { passive: true });
+  ta.addEventListener("input", onInput);
   const align = () => {
     frame = 0;
     if (!wrap.isConnected) return;
@@ -1216,6 +1281,7 @@ function keepEntryTextVisible(wrap) {
       return;
     }
     if (manual || document.activeElement !== ta) return;
+    if (writing) return revealTap();
     const text = ta.getBoundingClientRect(), body = box.getBoundingClientRect();
     // 正文优先用满键盘上方的空间，长文中点到的那一行也要留在视野内。
     // 只向下滚动必要的距离，收键盘时不强行滚回旧位置。
@@ -1250,6 +1316,15 @@ function keepEntryTextVisible(wrap) {
     ro?.disconnect();
     if (!ro) window.visualViewport?.removeEventListener("resize", schedule);
     cancelAnimationFrame(frame);
+    clearTimeout(settle);
+    delete wrap._paSetWriting;
+    ta.removeEventListener("scroll", settleRows);
+    ta.removeEventListener("touchstart", beginTouch);
+    ta.removeEventListener("touchend", endTouch);
+    ta.removeEventListener("touchcancel", endTouch);
+    ta.removeEventListener("input", onInput);
+    ta.removeEventListener("compositionstart", onComposition);
+    ta.removeEventListener("compositionend", onComposition);
     ta.removeEventListener("pointerdown", onPress);
     ta.removeEventListener("focus", onFocus);
     ta.removeEventListener("blur", onBlur);
@@ -1268,7 +1343,7 @@ function autoGrow(ta, minH = () => 0) {
   let frame = 0, lastWidth = 0, lastLength = 0, shrink = false, ro, stopped = false;
   const fonts = document.fonts;
   const fit = (measure = true) => {
-    if (stopped || !ta.isConnected) return;
+    if (stopped || !ta.isConnected || ta.closest(".pa-writing")) return;
     if (ta.matches(".pa-sheet.pa-sheet-edit .pa-edit-text") && CSS.supports("field-sizing", "content")) {
       ta.style.removeProperty("height");
       stop();
@@ -1311,6 +1386,7 @@ function autoGrow(ta, minH = () => 0) {
     if (ta.value.length <= lastLength || e.inputType === "insertFromPaste" || e.inputType === "historyUndo") shrink = true;
     later();
   });
+  ta.addEventListener("pa-fit", () => fit());
   const initial = setTimeout(() => ta.isConnected ? measure() : stop(), 350);
   panelObservers.add(stop);
   measure();

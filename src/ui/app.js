@@ -72,7 +72,8 @@ function measureViewport(r, native, w, h) {
 function fitKeyboardSheet(r, wrap, gap, pan, writing) {
   const old = r._paImeWrap;
   if (old && old !== wrap) {
-    old.classList.remove("pa-ime", "pa-writing");
+    old._paSetWriting?.(false);
+    old.classList.remove("pa-ime");
     old.style.removeProperty("--pa-vv-gap");
     old.firstElementChild?.style.removeProperty("translate");
     old.firstElementChild?.style.removeProperty("top");
@@ -80,7 +81,6 @@ function fitKeyboardSheet(r, wrap, gap, pan, writing) {
   r._paImeWrap = wrap;
   if (!wrap) return;
   if (old !== wrap) wrap.classList.add("pa-ime");
-  wrap.classList.toggle("pa-writing", writing);
   // 高度变化才重排表单。单独平移时只移动弹窗，不改变整个子树继承的 CSS 变量。
   if (old !== wrap || r._paImeGap !== gap) wrap.style.setProperty("--pa-vv-gap", gap + "px");
   if (old !== wrap || r._paImePan !== pan) {
@@ -88,6 +88,7 @@ function fitKeyboardSheet(r, wrap, gap, pan, writing) {
     if ("translate" in style) style.translate = pan ? "0 " + pan + "px" : "";
     else style.top = pan ? pan + "px" : "";
   }
+  wrap._paSetWriting?.(writing);
   r._paImeGap = gap;
   r._paImePan = pan;
 }

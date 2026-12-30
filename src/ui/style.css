@@ -11915,8 +11915,29 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     background: var(--pa-thread);
     stroke-width: 2.3;
   }
+  /* 键盘打开时不再把长文撑到表单外面。正文独立滚动，首尾留出可见间距。 */
+  #mcd-root#mcd-root .pa-writing .pa-sheet.pa-sheet-edit > .pa-sheet-body {
+    overflow: hidden !important;
+    padding-block: 4px 10px !important;
+  }
+  #mcd-root#mcd-root .pa-writing .pa-sheet.pa-sheet-edit > .pa-sheet-body > .pa-form {
+    height: 100%;
+    justify-content: flex-end;
+    overflow: clip;
+  }
   #mcd-root#mcd-root .pa-writing .pa-sheet.pa-sheet-edit .pa-edit-text {
-    min-height: calc((var(--pa-ime-height) - var(--pa-sat, 0px) - 44px) / var(--pa-input-scale, 1)) !important;
+    field-sizing: fixed;
+    flex: none !important;
+    min-height: 0 !important;
+    height: 100% !important;
+    height: round(down, 100%, 1lh) !important;
+    margin-top: 1lh !important;
+    border-block: 0 !important;
+    border-radius: 0 !important;
+    padding-block: 0 !important;
+    touch-action: pan-y pinch-zoom;
+    overflow-y: auto !important;
+    overscroll-behavior-y: contain;
     background: transparent !important;
     border-color: transparent !important;
     box-shadow: none !important;

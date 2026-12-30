@@ -29,7 +29,7 @@ assert.ok(await fits(), "内容变长时正文框跟着增高");
 const cdp = await page.context().newCDPSession(page);
 const swipeToEnd = async () => {
   const point = await page.locator(".pa-sheet-edit .pa-edit-text").evaluate(t => {
-    const b = t.closest(".pa-sheet-body");
+    const b = t.closest(".pa-writing") ? t : t.closest(".pa-sheet-body");
     b.scrollTop = b.scrollHeight - b.clientHeight - 90;
     const r = b.getBoundingClientRect();
     const x = r.left + r.width / 2, y = r.bottom - 30;
@@ -47,9 +47,33 @@ const swipeToEnd = async () => {
   await touch("touchEnd");
   await page.waitForFunction(() => {
     const t = document.querySelector(".pa-sheet-edit .pa-edit-text"), b = t.closest(".pa-sheet-body");
+    if (t.closest(".pa-writing")) return t.scrollTop > 200 && t.scrollTop + t.clientHeight >= t.scrollHeight - 1;
     return b.scrollTop > 200 && t.getBoundingClientRect().bottom <= b.getBoundingClientRect().bottom + 1;
   }, null, { timeout: 3000 });
-  assert.ok(await fits(), "最后一行没有被正文框裁掉");
+  if (!await page.locator(".pa-writing").count()) {
+    assert.ok(await fits(), "最后一行没有被正文框裁掉");
+    return;
+  }
+  // 键盘仍开着，从最后一行反向下拉，验证手势能拉回被挡在上面的内容。
+  const field = page.locator(".pa-writing .pa-edit-text");
+  const before = await field.evaluate(t => t.scrollTop);
+  for (const atTop of [false, true]) {
+    if (atTop) await field.evaluate(t => { t.scrollTop = 72; });
+    const drag = (type, dy) => touch(type, 170 - dy);
+    await drag("touchStart", 0);
+    for (let i = 1; i <= 9; i++) {
+      await drag("touchMove", i * 17);
+      await page.waitForTimeout(24);
+    }
+    await drag("touchEnd", 0);
+    await page.waitForTimeout(550);
+    const pos = await field.evaluate(t => ({
+      y: t.scrollTop, outer: t.closest(".pa-sheet-body").scrollTop,
+      focus: document.activeElement === t, win: window.scrollY
+    }));
+    assert.ok(pos.focus && pos.outer === 0 && pos.win === 0, JSON.stringify(pos));
+    assert.ok(atTop ? Math.abs(pos.y) < 1 : pos.y < before - 60, JSON.stringify({before, pos, atTop}));
+  }
 };
 await swipeToEnd();
 await page.evaluate(() => { document.querySelector(".pa-sheet-edit .pa-sheet-body").scrollTop = 0; });
@@ -91,8 +115,8 @@ for (const [height, top] of [[333, 0], [414, 0], [414, 90]]) {
   const done = await box(".pa-sheet-edit .pa-writing-done");
   assert.ok(done && done.y >= top && done.y + done.height <= top + 44, JSON.stringify(done));
   assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-actions").isHidden());
-  assert.ok(await visibleTextHeight() >= height - 50, "正文用满勾下方的高度");
-  assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => b.scrollHeight > b.clientHeight), "键盘打开时可滚动编辑窗");
+  assert.ok(await visibleTextHeight() >= height - 80, "勾下方整行显示正文");
+  assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => b.scrollHeight <= b.clientHeight + 1), "书写时外层不滚动");
 }
 // 名称和正文之间切换，键盘不一定再次触发 resize。
 await page.focus(".pa-sheet-edit [data-f=name]");

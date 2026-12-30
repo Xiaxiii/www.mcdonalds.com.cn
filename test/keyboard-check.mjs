@@ -75,7 +75,7 @@ async function test(native) {
   assert.equal((await sheet.boundingBox()).y, 0, "写正文时用满安全区内高度");
   const point = await ta.evaluate(t => {
     const b = t.closest(".pa-sheet-body").getBoundingClientRect();
-    const y = t.getBoundingClientRect().top + window.tapY;
+    const y = t.getBoundingClientRect().top + window.tapY - t.scrollTop;
     return { y, top: b.top, bottom: b.bottom };
   });
   assert.ok(point.y >= point.top && point.y <= point.bottom, JSON.stringify(point));
@@ -107,11 +107,10 @@ async function test(native) {
     console.log("18 次平移", counts);
   }
   const manual = await ta.evaluate(t => {
-    const b = t.closest(".pa-sheet-body");
-    b.dispatchEvent(new Event("touchmove"));
-    b.scrollTop = 380;
+    t.scrollTop = 380;
+    const offset = t.scrollTop;
     t.blur();
-    return b.scrollTop;
+    return offset;
   });
   await page.waitForTimeout(720);
   assert.equal((await sheet.boundingBox()).y, start + (native ? 0 : 90), "失焦后等待键盘落下");
@@ -119,7 +118,8 @@ async function test(native) {
   else await resize(780, 45);
   await resize(844, 480);
   assert.equal((await sheet.boundingBox()).y, start);
-  assert.equal(await ta.evaluate(t => t.closest(".pa-sheet-body").scrollTop), manual);
+  const restored = await ta.evaluate(t => t.closest(".pa-sheet-body").getBoundingClientRect().top - t.getBoundingClientRect().top);
+  assert.ok(Math.abs(restored - manual) <= 1, JSON.stringify({restored, manual}));
   if (!native) await page.evaluate(() => { delete visualViewport.height; delete visualViewport.offsetTop; });
   for (const [width, height] of [[844, 390], [390, 844]]) {
     await page.setViewportSize({ width, height });
