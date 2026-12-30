@@ -18,8 +18,8 @@ const entryId = await page.evaluate(() => {
 await page.waitForTimeout(400);
 const box = async (sel) => page.locator(sel).boundingBox();
 const sh = await box(".pa-sheet-edit");
-// 2.14.0 编辑窗浮在中间（不贴底）；2.15.0 内容多到要滚时上沿不动、下沿延伸到页面底部（留 12px）
-assert.ok(sh && sh.height >= 844 * 0.5 && sh.y >= 40 && 844 - sh.y - sh.height <= 24, `编辑窗上沿居中、向下延伸到底：${JSON.stringify(sh)}`);
+// 编辑窗上沿为短条保留少量空间，下沿贴底，聚焦时保持原位。
+assert.ok(sh && sh.y > 0 && sh.y <= 24 && Math.abs(844 - sh.y - sh.height) <= 1, JSON.stringify(sh));
 const fits = () => page.evaluate(() => { const t = document.querySelector(".pa-sheet-edit .pa-edit-text"); return t.scrollHeight <= t.clientHeight + 2; });
 assert.ok(await fits(), "正文框不在框里单独滚动");
 const longText = Array.from({ length: 80 }, (_, i) => `第 ${i + 1} 行`).join("\n");

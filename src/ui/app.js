@@ -124,7 +124,7 @@ function syncViewport(fresh = false) {
     r._paScrollY = scroll;
     r._paNativeMeasured = native;
     const vp = document.querySelector('meta[name="viewport"]')?.getAttribute("content") || "";
-    r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(\.0*)?\b|user-scalable\s*=\s*(no|0)\b/i.test(vp));
+    r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(?:\.0+)?(?=[,;\s]|$)|user-scalable\s*=\s*(no|0)\b/i.test(vp));
   }
   const { top, bottom, offset } = r._paMetrics;
   const targetTop = (keyboard ? 0 : pan) - offset;

@@ -1202,26 +1202,22 @@ function keepEntryTextVisible(wrap) {
     wrap.addEventListener("pa-closed", cancelSave, { once: true });
   }
   const box = ta.closest(".pa-sheet-body");
-  let frame = 0, original = 0, adjusted = null, manual = false, tap = null;
+  let frame = 0, manual = false, tap = null;
   const align = () => {
     frame = 0;
     if (!wrap.isConnected) return;
     if (!wrap.classList.contains("pa-ime")) {
-      if (!manual && adjusted !== null && Math.abs(box.scrollTop - adjusted) <= 1) box.scrollTop = original;
-      adjusted = null;
       manual = false;
       return;
     }
     if (manual || document.activeElement !== ta) return;
     const text = ta.getBoundingClientRect(), body = box.getBoundingClientRect();
-    const visible = Math.min(text.height, 168, Math.max(0, body.height - 8));
+    // 正文优先用满键盘上方的空间，长文中点到的那一行也要留在视野内。
+    // 只向下滚动必要的距离，收键盘时不强行滚回旧位置。
+    const visible = Math.min(text.height, Math.max(0, body.height - 4));
     const line = tap == null ? 0 : Math.min(text.height, tap + 28);
     const delta = text.top + Math.max(visible, line) - body.bottom;
-    if (delta <= 1) return;
-    const before = box.scrollTop;
-    if (adjusted === null) original = before;
-    adjusted = Math.min(before + delta, box.scrollHeight - box.clientHeight);
-    box.scrollTop = adjusted;
+    if (delta > 1) box.scrollTop += delta;
   };
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(align);

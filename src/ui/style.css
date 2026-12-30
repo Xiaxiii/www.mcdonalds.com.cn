@@ -235,7 +235,6 @@ html.mcd-open #toast-container > .toast { cursor: pointer; }
 }
 #mcd-root .pa-select option { background: var(--pa-tint) !important; color: var(--pa-text) !important; -webkit-text-fill-color: var(--pa-text) !important; }
 #mcd-root .pa-input::placeholder { color: var(--pa-dim) !important; -webkit-text-fill-color: var(--pa-dim) !important; opacity: 1; }
-/* iOS 输入框字号小于 16px 时点进去会自动放大页面，只对 iOS 保留 16px */
 /* 2.5.1 去掉系统样式，下拉框的箭头自己画（颜色跟着配色走）。
    2.5.3 搜索框改成普通文本框：有的扩展或主题按「搜索框」类型改样式，会盖过这里。密钥框见 apiview.js 的 KEY_INPUT_STYLE */
 #mcd-root .pa-input, #mcd-root .pa-select { -webkit-appearance: none; appearance: none; }
@@ -2450,7 +2449,7 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
 @media (pointer: fine) { #mcd-root { --pa-row-h: 38px; } }
 #mcd-root .pa-btn { min-height: 38px; padding: 5px 13px; }
 #mcd-root .pa-row-head .pa-head-btn, #mcd-root .pa-btn-s { min-height: 34px; padding: 3px 11px; }
-#mcd-root .pa-input, #mcd-root .pa-select { min-height: 38px; padding: 6px 10px; }
+#mcd-root .pa-input, #mcd-root .pa-select { min-height: calc(38px / var(--pa-input-scale, 1)); padding: 6px 10px; }
 #mcd-root .pa-seg button { min-height: 30px; }
 #mcd-root .pa-h { margin: 16px 2px 6px; }
 #mcd-root .pa-card { padding: 10px 12px; border-radius: 12px; }
@@ -4610,12 +4609,6 @@ html.mcd-open #mcd-ball, #mcd-ball[hidden] { display: none !important; }
     #mcd-root .pa-tabs [data-nav]:active { transform: none !important; }
     #mcd-root .pa-sheet-center { animation: none !important; }
     #mcd-root .pa-sheet-mask.pa-out .pa-sheet:not(.pa-sheet-pop):not(.pa-sheet-center) { transform: none !important; transition: none !important; }
-}
-
-/* iOS：输入框字号小于 16px 时，点进去会放大整个页面。2.12.27 加 !important：后面更具体的输入框规则曾把它盖回 14px */
-@supports (-webkit-touch-callout: none) {
-    #mcd-root:not(.pa-nozoom) .pa-input, #mcd-root:not(.pa-nozoom) .pa-select, #mcd-root:not(.pa-nozoom) .pa-text, #mcd-root:not(.pa-nozoom) textarea, #mcd-root:not(.pa-nozoom) input:not([type=checkbox]):not([type=radio]):not([type=range]) { font-size: max(16px, var(--pa-fs-m)) !important; }
-    /* 2.5.0 模型框、模型选择列表和输入框（网址、密钥）同一个字号 */
 }
 
 /* ---------- 2.12.27 动效补齐 ---------- */
@@ -11838,19 +11831,25 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   transition: none !important;
 }
 @media (max-width: 759px) {
-  /* 打开编辑窗时就给键盘留空间，聚焦前后保持同一个上沿。 */
+  /* 条目编辑窗保留拖柄和安全区，输入法候选栏切换时上沿不跟着移动。 */
   #mcd-root#mcd-root .pa-sheet-mask.pa-entry-mask {
-    --pa-sheet-top: 48px !important;
+    --pa-sheet-top: 24px !important;
   }
   #mcd-root#mcd-root .pa-entry-mask .pa-sheet.pa-sheet-full-m > .pa-sheet-head {
-    padding-block: 4px 6px !important;
+    padding-block: 0 2px !important;
   }
   #mcd-root#mcd-root .pa-entry-mask .pa-sheet.pa-sheet-full-m > .pa-sheet-actions {
-    padding-bottom: calc(8px + var(--pa-sab, 0px)) !important;
+    padding-block: 5px calc(5px + var(--pa-sab, 0px)) !important;
+  }
+  #mcd-root#mcd-root .pa-entry-mask .pa-sheet-body {
+    overflow-anchor: none;
   }
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-ime {
-    --pa-ime-rest: min(var(--pa-sheet-top, 0px), max(0px, var(--pa-ime-height) - 284px));
+    --pa-ime-rest: var(--pa-sheet-top, 0px);
     padding-top: max(var(--pa-sat, 0px), var(--pa-ime-rest)) !important;
+  }
+  #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-ime:not(.pa-entry-mask) {
+    --pa-ime-rest: min(var(--pa-sheet-top, 0px), max(0px, var(--pa-ime-height) - 284px));
   }
   #mcd-root#mcd-root .pa-sheet-mask.pa-mask-full-m.pa-ime.pa-sheet-expanded {
     --pa-ime-rest: 0px;
@@ -11866,8 +11865,19 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     pointer-events: none;
   }
 }
+/* iOS 可缩放页面的小字号输入框用 16px 排版，再局部缩到面板字号。
+   不改宿主 viewport，不在聚焦时切换字号。宿主已限制缩放时直接用面板字号。 */
 @supports (-webkit-touch-callout: none) {
-  #mcd-root#mcd-root .pa-sheet-full-m :is(.pa-input, textarea) {
-    font-size: max(16px, var(--pa-fs-m)) !important;
+  #mcd-root:not(.pa-nozoom) {
+    --pa-input-scale: min(1, calc(var(--pa-k, 1) * 15 / 16));
+  }
+  @media (max-width: 599px) {
+    #mcd-root:not(.pa-nozoom) {
+      --pa-input-scale: min(1, calc(var(--pa-k, 1) * 14 / 16));
+    }
+  }
+  #mcd-root#mcd-root :is(textarea, select, input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=button], [type=submit])) {
+    font-size: calc(var(--pa-fs-m) / var(--pa-input-scale, 1)) !important;
+    zoom: var(--pa-input-scale, 1);
   }
 }
