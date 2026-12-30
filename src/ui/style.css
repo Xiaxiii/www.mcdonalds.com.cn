@@ -11881,3 +11881,45 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     zoom: var(--pa-input-scale, 1);
   }
 }
+
+
+/* 手机正文书写。只留收键盘的勾，沿用原来的行宽和滚动位置。 */
+#mcd-root .pa-writing-done { display: none; }
+@media (max-width: 759px) {
+  #mcd-root#mcd-root .pa-entry-mask.pa-mask-full-m.pa-ime.pa-writing {
+    --pa-ime-rest: 0px;
+  }
+  #mcd-root#mcd-root .pa-entry-mask.pa-ime.pa-writing > .pa-sheet.pa-sheet-edit {
+    border-radius: 0 !important;
+    border-top: 0 !important;
+  }
+  #mcd-root#mcd-root .pa-writing > .pa-sheet.pa-sheet-edit > :is(.pa-sheet-grab, .pa-sheet-head, .pa-sheet-actions) {
+    display: none !important;
+  }
+  #mcd-root#mcd-root .pa-writing > .pa-sheet-edit > .pa-writing-done {
+    display: grid;
+    place-items: center;
+    flex: none;
+    align-self: flex-end;
+    margin: 0 8px 0 0;
+    width: 44px; height: 44px;
+    padding: 0; border: 0; border-radius: 50%;
+    color: var(--pa-on-accent);
+    background: transparent;
+    touch-action: manipulation;
+    cursor: pointer;
+  }
+  #mcd-root#mcd-root .pa-writing-done svg {
+    width: 34px; height: 34px;
+    padding: 5px; border-radius: 50%;
+    background: var(--pa-thread);
+    stroke-width: 2.3;
+  }
+  #mcd-root#mcd-root .pa-writing .pa-sheet.pa-sheet-edit .pa-edit-text {
+    min-height: calc((var(--pa-ime-height) - var(--pa-sat, 0px) - 44px) / var(--pa-input-scale, 1)) !important;
+    background: transparent !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    outline: none !important;
+  }
+}

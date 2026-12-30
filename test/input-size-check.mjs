@@ -68,6 +68,8 @@ try {
     t.focus({ preventScroll: true });
   });
   const start = await measure();
+  assert.equal(start.top, 24);
+  assert.ok(await page.locator(".pa-sheet-edit .pa-writing-done").isHidden());
   await resize(352, 93);
   const open = await measure();
   await resize(305, 122);
@@ -79,13 +81,15 @@ try {
     assert.ok(Math.abs(name - base) < .1 && Math.abs(content - base) < .1, "字号跟随面板");
   }
   for (const g of [open, short, again]) {
-    assert.ok(Math.abs(g.top - start.top) <= 1, "键盘和候选栏高度改变时上沿保持原位");
+    assert.ok(Math.abs(g.top) <= 1, "书写时切换候选栏上沿保持原位");
     assert.ok(g.overflow <= 1 && g.visible >= g.body - 10, "正文能用满滚动区域");
   }
-  assert.ok(open.visible >= 218 && open.bottom <= 352.5 && short.bottom <= 305.5);
+  assert.ok(open.visible >= 300 && short.visible >= 255 && open.bottom <= 352.5 && short.bottom <= 305.5);
   await ta.evaluate(t => t.blur());
   await resize(812, 0);
   const closed = await measure();
+  assert.equal(closed.top, start.top);
+  assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-actions").isVisible());
   assert.ok(Math.abs(closed.scroll - again.scroll) <= 1, "收起键盘不回跳到最初位置");
   for (const scale of [.85, 1.6]) {
     await ta.evaluate((t, scale) => {

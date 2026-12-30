@@ -69,10 +69,10 @@ function measureViewport(r, native, w, h) {
     offset: Math.abs(offset) > 1 ? Math.round(offset) : 0
   };
 }
-function fitKeyboardSheet(r, wrap, gap, pan) {
+function fitKeyboardSheet(r, wrap, gap, pan, writing) {
   const old = r._paImeWrap;
   if (old && old !== wrap) {
-    old.classList.remove("pa-ime");
+    old.classList.remove("pa-ime", "pa-writing");
     old.style.removeProperty("--pa-vv-gap");
     old.firstElementChild?.style.removeProperty("translate");
     old.firstElementChild?.style.removeProperty("top");
@@ -80,6 +80,7 @@ function fitKeyboardSheet(r, wrap, gap, pan) {
   r._paImeWrap = wrap;
   if (!wrap) return;
   if (old !== wrap) wrap.classList.add("pa-ime");
+  wrap.classList.toggle("pa-writing", writing);
   // 高度变化才重排表单。单独平移时只移动弹窗，不改变整个子树继承的 CSS 变量。
   if (old !== wrap || r._paImeGap !== gap) wrap.style.setProperty("--pa-vv-gap", gap + "px");
   if (old !== wrap || r._paImePan !== pan) {
@@ -135,7 +136,9 @@ function syncViewport(fresh = false) {
   if (r._paLastSat !== top) { r._paLastSat = top; r.style.setProperty("--pa-sat", top + "px"); }
   if (r._paLastSab !== bottom) { r._paLastSab = bottom; r.style.setProperty("--pa-sab", bottom + "px"); }
   if (!r.hidden && r.style.top !== targetTop + "px") r.style.top = targetTop + "px";
-  fitKeyboardSheet(r, sheet, h - visible, pan);
+  // 仅手机软键盘打开且正在写正文时收起操作栏。名称框、外接键盘和普通阅读保留工具。
+  const writing = !!(sheet && w < 760 && frame && sheet.classList.contains("pa-entry-mask") && active.classList.contains("pa-edit-text"));
+  fitKeyboardSheet(r, sheet, h - visible, pan, writing);
   r.classList.toggle("pa-kb-open", w <= 999 && !frame && !sheet && (keyboard || focused && coarse && !native));
 }
 function isEditableNode(el) {

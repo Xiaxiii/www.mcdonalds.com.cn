@@ -534,7 +534,7 @@ function sheet(opt) {
         const ta = sh.querySelector(".pa-edit-text");
         if (ta) requestAnimationFrame(() => ta.dispatchEvent(new Event("input")));
       };
-      const isExpandable = () => !!sh && (sh.classList.contains("pa-sheet-full-m") || sh.classList.contains("pa-sheet-wide"));
+      const isExpandable = () => !!sh && !wrap.classList.contains("pa-writing") && (sh.classList.contains("pa-sheet-full-m") || sh.classList.contains("pa-sheet-wide"));
       let justDragged = false, outsideGrab = false;
       if (grab) {
         grab.addEventListener("click", (e) => {
@@ -1173,6 +1173,11 @@ function keepEntryTextVisible(wrap) {
   const ta = wrap.querySelector(".pa-edit-text");
   if (!ta || !window.matchMedia?.("(pointer: coarse)").matches) return;
   wrap.classList.add("pa-entry-mask");
+  // 仍使用原来的正文框和滚动容器，避免重建输入框打断选词或丢失选区。
+  const done = el(`<button type="button" class="pa-writing-done" aria-label="结束输入，返回编辑条目" title="结束输入">${ICON.check}</button>`);
+  ta.closest(".pa-sheet-body").before(done);
+  done.addEventListener("pointerdown", e => e.preventDefault());
+  done.addEventListener("click", () => ta.blur());
   // 惯性滚动刚结束时，浏览器可能只送达触摸按下和松开，没有合成 click。
   // 仅给原地轻触的保存按钮补一次；正常点击、拖走、多指和关闭都会取消。
   const save = wrap.querySelector(".pa-sheet-actions .pa-btn-primary");

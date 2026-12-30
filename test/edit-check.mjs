@@ -88,13 +88,16 @@ await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => { b.scrollTop 
 for (const [height, top] of [[333, 0], [414, 0], [414, 90]]) {
   await viewport(height, top);
   assert.equal((await box("#mcd-root")).height, 844);
-  const save = await box(".pa-sheet-edit .pa-sheet-actions .pa-btn-primary");
-  assert.ok(save.y >= top && save.y + save.height <= top + height, JSON.stringify(save));
-  assert.ok(await visibleTextHeight() >= 160, "键盘弹出或平移后能看到多行正文");
+  const done = await box(".pa-sheet-edit .pa-writing-done");
+  assert.ok(done && done.y >= top && done.y + done.height <= top + 44, JSON.stringify(done));
+  assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-actions").isHidden());
+  assert.ok(await visibleTextHeight() >= height - 50, "正文用满勾下方的高度");
   assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => b.scrollHeight > b.clientHeight), "键盘打开时可滚动编辑窗");
 }
 // 名称和正文之间切换，键盘不一定再次触发 resize。
 await page.focus(".pa-sheet-edit [data-f=name]");
+await page.waitForSelector(".pa-sheet-edit .pa-sheet-actions:visible");
+assert.ok(await page.locator(".pa-sheet-edit .pa-writing-done").isHidden());
 await page.locator(".pa-sheet-edit .pa-edit-text").evaluate(t => {
   t.closest(".pa-sheet-body").scrollTop = 0;
   t.focus({ preventScroll: true });
@@ -102,7 +105,19 @@ await page.locator(".pa-sheet-edit .pa-edit-text").evaluate(t => {
 await page.waitForTimeout(150);
 assert.ok(await visibleTextHeight() >= 160, "从名称切回正文时重新露出正文");
 assert.equal(await page.inputValue(".pa-sheet [data-f=content]"), "改过的正文");
+// 点击勾只收键盘。保持原输入框、选区和草稿，不能触发保存。
+{
+  const field = page.locator(".pa-sheet-edit .pa-edit-text");
+  const original = await field.elementHandle();
+  await field.evaluate(t => t.setSelectionRange(2, 3));
+  await page.locator(".pa-sheet-edit .pa-writing-done").tap();
+  await page.waitForSelector(".pa-sheet-edit .pa-sheet-actions:visible");
+  assert.ok(await original.evaluate(t => t.isConnected && document.activeElement !== t && t.selectionStart === 2 && t.selectionEnd === 3));
+  assert.equal(await field.inputValue(), "改过的正文");
+  assert.notEqual(await page.evaluate(id => window.__mock.live.prompts.find(p => p.identifier === id)?.content, entryId), "改过的正文");
+}
 await page.fill(".pa-sheet [data-f=content]", longText);
+await page.waitForSelector(".pa-sheet-edit .pa-writing-done:visible");
 await swipeToEnd();
 await page.evaluate(() => document.activeElement.blur());
 // 收键盘时浏览器先恢复高度，偏移量有可能等到失焦保护期之后仍是旧值。

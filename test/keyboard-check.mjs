@@ -72,15 +72,17 @@ async function test(native) {
   await resize(native ? 202 : 333, native ? 80 : 0);
   const root = page.locator("#mcd-root");
   assert.equal((await root.boundingBox()).height, native ? 333 : 844);
-  assert.equal((await sheet.boundingBox()).y, start, "弹键盘后保持上沿");
+  assert.equal((await sheet.boundingBox()).y, 0, "写正文时用满安全区内高度");
   const point = await ta.evaluate(t => {
     const b = t.closest(".pa-sheet-body").getBoundingClientRect();
     const y = t.getBoundingClientRect().top + window.tapY;
     return { y, top: b.top, bottom: b.bottom };
   });
   assert.ok(point.y >= point.top && point.y <= point.bottom, JSON.stringify(point));
-  const save = await sheet.locator(".pa-sheet-actions .pa-btn-primary").boundingBox();
-  assert.ok(save.y + save.height <= 333, JSON.stringify(save));
+  assert.ok(await sheet.locator(".pa-sheet-actions").isHidden());
+  assert.ok(await sheet.locator(".pa-sheet-head").isHidden());
+  const done = await sheet.locator(".pa-writing-done").boundingBox();
+  assert.ok(done && done.y >= 0 && done.y + done.height <= point.top && point.bottom >= 332);
   if (native) {
     for (const name of ["--pa-sat", "--pa-sab"])
       assert.equal(await root.evaluate((r, k) => getComputedStyle(r).getPropertyValue(k).trim(), name), "0px");
@@ -101,7 +103,7 @@ async function test(native) {
       return { reads, writes };
     });
     assert.deepEqual(counts, { reads: 0, writes: 0 });
-    assert.equal((await sheet.boundingBox()).y - 90, start);
+    assert.equal((await sheet.boundingBox()).y - 90, 0);
     console.log("18 次平移", counts);
   }
   const manual = await ta.evaluate(t => {
