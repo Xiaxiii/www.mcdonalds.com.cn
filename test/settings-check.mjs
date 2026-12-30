@@ -9,6 +9,18 @@ const errs = [];
 page.on("pageerror", (e) => errs.push(e.message));
 await page.goto("http://127.0.0.1:8765/test/site/index.html");
 await page.waitForSelector("#mcd-settings");
+const drawer = page.locator("#mcd-settings .inline-drawer-content");
+assert.ok(await drawer.isHidden(), "首次打开扩展栏时默认收起");
+await page.click("#mcd-settings .inline-drawer-toggle");
+assert.ok(await drawer.isVisible(), "点击插件标题展开");
+await page.click("#mcd-settings .inline-drawer-toggle");
+await page.evaluate(() => {
+  const host = document.getElementById("extensions_settings");
+  host.hidden = true;
+  host.hidden = false;
+});
+assert.ok(await drawer.isHidden(), "手动收起后再次进入扩展栏保持收起");
+await page.click("#mcd-settings .inline-drawer-toggle");
 // 模拟酒馆把字号调大
 await page.addStyleTag({ content: ":root{--mainFontSize:22px} body{font-size:22px} code{background:#eee;color:#eee}" });
 assert.ok(await page.$("#mcd-pull-guard"), "默认开启防下拉刷新");

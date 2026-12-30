@@ -922,44 +922,46 @@ function addSettingsEntry() {
         <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
       </div>
       <div class="inline-drawer-content">
-        <div class="pa-set-intro">整理预设、跨预设缝合、角色卡世界书与正则联动、回复检查、连接与体检清理。</div>
-        <div class="pa-set-btns">
-          <div class="menu_button menu_button_icon pa-set-primary" data-a="open" tabindex="0" role="button">${PA_SET_ICO.open}<span>打开<span class="pa-appname">${esc(appName())}</span></span></div>
-          <div class="menu_button menu_button_icon pa-set-secondary" data-a="health" tabindex="0" role="button">${PA_SET_ICO.health}<span>体检</span></div>
-        </div>
-        <div class="pa-set-card">
-          <div class="pa-set-row pa-set-namerow">${nameRowHtml()}</div>
-          <div class="pa-set-row">
-            <span class="pa-set-k">版本</span>
-            <span class="pa-set-v">${esc(VERSION)}${kind}<small class="pa-set-by">by EC</small></span>
-            ${EXT_DIR ? `<div class="menu_button menu_button_icon pa-set-mini" data-a="check" tabindex="0" role="button">${PA_SET_ICO.sync}<span>检查更新</span></div>` : ""}
+        <div class="pa-set-body">
+          <div class="pa-set-intro">整理预设、跨预设缝合、角色卡世界书与正则联动、回复检查、连接与体检清理。</div>
+          <div class="pa-set-btns">
+            <div class="menu_button menu_button_icon pa-set-primary" data-a="open" tabindex="0" role="button">${PA_SET_ICO.open}<span>打开<span class="pa-appname">${esc(appName())}</span></span></div>
+            <div class="menu_button menu_button_icon pa-set-secondary" data-a="health" tabindex="0" role="button">${PA_SET_ICO.health}<span>体检</span></div>
           </div>
-          <div class="pa-set-status" hidden></div>
-          <div class="pa-set-row pa-set-optrow">
-            <div class="pa-set-kwrap">
-              <span class="pa-set-k-main">防止下拉误刷新</span>
-              <div class="pa-set-why" data-a="why" tabindex="0" role="button" aria-label="说明" aria-expanded="false" title="说明">?</div>
+          <div class="pa-set-card">
+            <div class="pa-set-row pa-set-namerow">${nameRowHtml()}</div>
+            <div class="pa-set-row">
+              <span class="pa-set-k">版本</span>
+              <span class="pa-set-v">${esc(VERSION)}${kind}<small class="pa-set-by">by EC</small></span>
+              ${EXT_DIR ? `<div class="menu_button menu_button_icon pa-set-mini" data-a="check" tabindex="0" role="button">${PA_SET_ICO.sync}<span>检查更新</span></div>` : ""}
             </div>
-            <label class="pa-set-switch" title="防止下拉误刷新">
-              <input type="checkbox" data-opt="noPullRefresh" aria-label="防止下拉误刷新" ${settings().noPullRefresh !== false ? "checked" : ""}>
-              <span class="pa-set-track" aria-hidden="true"><span class="pa-set-thumb"></span></span>
-            </label>
+            <div class="pa-set-status" hidden></div>
+            <div class="pa-set-row pa-set-optrow">
+              <div class="pa-set-kwrap">
+                <span class="pa-set-k-main">防止下拉误刷新</span>
+                <div class="pa-set-why" data-a="why" tabindex="0" role="button" aria-label="说明" aria-expanded="false" title="说明">?</div>
+              </div>
+              <label class="pa-set-switch" title="防止下拉误刷新">
+                <input type="checkbox" data-opt="noPullRefresh" aria-label="防止下拉误刷新" ${settings().noPullRefresh !== false ? "checked" : ""}>
+                <span class="pa-set-track" aria-hidden="true"><span class="pa-set-thumb"></span></span>
+              </label>
+            </div>
+            <div class="pa-set-note pa-set-whynote" hidden>在页面顶部往下拖时，浏览器会刷新整个酒馆（iPhone、iPad 的 Safari 最常见，安卓 Chrome 也会）。开启后阻止这种刷新，浏览器自带的刷新按钮仍可正常使用。</div>
+            <div class="pa-set-row pa-set-optrow">
+              <span class="pa-set-k-main">打开入口</span>
+              <span class="pa-set-selectwrap">
+                <select class="text_pole pa-set-select" data-opt="entry" aria-label="打开入口">${ENTRY_MODES.map(([k, l]) => `<option value="${k}" ${k === entryMode() ? "selected" : ""}>${l}</option>`).join("")}</select>
+                ${PA_SET_ICO.chev}
+              </span>
+            </div>
+            <div class="pa-set-note pa-noentry" ${entryMode() === "none" ? "" : "hidden"}>${NO_ENTRY_NOTE}</div>
           </div>
-          <div class="pa-set-note pa-set-whynote" hidden>在页面顶部往下拖时，浏览器会刷新整个酒馆（iPhone、iPad 的 Safari 最常见，安卓 Chrome 也会）。开启后阻止这种刷新，浏览器自带的刷新按钮仍可正常使用。</div>
-          <div class="pa-set-row pa-set-optrow">
-            <span class="pa-set-k-main">打开入口</span>
-            <span class="pa-set-selectwrap">
-              <select class="text_pole pa-set-select" data-opt="entry" aria-label="打开入口">${ENTRY_MODES.map(([k, l]) => `<option value="${k}" ${k === entryMode() ? "selected" : ""}>${l}</option>`).join("")}</select>
-              ${PA_SET_ICO.chev}
-            </span>
+          <div class="pa-set-folds">
+            <div class="pa-set-maint"></div>
+            <details class="pa-set-log pa-set-fold"><summary><span class="pa-set-fold-t">更新说明</span><small class="pa-set-sum">${esc(VERSION)}</small>${PA_SET_ICO.chev}</summary><div class="pa-set-logs"></div></details>
           </div>
-          <div class="pa-set-note pa-noentry" ${entryMode() === "none" ? "" : "hidden"}>${NO_ENTRY_NOTE}</div>
+          <div class="pa-set-foot">除上方按钮与入口外，也可在聊天框发送 <code>/mcd</code> 打开<span class="pa-set-sep" aria-hidden="true">·</span><a href="https://github.com/Xiaxiii/www.mcdonalds.com.cn" target="_blank" rel="noopener">GitHub</a></div>
         </div>
-        <div class="pa-set-folds">
-          <div class="pa-set-maint"></div>
-          <details class="pa-set-log pa-set-fold"><summary><span class="pa-set-fold-t">更新说明</span><small class="pa-set-sum">${esc(VERSION)}</small>${PA_SET_ICO.chev}</summary><div class="pa-set-logs"></div></details>
-        </div>
-        <div class="pa-set-foot">除上方按钮与入口外，也可在聊天框发送 <code>/mcd</code> 打开<span class="pa-set-sep" aria-hidden="true">·</span><a href="https://github.com/Xiaxiii/www.mcdonalds.com.cn" target="_blank" rel="noopener">GitHub</a></div>
       </div>
     </div>
   </div>`);

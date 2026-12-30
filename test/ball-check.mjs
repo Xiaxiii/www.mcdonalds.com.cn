@@ -8,6 +8,7 @@ const errs = [];
 page.on("pageerror", (e) => errs.push(e.message));
 await page.goto("http://127.0.0.1:8765/test/site/index.html");
 await page.waitForSelector("#mcd-settings");
+await page.click("#mcd-settings .inline-drawer-toggle");
 const ok = (m) => console.log("✓", m);
 const S = () => page.evaluate(() => window.SillyTavern.getContext().extensionSettings.mcdonalds);
 

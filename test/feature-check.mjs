@@ -121,6 +121,7 @@ ok("切换预设读入预设模型时不跟随，之后换模型照常跟随");
 
 // 6) 设置框改名：在行内改，不弹浏览器输入框
 await page.click(".pa-close"); await page.waitForTimeout(200);
+await page.click("#mcd-settings .inline-drawer-toggle");
 await page.click('#mcd-settings [data-a="rename"]'); await page.waitForTimeout(100);
 await page.fill("#mcd-settings .pa-set-input", "我的麦当劳");
 await page.keyboard.press("Enter"); await page.waitForTimeout(150);

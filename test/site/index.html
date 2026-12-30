@@ -5,8 +5,15 @@ body{margin:0;font-family:-apple-system,"PingFang SC","Noto Sans CJK SC",sans-se
 /* 酒馆 public/style.css 对所有多行输入框的限高也会作用于扩展。 */
 textarea{max-height:90vh;max-height:90dvh}
 .bg{padding:40px 20px;color:rgba(0,0,0,.35);font-size:34px;line-height:1.4}
+.inline-drawer-content { display: none; }
 </style>
 <script src="jquery.min.js"></script>
+<script>
+// 模拟酒馆原生扩展栏，折叠和展开由宿主的点击事件控制。
+$(document).on("click", ".inline-drawer-toggle", function () {
+  $(this).siblings(".inline-drawer-content").slideToggle(0);
+});
+</script>
 <script>
 (async () => {
   const load = async (u) => (await fetch(u)).json();

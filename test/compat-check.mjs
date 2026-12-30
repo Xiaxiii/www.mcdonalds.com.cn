@@ -27,6 +27,7 @@ async function boot({ globals = {}, routes = true } = {}) {
     await page.route("**/api/plugins/cocktail-plus/probe", (r) => r.fulfill({ status: 404, body: "" }));
   }
   await page.goto("http://127.0.0.1:8765/test/site/index.html");
+  await page.click("#mcd-settings .inline-drawer-toggle");
   await page.waitForSelector("#mcd-settings .pa-set-maint");
   await page.evaluate(() => {
     const c = window.SillyTavern.getContext();

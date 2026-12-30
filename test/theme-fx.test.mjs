@@ -61,7 +61,8 @@ test("edit sheet uses unified document scroll while preserving full-screen expan
   const css = fs.readFileSync(path.join(process.cwd(), "src/ui/style.css"), "utf8");
   const org = fs.readFileSync(path.join(process.cwd(), "src/ui/organize.js"), "utf8");
   assert.match(css, /\.pa-sheet\.pa-sheet-edit\s*>\s*\.pa-sheet-body\s*\{[^}]*display:\s*block\s*!important;[^}]*overflow-y:\s*auto\s*!important;/s);
-  assert.match(css, /\.pa-sheet\.pa-sheet-edit\s+\.pa-edit-text\s*\{[^}]*overflow-y:\s*hidden\s*!important;/s);
+  // 2.15.9 起，正文高度测量偏小时仍可在框内滚到末尾。
+  assert.match(css, /\.pa-sheet\.pa-sheet-edit\s+\.pa-edit-text\s*\{[^}]*overflow-y:\s*auto\s*!important;/s);
   assert.ok(org.includes("pa-sheet-expanded"), "Must keep two-stage full-screen expand behavior");
 });
 
