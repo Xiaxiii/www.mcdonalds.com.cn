@@ -78,7 +78,7 @@ async function test(native) {
     const css = getComputedStyle(t);
     const top = b.top + parseFloat(css.paddingTop);
     const y = top + window.tapY - t.scrollTop;
-    return { y, top, bottom: b.bottom - parseFloat(css.paddingBottom), edge: b.bottom };
+    return { y, top, bottom: b.bottom - parseFloat(css.scrollPaddingBottom), edge: b.bottom };
   });
   assert.ok(point.y >= point.top && point.y <= point.bottom, JSON.stringify(point));
   assert.ok(await sheet.locator(".pa-sheet-actions").isHidden());

@@ -78,10 +78,15 @@ function fitKeyboardSheet(r, wrap, gap, pan, writing) {
     old.firstElementChild?.style.removeProperty("translate");
     old.firstElementChild?.style.removeProperty("top");
   }
+  // Safari 会平移整个可视区。遮罩下面的页面也跟弹窗一起抵消平移。
+  if (old !== wrap || (wrap && r._paImePan !== pan)) {
+    const shell = r.querySelector(":scope > .pa-shell");
+    if (shell) shell.style.translate = wrap && pan ? "0 " + pan + "px" : "";
+  }
   r._paImeWrap = wrap;
   if (!wrap) return;
   if (old !== wrap) wrap.classList.add("pa-ime");
-  // 高度变化才重排表单。单独平移时只移动弹窗，不改变整个子树继承的 CSS 变量。
+  // 高度变化才重排表单。单独平移时只移动弹窗和背景，不改变整个子树继承的 CSS 变量。
   if (old !== wrap || r._paImeGap !== gap) wrap.style.setProperty("--pa-vv-gap", gap + "px");
   if (old !== wrap || r._paImePan !== pan) {
     const style = wrap.firstElementChild.style;
@@ -116,10 +121,11 @@ function syncViewport(fresh = false) {
   const loss = Math.max(layoutH, r._paBaseVh) - visible;
   const keyboard = !!typing && (loss >= 100 || visible < r._paBaseVh && !!(held || frame && coarse));
   if (!typing || visible > r._paBaseVh) r._paBaseVh = visible;
-  const h = native || !keyboard ? visible : Math.max(visible, Math.min(r._paBaseVh, layoutH));
-  // 收起键盘时 offsetTop 可能还停在上一帧。
-  const pan = native ? 0 : Math.max(0, Math.min((keyboard ? h : layoutH) - visible, Math.round(vv?.offsetTop || 0)));
+  // 只有全屏弹窗自行扣除键盘高度。普通表单直接使用可视区的高度和偏移。
   const sheet = keyboard ? frame || held : null;
+  const h = native || !sheet ? visible : Math.max(visible, Math.min(r._paBaseVh, layoutH));
+  // 收起键盘时 offsetTop 可能还停在上一帧。
+  const pan = native ? 0 : Math.max(0, Math.min((sheet ? h : layoutH) - visible, Math.round(vv?.offsetTop || 0)));
   const scroll = window.scrollY;
   if (fresh || reset || r._paLastVh !== h || r._paScrollY !== scroll || r._paNativeMeasured !== native) {
     r._paMetrics = measureViewport(r, native, w, h);
@@ -129,7 +135,7 @@ function syncViewport(fresh = false) {
     r.classList.toggle("pa-nozoom", /maximum-scale\s*=\s*1(?:\.0+)?(?=[,;\s]|$)|user-scalable\s*=\s*(no|0)\b/i.test(vp));
   }
   const { top, bottom, offset } = r._paMetrics;
-  const targetTop = (keyboard ? 0 : pan) - offset;
+  const targetTop = (sheet ? 0 : pan) - offset;
   if (h > 0 && r._paLastVh !== h) {
     r._paLastVh = h;
     r.style.setProperty("--pa-vh", h + "px");
@@ -141,6 +147,50 @@ function syncViewport(fresh = false) {
   const writing = !!(sheet && w < 760 && frame && sheet.classList.contains("pa-entry-mask") && active.classList.contains("pa-edit-text"));
   fitKeyboardSheet(r, sheet, h - visible, pan, writing);
   r.classList.toggle("pa-kb-open", w <= 999 && !frame && !sheet && (keyboard || focused && coarse && !native));
+  const field = keyboard && focused && !writing && coarse ? active : null;
+  if ((r._paFieldWatch?.field ?? null) !== field) {
+    r._paFieldWatch?.stop();
+    r._paFieldWatch = field ? watchMobileField(field) : null;
+  }
+  r._paFieldWatch?.schedule();
+}
+// iOS 在密码建议栏出现或切换输入法后，可能再次滚动表单。仅校正已经移出视野的输入框。
+// 只记几何位置，不读取密钥，也不重新聚焦或滚动宿主页面。
+function watchMobileField(field) {
+  const box = field.closest(".pa-sheet-body, .pa-editpane-body, .pa-scroll");
+  if (!box) return null;
+  let frame = 0, manual = false, anchor = null;
+  const check = () => {
+    frame = 0;
+    if (manual || !field.isConnected || document.activeElement !== field) return;
+    const area = box.getBoundingClientRect(), rect = field.getBoundingClientRect();
+    const y = rect.top - area.top, limit = area.height - rect.height;
+    if (limit < 0 || !rect.height) return;
+    if (y >= -1 && y <= limit + 1) {
+      anchor = y;
+      return;
+    }
+    const gap = Math.min(8, limit / 2);
+    const target = Math.max(gap, Math.min(limit - gap, anchor ?? limit / 2));
+    box.scrollTop += y - target;
+  };
+  const schedule = () => {
+    if (!manual && !frame) frame = requestAnimationFrame(check);
+  };
+  const pause = () => { manual = true; };
+  const resume = () => { manual = false; schedule(); };
+  const events = new AbortController();
+  const opts = { passive: true, signal: events.signal };
+  box.addEventListener("scroll", schedule, opts);
+  box.addEventListener("touchmove", pause, opts);
+  box.addEventListener("wheel", pause, opts);
+  field.addEventListener("input", resume, opts);
+  field.addEventListener("click", resume, opts);
+  const stop = () => {
+    events.abort();
+    cancelAnimationFrame(frame);
+  };
+  return { field, schedule, stop };
 }
 function isEditableNode(el) {
   if (!(el instanceof HTMLElement)) return false;
@@ -228,6 +278,7 @@ function buildRoot() {
   window.visualViewport?.addEventListener("scroll", onVp, { passive: true });
   window.addEventListener("scroll", onVp, { passive: true });
   cleanups.push(() => {
+    rootEl2?._paFieldWatch?.stop();
     cancelAnimationFrame(vpRaf);
     clearTimeout(settleVv);
     clearTimeout(kbHoldT);
@@ -805,6 +856,8 @@ async function close({ fromBack = false } = {}) {
   }
   shell.classList.remove("pa-shell-out");
   rootEl2.classList.remove("pa-closing");
+  rootEl2._paFieldWatch?.stop();
+  rootEl2._paFieldWatch = null;
   rootEl2.hidden = true;
   document.documentElement.classList.remove("mcd-open");
   document.getElementById("mcd-ball")?.removeAttribute("hidden");

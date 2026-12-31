@@ -106,7 +106,7 @@ const viewport = async (height, offsetTop) => {
 const visibleTextHeight = () => page.locator(".pa-sheet-edit .pa-edit-text").evaluate(t => {
   const text = t.getBoundingClientRect(), body = t.closest(".pa-sheet-body").getBoundingClientRect();
   const cs = getComputedStyle(t);
-  return Math.min(text.bottom, body.bottom) - Math.max(text.top, body.top) - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  return Math.min(text.bottom, body.bottom) - Math.max(text.top, body.top) - parseFloat(cs.paddingTop) - parseFloat(cs.scrollPaddingBottom);
 });
 // 浏览器聚焦时正文还在视野内，键盘升起后名称和位置两行曾把正文挤到仅剩一行。
 await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => { b.scrollTop = 0; });

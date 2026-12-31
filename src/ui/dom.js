@@ -1168,6 +1168,37 @@ function scrollHint(box, host = box?.parentElement) {
   box.addEventListener("scroll", () => { if (!raf) raf = requestAnimationFrame(() => paint()); }, { passive: true });
   return (hold = 900) => requestAnimationFrame(() => paint(hold));
 }
+// textarea 没有公开光标坐标。按相同的行宽和字体量到当前段落，保留自动折行与空行。
+// 文末直接使用原生滚动高度，不排版副本。不复制输入框本身，不改变焦点或选区。
+function entryCaretTop(ta, css, row) {
+  const end = ta.selectionEnd;
+  if (end === ta.textLength) {
+    return Math.max(0, ta.scrollHeight - parseFloat(css.paddingTop) - parseFloat(css.paddingBottom) - row);
+  }
+  const probe = document.createElement("div");
+  const zoom = parseFloat(css.zoom) || 1;
+  probe.style.cssText = "all:initial;position:fixed;top:0;left:0;visibility:hidden;pointer-events:none;contain:strict;overflow:hidden;height:0;";
+  for (const key of ["fontFamily", "fontSize", "fontStyle", "fontWeight", "fontStretch", "lineHeight", "letterSpacing", "wordSpacing", "whiteSpace", "overflowWrap", "wordBreak", "tabSize", "textIndent", "direction"]) {
+    probe.style[key] = css[key];
+  }
+  probe.style.zoom = zoom;
+  probe.style.width = (ta.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight)) + "px";
+  const value = ta.value, next = value.indexOf("\n", end);
+  probe.textContent = value.slice(0, next < 0 ? value.length : next) + "\u200b";
+  const range = document.createRange();
+  range.setStart(probe.firstChild, end);
+  range.collapse(true);
+  document.body.append(probe);
+  try {
+    const rect = range.getBoundingClientRect();
+    if (!rect.height) return null;
+    const y = (rect.top + rect.height / 2 - probe.getBoundingClientRect().top) / zoom;
+    return Math.floor(y / row) * row;
+  } finally {
+    probe.remove();
+  }
+}
+
 // 键盘缩小编辑窗后，按需滚动表单。记住手指落在长文中的位置，用户自己滚动后不再纠正。
 function keepEntryTextVisible(wrap) {
   const ta = wrap.querySelector(".pa-edit-text");
@@ -1212,12 +1243,25 @@ function keepEntryTextVisible(wrap) {
   let writing = false, previous = 0, first = 0, settle = 0, touching = false, composing = false;
   const scale = () => parseFloat(getComputedStyle(ta).zoom) || 1;
   const rowHeight = () => parseFloat(getComputedStyle(ta).lineHeight);
+  let followCaret = false;
+  const revealCaret = () => {
+    if (!writing || !followCaret || touching || composing || manual || document.activeElement !== ta ||
+        ta.selectionStart !== ta.selectionEnd || ta.scrollHeight <= ta.clientHeight + 1) return;
+    const cs = getComputedStyle(ta), row = parseFloat(cs.lineHeight);
+    const room = ta.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.scrollPaddingBottom);
+    if (!row || room < row) return;
+    const y = entryCaretTop(ta, cs, row);
+    if (y == null) return;
+    const inset = room >= 4 * row ? row : 0;
+    if (y < ta.scrollTop - 1) ta.scrollTop = Math.max(0, y - inset);
+    else if (y + row + inset > ta.scrollTop + room + 1) ta.scrollTop = y + row + inset - room;
+  };
   const revealTap = () => {
     if (tap == null || manual) return;
     const row = rowHeight();
     const y = tap / scale();
     const cs = getComputedStyle(ta);
-    const clearHeight = ta.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const clearHeight = ta.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.scrollPaddingBottom);
     if (y < ta.scrollTop || y + row > ta.scrollTop + clearHeight) {
       ta.scrollTop = Math.floor(Math.max(0, y - clearHeight + 2 * row) / row) * row;
     }
@@ -1242,7 +1286,7 @@ function keepEntryTextVisible(wrap) {
       // 手动读到长文中间时，收键盘后仍从同一段继续读。
       if (Math.abs(top - first) < 1) box.scrollTop = previous;
       else box.scrollTop += ta.getBoundingClientRect().top - box.getBoundingClientRect().top + y;
-      touching = composing = false;
+      touching = composing = followCaret = false;
     }
   };
   // 手指和惯性滑动结束后才对齐最近一行。选字、输入和拖动过程中不写滚动位置。
@@ -1265,8 +1309,21 @@ function keepEntryTextVisible(wrap) {
   };
   const beginTouch = () => { touching = true; clearTimeout(settle); };
   const endTouch = () => { touching = false; settleRows(); };
-  const onInput = () => { tap = null; manual = false; settleRows(); };
-  const onComposition = e => { composing = e.type === "compositionstart"; settleRows(); };
+  const onInput = () => {
+    tap = null;
+    manual = false;
+    if (writing && !composing) { followCaret = true; schedule(); }
+    settleRows();
+  };
+  const onComposition = e => {
+    composing = e.type === "compositionstart";
+    if (composing) clearTimeout(settle);
+    else onInput();
+  };
+  const onCaretKey = e => {
+    if (/^(Arrow|Home|End|Page)/.test(e.key)) onInput();
+  };
+  ta.addEventListener("keyup", onCaretKey);
   ta.addEventListener("compositionstart", onComposition);
   ta.addEventListener("compositionend", onComposition);
   ta.addEventListener("scroll", settleRows, { passive: true });
@@ -1282,7 +1339,7 @@ function keepEntryTextVisible(wrap) {
       return;
     }
     if (manual || document.activeElement !== ta) return;
-    if (writing) return revealTap();
+    if (writing) return followCaret ? revealCaret() : revealTap();
     const text = ta.getBoundingClientRect(), body = box.getBoundingClientRect();
     // 正文优先用满键盘上方的空间，长文中点到的那一行也要留在视野内。
     // 只向下滚动必要的距离，收键盘时不强行滚回旧位置。
@@ -1296,6 +1353,8 @@ function keepEntryTextVisible(wrap) {
   };
   let edgePress = null;
   const onPress = e => {
+    followCaret = false;
+    tap = null;
     edgePress = writing && e.isPrimary ? { time: e.timeStamp, top: ta.scrollTop } : null;
     if (document.activeElement !== ta || !wrap.classList.contains("pa-ime")) {
       tap = e.clientY - ta.getBoundingClientRect().top;
@@ -1309,8 +1368,10 @@ function keepEntryTextVisible(wrap) {
         ta.selectionStart !== ta.selectionEnd || Math.abs(ta.scrollTop - start.top) > 1) return;
     const css = getComputedStyle(ta);
     const y = (e.clientY - ta.getBoundingClientRect().top) / scale();
-    const top = parseFloat(css.paddingTop), bottom = ta.clientHeight - parseFloat(css.paddingBottom);
+    const top = parseFloat(css.paddingTop), bottom = ta.clientHeight - parseFloat(css.scrollPaddingBottom);
     const delta = y < top ? y - top : y > bottom ? y - bottom : 0;
+    manual = false;
+    followCaret = true;
     if (!delta) return;
     const row = rowHeight();
     ta.scrollTop += Math.sign(delta) * Math.ceil(Math.abs(delta) / row) * row;
@@ -1342,6 +1403,7 @@ function keepEntryTextVisible(wrap) {
     ta.removeEventListener("touchend", endTouch);
     ta.removeEventListener("touchcancel", endTouch);
     ta.removeEventListener("input", onInput);
+    ta.removeEventListener("keyup", onCaretKey);
     ta.removeEventListener("compositionstart", onComposition);
     ta.removeEventListener("compositionend", onComposition);
     ta.removeEventListener("pointerdown", onPress);

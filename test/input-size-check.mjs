@@ -56,10 +56,11 @@ try {
     const body = box.getBoundingClientRect(), r = t.getBoundingClientRect();
     const offset = visualViewport.offsetTop;
     const css = getComputedStyle(t), zoom = parseFloat(css.zoom) || 1;
-    const above = parseFloat(css.paddingTop) * zoom, below = parseFloat(css.paddingBottom) * zoom;
+    const above = parseFloat(css.paddingTop) * zoom, below = (parseFloat(css.scrollPaddingBottom) || 0) * zoom;
     return {
       top: sheet.getBoundingClientRect().top - offset,
       body: body.height, row: parseFloat(css.lineHeight) * zoom, above, below,
+      endSpace: parseFloat(css.paddingBottom) * zoom - below,
       innerScroll: t.scrollHeight - t.clientHeight,
       visible: Math.round(r.height - above - below),
       bottom: body.bottom - offset,
@@ -93,6 +94,7 @@ try {
     assert.ok(Math.abs(g.top) <= 1, "书写时切换候选栏上沿保持原位");
     assert.ok(g.overflow <= 1 && g.innerScroll > 0 && g.scroll === 0, "键盘弹出后仅正文框可以滚动");
     assert.ok(g.above >= 47 && g.below >= 15 && g.visible >= g.body - 65 - g.row, "上下边缘留白");
+    assert.ok(Math.abs(g.endSpace - g.row) < 1, "文末在渐隐区上方另留一行可滚动空间");
     assert.ok(g.fade && g.glass, "上下边缘渐隐模糊，不截获手势");
     assert.ok(g.sheetEnd > g.bottom + 50, "背景延续到可视区下方");
     assert.ok(Math.abs(g.visible - Math.round(g.visible / g.row) * g.row) <= 1, "正文恰好显示整数行");

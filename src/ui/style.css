@@ -11954,11 +11954,12 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     /* 留白跟着原生滚动走。首尾行、光标和选区都能滚到清晰区域。 */
     --pa-write-top: calc(48px / var(--pa-input-scale, 1));
     --pa-write-bottom: calc(16px / var(--pa-input-scale, 1));
-    padding-block: var(--pa-write-top) var(--pa-write-bottom) !important;
+    /* 文末再留一行可滚动的空白，避免最后一行紧挨渐隐边界。 */
+    padding-block: var(--pa-write-top) calc(var(--pa-write-bottom) + 1.5em) !important;
     scroll-padding-block: var(--pa-write-top) var(--pa-write-bottom);
     --pa-edges: linear-gradient(to bottom, transparent 3px, rgb(0 0 0 / .25) calc(var(--pa-write-top) * .55),
       #000 var(--pa-write-top), #000 calc(100% - var(--pa-write-bottom)),
-      rgb(0 0 0 / .25) calc(100% - var(--pa-write-bottom) * .55), transparent calc(100% - 3px));
+      rgb(0 0 0 / .25) calc(100% - var(--pa-write-bottom) * .55), transparent calc(100% - 7px));
     -webkit-mask-image: var(--pa-edges);
     mask-image: var(--pa-edges);
     touch-action: pan-y pinch-zoom;
