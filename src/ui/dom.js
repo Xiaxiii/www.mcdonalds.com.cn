@@ -1216,9 +1216,10 @@ function keepEntryTextVisible(wrap) {
     if (tap == null || manual) return;
     const row = rowHeight();
     const y = tap / scale();
-    const bottom = ta.scrollTop + ta.clientHeight;
-    if (y < ta.scrollTop || y + row > bottom) {
-      ta.scrollTop = Math.floor(Math.max(0, y - ta.clientHeight + 2 * row) / row) * row;
+    const cs = getComputedStyle(ta);
+    const clearHeight = ta.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    if (y < ta.scrollTop || y + row > ta.scrollTop + clearHeight) {
+      ta.scrollTop = Math.floor(Math.max(0, y - clearHeight + 2 * row) / row) * row;
     }
   };
   wrap._paSetWriting = on => {
@@ -1293,14 +1294,31 @@ function keepEntryTextVisible(wrap) {
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(align);
   };
+  let edgePress = null;
   const onPress = e => {
+    edgePress = writing && e.isPrimary ? { time: e.timeStamp, top: ta.scrollTop } : null;
     if (document.activeElement !== ta || !wrap.classList.contains("pa-ime")) {
       tap = e.clientY - ta.getBoundingClientRect().top;
     }
   };
+  // 轻点模糊区时让光标所在行回到清晰区。拖动、选词或浏览器已滚动时不干预。
+  const onEdgeClick = e => {
+    const start = edgePress;
+    edgePress = null;
+    if (!start || !writing || composing || e.detail !== 1 || e.timeStamp - start.time > 450 ||
+        ta.selectionStart !== ta.selectionEnd || Math.abs(ta.scrollTop - start.top) > 1) return;
+    const css = getComputedStyle(ta);
+    const y = (e.clientY - ta.getBoundingClientRect().top) / scale();
+    const top = parseFloat(css.paddingTop), bottom = ta.clientHeight - parseFloat(css.paddingBottom);
+    const delta = y < top ? y - top : y > bottom ? y - bottom : 0;
+    if (!delta) return;
+    const row = rowHeight();
+    ta.scrollTop += Math.sign(delta) * Math.ceil(Math.abs(delta) / row) * row;
+  };
   const onFocus = () => { manual = false; schedule(); };
   const onBlur = () => { tap = null; };
   const onManual = () => {
+    edgePress = null;
     tap = null;
     if (wrap.classList.contains("pa-ime")) manual = true;
   };
@@ -1308,6 +1326,7 @@ function keepEntryTextVisible(wrap) {
   if (ro) ro.observe(box);
   else window.visualViewport?.addEventListener("resize", schedule);
   ta.addEventListener("pointerdown", onPress, { passive: true });
+  ta.addEventListener("click", onEdgeClick);
   ta.addEventListener("focus", onFocus);
   ta.addEventListener("blur", onBlur);
   box.addEventListener("touchmove", onManual, { passive: true });
@@ -1326,6 +1345,7 @@ function keepEntryTextVisible(wrap) {
     ta.removeEventListener("compositionstart", onComposition);
     ta.removeEventListener("compositionend", onComposition);
     ta.removeEventListener("pointerdown", onPress);
+    ta.removeEventListener("click", onEdgeClick);
     ta.removeEventListener("focus", onFocus);
     ta.removeEventListener("blur", onBlur);
     box.removeEventListener("touchmove", onManual);

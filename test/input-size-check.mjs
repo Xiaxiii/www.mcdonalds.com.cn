@@ -55,13 +55,20 @@ try {
     const box = t.closest(".pa-sheet-body"), sheet = t.closest(".pa-sheet");
     const body = box.getBoundingClientRect(), r = t.getBoundingClientRect();
     const offset = visualViewport.offsetTop;
+    const css = getComputedStyle(t), zoom = parseFloat(css.zoom) || 1;
+    const above = parseFloat(css.paddingTop) * zoom, below = parseFloat(css.paddingBottom) * zoom;
     return {
       top: sheet.getBoundingClientRect().top - offset,
-      body: body.height, row: parseFloat(getComputedStyle(t).lineHeight) * (parseFloat(getComputedStyle(t).zoom) || 1),
-      above: r.top - body.top, below: body.bottom - r.bottom,
+      body: body.height, row: parseFloat(css.lineHeight) * zoom, above, below,
       innerScroll: t.scrollHeight - t.clientHeight,
-      visible: Math.round(Math.min(body.bottom,r.bottom) - Math.max(body.top,r.top)),
-      bottom: sheet.getBoundingClientRect().bottom - offset,
+      visible: Math.round(r.height - above - below),
+      bottom: body.bottom - offset,
+      sheetEnd: sheet.getBoundingClientRect().bottom - offset,
+      fade: css.maskImage.includes("linear-gradient"),
+      glass: ["::before", "::after"].every(side => {
+        const layer = getComputedStyle(box, side);
+        return layer.pointerEvents === "none" && layer.backdropFilter.includes("blur(");
+      }),
       scroll: box.scrollTop, overflow: box.scrollWidth - box.clientWidth
     };
   });
@@ -85,7 +92,9 @@ try {
   for (const g of [open, short, again]) {
     assert.ok(Math.abs(g.top) <= 1, "书写时切换候选栏上沿保持原位");
     assert.ok(g.overflow <= 1 && g.innerScroll > 0 && g.scroll === 0, "键盘弹出后仅正文框可以滚动");
-    assert.ok(g.above >= 3 && g.below >= 9 && g.visible >= g.body - 15 - g.row, "上下边缘留白");
+    assert.ok(g.above >= 47 && g.below >= 15 && g.visible >= g.body - 65 - g.row, "上下边缘留白");
+    assert.ok(g.fade && g.glass, "上下边缘渐隐模糊，不截获手势");
+    assert.ok(g.sheetEnd > g.bottom + 50, "背景延续到可视区下方");
     assert.ok(Math.abs(g.visible - Math.round(g.visible / g.row) * g.row) <= 1, "正文恰好显示整数行");
   }
   assert.ok(open.visible >= 275 && short.visible >= 225 && open.bottom <= 352.5 && short.bottom <= 305.5);
@@ -93,11 +102,19 @@ try {
   await resize(812, 0);
   const closed = await measure();
   assert.equal(closed.top, start.top);
+  assert.ok(!closed.fade && !closed.glass, "收起键盘后不保留边缘模糊");
   assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-actions").isVisible());
   assert.ok(Math.abs(closed.scroll - again.scroll) <= 1, "收起键盘不回跳到最初位置");
   // 移动到文末再换行，确保整行都能看到，且不会在中文选词期间滚动。
   await ta.focus();
   await resize(353, 0);
+  for (const [y, direction] of [[14, -1], [344, 1]]) {
+    const before = await ta.evaluate(t => { t.scrollTop = 480; return t.scrollTop; });
+    await page.touchscreen.tap(88, y);
+    await page.waitForTimeout(200);
+    const after = await ta.evaluate(t => t.scrollTop);
+    assert.ok((after - before) * direction > 10, "轻点模糊区时光标回到清晰区 " + JSON.stringify({y,before,after}));
+  }
   await page.keyboard.press("Control+End");
   await page.keyboard.press("Enter");
   await page.keyboard.insertText("这是最后一行");

@@ -11855,7 +11855,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     --pa-ime-rest: 0px;
   }
   /* iOS 地址栏下方不透出酒馆页面。 */
-  #mcd-root .pa-mask-full-m.pa-ime::before {
+  #mcd-root .pa-mask-full-m.pa-ime:not(.pa-writing)::before {
     content: "";
     position: absolute;
     inset: auto 0 0;
@@ -11886,12 +11886,16 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
 /* 手机正文书写。只留收键盘的勾，沿用原来的行宽和滚动位置。 */
 #mcd-root .pa-writing-done { display: none; }
 @media (max-width: 759px) {
+  /* 背景铺满宿主，键盘占位移到弹窗里面。主题和壁纸在可视区底部没有色块接缝。 */
   #mcd-root#mcd-root .pa-entry-mask.pa-mask-full-m.pa-ime.pa-writing {
     --pa-ime-rest: 0px;
+    padding-bottom: 0 !important;
   }
   #mcd-root#mcd-root .pa-entry-mask.pa-ime.pa-writing > .pa-sheet.pa-sheet-edit {
+    padding-bottom: var(--pa-vv-gap) !important;
     border-radius: 0 !important;
-    border-top: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
   }
   #mcd-root#mcd-root .pa-writing > .pa-sheet.pa-sheet-edit > :is(.pa-sheet-grab, .pa-sheet-head, .pa-sheet-actions) {
     display: none !important;
@@ -11899,9 +11903,9 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
   #mcd-root#mcd-root .pa-writing > .pa-sheet-edit > .pa-writing-done {
     display: grid;
     place-items: center;
-    flex: none;
-    align-self: flex-end;
-    margin: 0 8px 0 0;
+    position: absolute;
+    top: 0; right: 8px; z-index: 2;
+    margin: 0;
     width: 44px; height: 44px;
     padding: 0; border: 0; border-radius: 50%;
     color: var(--pa-on-accent);
@@ -11915,11 +11919,26 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     background: var(--pa-thread);
     stroke-width: 2.3;
   }
-  /* 键盘打开时不再把长文撑到表单外面。正文独立滚动，首尾留出可见间距。 */
+  /* 文字可在勾下方滑过。模糊只覆盖两条窄边，不截获手势。 */
   #mcd-root#mcd-root .pa-writing .pa-sheet.pa-sheet-edit > .pa-sheet-body {
+    position: relative;
     overflow: hidden !important;
-    padding-block: 4px 10px !important;
+    padding-block: 0 !important;
   }
+  #mcd-root#mcd-root .pa-writing .pa-sheet-body::before,
+  #mcd-root#mcd-root .pa-writing .pa-sheet-body::after {
+    content: "";
+    position: absolute;
+    inset-inline: 0;
+    z-index: 1;
+    pointer-events: none;
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+    -webkit-mask-image: linear-gradient(var(--pa-edge), #000 65%, transparent);
+    mask-image: linear-gradient(var(--pa-edge), #000 65%, transparent);
+  }
+  #mcd-root#mcd-root .pa-writing .pa-sheet-body::before { top: 0; height: 48px; --pa-edge: to bottom; }
+  #mcd-root#mcd-root .pa-writing .pa-sheet-body::after { bottom: 0; height: 24px; --pa-edge: to top; }
   #mcd-root#mcd-root .pa-writing .pa-sheet.pa-sheet-edit > .pa-sheet-body > .pa-form {
     height: 100%;
     justify-content: flex-end;
@@ -11930,11 +11949,18 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     flex: none !important;
     min-height: 0 !important;
     height: 100% !important;
-    height: round(down, 100%, 1lh) !important;
-    margin-top: 1lh !important;
     border-block: 0 !important;
     border-radius: 0 !important;
-    padding-block: 0 !important;
+    /* 留白跟着原生滚动走。首尾行、光标和选区都能滚到清晰区域。 */
+    --pa-write-top: calc(48px / var(--pa-input-scale, 1));
+    --pa-write-bottom: calc(16px / var(--pa-input-scale, 1));
+    padding-block: var(--pa-write-top) var(--pa-write-bottom) !important;
+    scroll-padding-block: var(--pa-write-top) var(--pa-write-bottom);
+    --pa-edges: linear-gradient(to bottom, transparent 3px, rgb(0 0 0 / .25) calc(var(--pa-write-top) * .55),
+      #000 var(--pa-write-top), #000 calc(100% - var(--pa-write-bottom)),
+      rgb(0 0 0 / .25) calc(100% - var(--pa-write-bottom) * .55), transparent calc(100% - 3px));
+    -webkit-mask-image: var(--pa-edges);
+    mask-image: var(--pa-edges);
     touch-action: pan-y pinch-zoom;
     overflow-y: auto !important;
     overscroll-behavior-y: contain;
@@ -11942,5 +11968,11 @@ html::-webkit-scrollbar, body::-webkit-scrollbar,
     border-color: transparent !important;
     box-shadow: none !important;
     outline: none !important;
+  }
+  @supports (height: mod(1px, 1lh)) {
+    #mcd-root#mcd-root .pa-writing .pa-sheet.pa-sheet-edit .pa-edit-text {
+      --pa-write-room: calc((var(--pa-ime-height) - var(--pa-sat, 0px) - 64px) / var(--pa-input-scale, 1));
+      --pa-write-bottom: calc(16px / var(--pa-input-scale, 1) + mod(max(0px, var(--pa-write-room)), 1lh));
+    }
   }
 }

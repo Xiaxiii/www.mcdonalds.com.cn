@@ -105,7 +105,8 @@ const viewport = async (height, offsetTop) => {
 };
 const visibleTextHeight = () => page.locator(".pa-sheet-edit .pa-edit-text").evaluate(t => {
   const text = t.getBoundingClientRect(), body = t.closest(".pa-sheet-body").getBoundingClientRect();
-  return Math.min(text.bottom, body.bottom) - Math.max(text.top, body.top);
+  const cs = getComputedStyle(t);
+  return Math.min(text.bottom, body.bottom) - Math.max(text.top, body.top) - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
 });
 // 浏览器聚焦时正文还在视野内，键盘升起后名称和位置两行曾把正文挤到仅剩一行。
 await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => { b.scrollTop = 0; });
@@ -115,7 +116,7 @@ for (const [height, top] of [[333, 0], [414, 0], [414, 90]]) {
   const done = await box(".pa-sheet-edit .pa-writing-done");
   assert.ok(done && done.y >= top && done.y + done.height <= top + 44, JSON.stringify(done));
   assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-actions").isHidden());
-  assert.ok(await visibleTextHeight() >= height - 80, "勾下方整行显示正文");
+  assert.ok(await visibleTextHeight() >= height - 85, "勾下方整行显示正文");
   assert.ok(await page.locator(".pa-sheet-edit .pa-sheet-body").evaluate(b => b.scrollHeight <= b.clientHeight + 1), "书写时外层不滚动");
 }
 // 名称和正文之间切换，键盘不一定再次触发 resize。
